@@ -36,6 +36,10 @@ music/abc/abc-docs.factor    help documentation for the ABC converter
 music/scor/scor.factor      SCORE (PMX) input (IN: music.scor)
 music/scor/scor-tests.factor   unit tests for the PMX converter
 music/scor/scor-docs.factor    help documentation for the PMX converter
+factor/lean/lean.factor     Factor-to-Lean translator (IN: factor.lean)
+factor/lean/lean-tests.factor   unit tests for the translator
+factor/lean/lean-docs.factor    help documentation for the translator
+LEAN-BRIDGE-DESIGN.md       design notes for the Lean translator/verifier
 examples/demo.factor        a minimal end-to-end demo (phrase model)
 examples/demo.mp3           audio rendered from the demo
 examples/turkish-march.factor   Mozart's Rondo alla Turca, full piece (event model)
@@ -208,6 +212,32 @@ Verified on real published data: the PMX for the subject of Bach's
 Fugue in C minor, BWV 847, from the Wikipedia article on SCORE
 reproduces the subject exactly, accidentals included.
 
+## Lean translation (`factor.lean` vocabulary)
+
+A prototype translator from Factor to Lean 4, built as Stage 1 of
+the design in `LEAN-BRIDGE-DESIGN.md`. It takes word definitions as
+strings and produces Lean definitions by symbolic stack execution:
+the stack is a list of Lean expressions, shuffle words rearrange it
+for free, quotations become lambda expressions, and `map`, `reduce`
+and `curry` have dedicated rules. Stack-effect declarations supply
+the shape of each definition; a type environment (an assoc from
+slot names to Lean types) supplies the types.
+
+| Word | Stack effect | Meaning |
+|---|---|---|
+| `factor>lean` | `( string types vocabs -- lean-string )` | translate one definition |
+| `factor-file>lean` | `( path types -- lean-string )` | translate a whole source file, in order |
+
+Stage 1 covers the whole `music` vocabulary: literals, arithmetic,
+`append`/`reverse`, `map`/`reduce`/`curry`/`call`/`dip`/`keep`,
+`2array`, `>float` (dropped, keeping rationals exact), the
+projections `first`/`second`, and simple `::` locals. Anything else
+is reported as an error naming the word. The generated definitions
+were checked with Lean itself: with the Note/Phrase prelude
+prepended they typecheck, and the Frère Jacques values computed
+through the generated words match the hand-written Lean port
+exactly.
+
 ## The event model (Turkish March example)
 
 Real scores need rests, chords, and several voices, so the full-piece
@@ -243,6 +273,7 @@ USING: tools.test vocabs.loader ;
 "music.musicxml" test
 "music.abc" test
 "music.scor" test
+"factor.lean" test
 
 # examples are standalone scripts
 factor examples/demo.factor
@@ -319,6 +350,15 @@ scorelib でバイナリ（.MUS/.PAG）を PMX に変換し、`scor-file>score` 
 読み、`emit-optimized` のプログラムとして保存するのが、アーカイブの
 活用に適します。検証は Wikipedia の SCORE 記事に掲載された実データ
 （バッハ BWV 847 フーガ主題）で、臨時記号まで含めて一致しました。
+`factor.lean` は Factor のワード定義（文字列）を Lean 4 の定義に
+変換する試作ボキャブラリで、設計書 `LEAN-BRIDGE-DESIGN.md` の
+Stage 1 です。スタックを「Lean の式の列」として記号的に実行し、
+シャッフル語は並べ替え、quotation は λ式、`map`/`reduce`/`curry`
+は専用規則で変換します。型はスタック効果のスロット名への型環境で
+補います。Stage 1 では `music` ボキャブラリの全ワードが変換でき、
+生成した定義は Lean 自身で型検査を通し、Frère Jacques の計算値が
+手書きの Lean 移植と一致することまで確認しました。対象外のワードは
+誤変換せず、名前を挙げてエラーにします。
 Meta社のMuseが作成しました。
 発想の元は Reasonably Polymorphic の記事「An Overview of an Ambitious
 Music Project」です（リンクは上の Credits and references を参照）。

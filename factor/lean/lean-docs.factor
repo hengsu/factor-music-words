@@ -1,0 +1,23 @@
+USING: help.markup help.syntax kernel sequences strings ;
+IN: factor.lean
+
+HELP: factor>lean
+{ $values { "string" string } { "types" sequence } { "vocabs" sequence } { "lean-string" string } }
+{ $description "Translates one Factor word definition, given as a string, into a Lean 4 definition. The definition must carry a stack-effect declaration; " { $snippet "types" } " is an assoc from stack-effect slot names to Lean types (a trailing prime on a slot name is ignored), and " { $snippet "vocabs" } " lists the vocabularies the word's body may use, which are added to the parser's search path. Translation works by symbolic stack execution over a typed subset of Factor: literals, quotations, arithmetic, sequence words, the map/reduce/curry/call/dip/keep combinators and simple :: locals. Words outside the subset raise an error instead of being mistranslated. Each call starts from a fresh word table, so a definition can only use the primitive projections first/second and the combinator templates; use " { $link factor-file>lean } " to translate interdependent words." }
+{ $examples
+  { $example "USING: factor.lean prettyprint ;" "\": retro ( phrase -- phrase' ) reverse ;\" { { \"phrase\" \"Phrase\" } } { \"sequences\" } factor>lean ." "\"def retro (phrase : Phrase) : Phrase := List.reverse phrase\"" }
+} ;
+
+HELP: factor-file>lean
+{ $values { "path" string } { "types" sequence } { "lean-string" string } }
+{ $description "Translates every word definition in a Factor source file into Lean 4 definitions, in file order, so that later words can call the ones already translated. The vocabularies named by the file's USING: line, plus its IN: vocabulary, form the parser's search path; if the IN: vocabulary is not loaded yet, the file is loaded first. The result is the definitions joined by blank lines. It does not emit the Lean prelude (the type definitions the output refers to, such as Note and Phrase for the music vocabulary); prepend it before feeding the result to Lean." } ;
+
+ARTICLE: "factor.lean" "Factor Music Words: Lean translation"
+"The " { $vocab-link "factor.lean" } " vocabulary is a prototype translator from Factor to Lean 4, built as Stage 1 of the design in LEAN-BRIDGE-DESIGN.md. It takes word definitions as strings and produces Lean definitions by symbolic stack execution: the stack is a list of Lean expressions, shuffle words rearrange it for free, quotations become lambda expressions, and combinators such as map, reduce and curry have dedicated rules. Stack-effect declarations supply the shape of each definition and a type environment supplies the types the effects do not carry."
+{ $heading "What it covers" }
+"Literals (integers and rationals), the arithmetic words, append and reverse, map/reduce/curry/call/dip/keep, 2array (as a Note construction or a two-element list, chosen by the declared result type), >float (dropped, keeping rational arithmetic exact), the projections first/second, and simple :: locals whose names are bound by the effect declaration. Anything else — recursion, generic words, IO, ffi — is reported as an error naming the word."
+{ $heading "Status and verification" }
+"Stage 1 translates the whole " { $vocab-link "music" } " vocabulary. The generated definitions were checked with Lean itself: with the Note/Phrase prelude prepended, the output typechecks, and evaluating the Frère Jacques examples through the generated up, augment, retro, seq, par and totalDur reproduces the values of the hand-written Lean port exactly. Verification of stated laws (the design's layer L1) and differential testing against the Factor originals (layer L2) are later stages."
+{ $subsections factor>lean factor-file>lean } ;
+
+ABOUT: "factor.lean"
