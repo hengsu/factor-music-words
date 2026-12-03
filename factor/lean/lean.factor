@@ -2,13 +2,14 @@
 ! given as strings, into Lean 4 definitions by symbolic stack execution.
 !
 ! The translator covers a typed subset of Factor (see
-! LEAN-BRIDGE-DESIGN.md): literals, quotation syntax, arithmetic,
-! sequence words, the map/reduce/curry/call/dip/keep combinators, and
-! simple :: locals. Shuffle words are handled by the symbolic stack
-! itself. Words outside the subset are reported as errors, never
-! silently mistranslated. Stack-effect declarations are required: they
-! give the input and output slots, and a type environment (an assoc
-! from slot names to Lean types) gives the types.
+! LEAN-BRIDGE-DESIGN.md): literals, quotation syntax, arithmetic and
+! comparisons, sequence words, shuffle words (handled exactly by the
+! symbolic stack), the map/reduce/filter/curry/call/dip/keep/bi/bi@/
+! cleave/compose and if/when/unless combinators, and simple ::
+! locals. Words outside the subset are reported as errors, never
+! silently mistranslated. Stack-effect declarations are required:
+! they give the input and output slots, and a type environment (an
+! assoc from slot names to Lean types) gives the types.
 USING: accessors arrays ascii assocs combinators compiler.units
 hashtables io.encodings.utf8 io.files kernel locals math math.parser
 namespaces parser quotations sequences sequences.generalizations
@@ -36,6 +37,8 @@ IN: factor.lean
 :: pair-expr ( a b type -- expr ) "pair" type a b 4array ;
 :: list2-expr ( a b type -- expr ) "list2" type a b 4array ;
 :: quot-expr ( tokens captured -- expr ) "quot" "Quot" tokens captured 4array ;
+:: ite-expr ( cond t f type -- expr ) "ite" type cond t f 5 narray ;
+:: arr-expr ( elements -- expr ) "arr" "List Quot" elements 3array ;
 
 : (ekind) ( expr -- kind ) 0 swap nth ;
 : (etype) ( expr -- type ) 1 swap nth ;
@@ -67,6 +70,13 @@ DEFER: (render-arg)
         { "list2" [
             "[ " expr 2 (epart) (render) ", "
             expr 3 (epart) (render) " ]" 5 narray concat ] }
+        { "ite" [
+            "(if " expr 2 (epart) (render) " then "
+            expr 3 (epart) (render) " else "
+            expr 4 (epart) (render) ")" 7 narray concat ] }
+        { "arr" [
+            "[ " expr 2 (epart) [ (render) ] map ", " join
+            " ]" 3append ] }
         [ drop "cannot render a raw quotation" throw ]
     } case ;
 
@@ -102,12 +112,10 @@ DEFER: (render-arg)
     dup "List Note" = [ drop "Phrase" ] when ;
 
 :: (elem-type) ( type -- elem-type )
-    type {
-        { "Phrase" [ "Note" ] }
-        { "List Rat" [ "Rat" ] }
-        { "List Note" [ "Note" ] }
-        [ drop "no element type for: " type append throw ]
-    } case ;
+    type "Phrase" = [ "Note" ] [
+        type "List " head? [ type 5 tail ]
+        [ "no element type for: " type append throw ] if
+    ] if ;
 
 ! ---------- the translator state ----------
 
@@ -265,22 +273,287 @@ DEFER: (exec-word)
     tr in-types length (pop-n) :> args
     args entry 0 swap nth entry 2 swap nth app-expr (push!) ;
 
+! ---------- Stage 2: shuffles (exact, on the symbolic stack) ----------
+
+:: (exec-dup) ( tr -- tr ) tr (pop!) :> a a (push!) a (push!) ;
+:: (exec-drop) ( tr -- tr ) tr (pop!) drop ;
+:: (exec-swap) ( tr -- tr )
+    tr (pop!) :> b (pop!) :> a b (push!) a (push!) ;
+:: (exec-over) ( tr -- tr )
+    tr (pop!) :> b (pop!) :> a a (push!) b (push!) a (push!) ;
+:: (exec-nip) ( tr -- tr ) tr (pop!) :> b (pop!) drop b (push!) ;
+:: (exec-tuck) ( tr -- tr )
+    tr (pop!) :> b (pop!) :> a b (push!) a (push!) b (push!) ;
+:: (exec-rot) ( tr -- tr )
+    tr (pop!) :> c (pop!) :> b (pop!) :> a
+    b (push!) c (push!) a (push!) ;
+:: (exec--rot) ( tr -- tr )
+    tr (pop!) :> c (pop!) :> b (pop!) :> a
+    c (push!) a (push!) b (push!) ;
+:: (exec-pick) ( tr -- tr )
+    tr (pop!) :> c (pop!) :> b (pop!) :> a
+    a (push!) b (push!) c (push!) a (push!) ;
+:: (exec-2dup) ( tr -- tr )
+    tr 2 (pop-n) :> ab
+    ab ab append [ tr swap (push!) drop ] each ;
+:: (exec-2drop) ( tr -- tr ) tr 2 (pop-n) drop ;
+:: (exec-2swap) ( tr -- tr )
+    tr 4 (pop-n) :> abcd
+    2 abcd length abcd subseq 0 2 abcd subseq append
+    [ tr swap (push!) drop ] each ;
+
+! ---------- Stage 2: comparisons, min/max, zero? ----------
+
+:: (exec-cmp) ( tr lean-op -- tr )
+    tr (pop!) :> b (pop!) :> a
+    a b lean-op "Prop" binop-expr (push!) ;
+
+:: (exec-minmax) ( tr name -- tr )
+    tr (pop!) :> b (pop!) :> a
+    { a b } name a (etype) app-expr (push!) ;
+
+:: (exec-zero?) ( tr -- tr )
+    tr (pop!) :> e
+    e "0" "Rat" lit-expr "=" "Prop" binop-expr (push!) ;
+
+! ---------- Stage 2: branches (if / when / unless) ----------
+
+:: (run-branch) ( tr q base -- tr results )
+    tr exprs>> :> saved
+    tr base clone >>exprs drop
+    q 3 (epart) [ tr swap (push!) drop ] each
+    tr q 2 (epart) (exec-tokens) :> tr2
+    tr2 exprs>> :> results
+    tr2 saved >>exprs drop
+    tr2 results ;
+
+:: (branch-result) ( cond t f -- expr )
+    t f = [ t ] [
+        t (etype) f (etype) =
+        [ "if branches disagree on a value's type" throw ] unless
+        cond t f t (etype) ite-expr
+    ] if ;
+
+:: (zip-branches) ( tr cond tres fres -- tr )
+    tres length fres length =
+    [ "if branches leave different stack shapes" throw ] unless
+    tr V{ } clone >>exprs drop
+    tres >array fres >array [
+        :> f :> t cond t f (branch-result) tr swap (push!) drop
+    ] 2each
+    tr ;
+
+:: (exec-conditional) ( tr tq fq cond -- tr )
+    tr exprs>> clone :> base
+    tr tq base (run-branch) :> tres
+    fq base (run-branch) :> fres
+    cond tres fres (zip-branches) ;
+
+:: (exec-if) ( tr -- tr )
+    tr (pop!) :> fq (pop!) :> tq (pop!) :> cond
+    tq fq cond (exec-conditional) ;
+
+:: (exec-when) ( tr -- tr )
+    tr (pop!) :> q (pop!) :> cond
+    q { } { } quot-expr cond (exec-conditional) ;
+
+:: (exec-unless) ( tr -- tr )
+    tr (pop!) :> q (pop!) :> cond
+    { } { } quot-expr q cond (exec-conditional) ;
+
+! ---------- Stage 2: bi / bi@ / cleave / compose ----------
+
+:: (branch-extras) ( base full -- extras )
+    base length full length full subseq ;
+
+:: (exec-bi) ( tr -- tr )
+    tr (pop!) :> q2 (pop!) :> q1 (pop!) :> x
+    tr exprs>> clone :> base
+    base x suffix :> basex
+    q1 basex (run-branch) :> full1
+    q2 basex (run-branch) :> full2
+    base full1 (branch-extras) :> r1
+    base full2 (branch-extras) :> r2
+    base >>exprs
+    r1 [ tr swap (push!) drop ] each
+    r2 [ tr swap (push!) drop ] each ;
+
+:: (exec-bi@) ( tr -- tr )
+    tr (pop!) :> q (pop!) :> y (pop!) :> x
+    tr exprs>> clone :> base
+    q base x suffix (run-branch) :> full1
+    q base y suffix (run-branch) :> full2
+    base full1 (branch-extras) :> r1
+    base full2 (branch-extras) :> r2
+    base >>exprs
+    r1 [ tr swap (push!) drop ] each
+    r2 [ tr swap (push!) drop ] each ;
+
+:: (cleave-extras) ( tr base basex quots -- tr extras )
+    quots empty? [ tr { } ] [
+        tr quots first basex (run-branch) :> full
+        base full (branch-extras) :> e1
+        base basex quots rest (cleave-extras) :> rest-extras
+        e1 rest-extras append
+    ] if ;
+
+:: (exec-cleave) ( tr -- tr )
+    tr (pop!) :> arr (pop!) :> x
+    tr exprs>> clone :> base
+    base x suffix :> basex
+    base basex arr 2 (epart) (cleave-extras) :> extras
+    base >>exprs
+    extras [ tr swap (push!) drop ] each ;
+
+:: (quot-tokens*) ( q -- tokens )
+    q 3 (epart) [ "factor.lean.push" swap 2array ] map
+    q 2 (epart) append ;
+
+:: (exec-compose) ( tr -- tr )
+    tr (pop!) :> q2 (pop!) :> q1
+    q1 (quot-tokens*) q2 (quot-tokens*) append { } quot-expr (push!) ;
+
+:: (push-token?) ( token -- ? )
+    token array? [
+        token length 0 >
+        [ token first "factor.lean.push" = ] [ f ] if
+    ] [ f ] if ;
+
+! ---------- Stage 2: more sequence words ----------
+
+:: (exec-filter) ( tr -- tr )
+    tr (pop!) :> q (pop!) :> seq
+    seq (etype) (elem-type) :> etype
+    etype "Note" = [ "n" ] [ "x" ] if (fresh-name) :> vname
+    q vname etype 2array 1array (quot>lambda) :> lam
+    lam 3 (epart) :> lbody
+    lbody (etype) "Prop" = [
+        lam 2 (epart)
+        { lbody } "decide" "Bool" app-expr "Bool" lam-expr :> lam2
+        { lam2 seq } "List.filter"
+        seq (etype) (normalize-type) app-expr (push!)
+    ] [
+        { lam seq } "List.filter"
+        seq (etype) (normalize-type) app-expr (push!)
+    ] if ;
+
+:: (exec-length) ( tr -- tr )
+    tr (pop!) :> seq
+    { seq } "List.length" "Nat" app-expr (push!) ;
+
+:: (exec-rest) ( tr -- tr )
+    tr (pop!) :> seq
+    { seq } "List.tail" seq (etype) app-expr (push!) ;
+
+:: (exec-first) ( tr -- tr )
+    tr (pop!) :> e
+    e (etype) {
+        { "Note" [ { e } "Note.pitch" "Rat" app-expr (push!) ] }
+        [ drop { e } "List.head!" e (etype) (elem-type)
+          app-expr (push!) ]
+    } case ;
+
+:: (exec-second) ( tr -- tr )
+    tr (pop!) :> e
+    e (etype) {
+        { "Note" [ { e } "Note.dur" "Rat" app-expr (push!) ] }
+        [ drop { e } "List.tail" e (etype) app-expr
+          1array "List.head!" e (etype) (elem-type) app-expr (push!) ]
+    } case ;
+
+:: (default-text) ( type -- text )
+    type {
+        { "Note" [ "⟨1, 1⟩" ] }
+        { "Bool" [ "false" ] }
+        { "Phrase" [ "[]" ] }
+        [ drop "0" ]
+    } case ;
+
+:: (exec-nth) ( tr -- tr )
+    tr (pop!) :> seq (pop!) :> idx
+    seq (etype) (elem-type) :> etype
+    etype (default-text) etype lit-expr :> dflt
+    { seq idx dflt } "List.getD" etype app-expr (push!) ;
+
+:: (exec-cons) ( tr -- tr )
+    tr (pop!) :> seq (pop!) :> elt
+    elt seq "::" seq (etype) binop-expr (push!) ;
+
+:: (exec-empty?) ( tr -- tr )
+    tr (pop!) :> seq
+    { seq } "List.isEmpty" "Bool" app-expr (push!) ;
+
+! ---------- array literals (for cleave and data) ----------
+
+:: (token>expr) ( tr token -- tr expr )
+    tr exprs>> :> saved
+    tr V{ } clone >>exprs drop
+    tr token 1array (exec-tokens) :> tr2
+    tr2 exprs>> :> result
+    result length 1 =
+    [ "array element must leave exactly one value" throw ] unless
+    tr2 saved >>exprs drop
+    tr2 result first ;
+
+:: (exec-array) ( tr token -- tr )
+    tr token [
+        dup quotation? [ array>> { } quot-expr ]
+        [ tr swap (token>expr) nip ] if
+    ] map arr-expr (push!) ;
+
 : (templates) ( -- table )
     H{
         { "+" [ "+" (exec-binop) ] }
         { "-" [ "-" (exec-binop) ] }
         { "*" [ "*" (exec-binop) ] }
         { "/" [ "/" (exec-binop) ] }
+        { "mod" [ "%" (exec-binop) ] }
+        { "<" [ "<" (exec-cmp) ] }
+        { "<=" [ "≤" (exec-cmp) ] }
+        { ">" [ ">" (exec-cmp) ] }
+        { ">=" [ "≥" (exec-cmp) ] }
+        { "=" [ "=" (exec-cmp) ] }
+        { "/=" [ "≠" (exec-cmp) ] }
+        { "min" [ "min" (exec-minmax) ] }
+        { "max" [ "max" (exec-minmax) ] }
+        { "zero?" [ (exec-zero?) ] }
         { "append" [ "++" (exec-binop) ] }
         { "reverse" [
             (pop!) 1array "List.reverse" over first (etype)
             app-expr (push!) ] }
         { "map" [ (exec-map) ] }
         { "reduce" [ (exec-reduce) ] }
+        { "filter" [ (exec-filter) ] }
+        { "length" [ (exec-length) ] }
+        { "rest" [ (exec-rest) ] }
+        { "first" [ (exec-first) ] }
+        { "second" [ (exec-second) ] }
+        { "nth" [ (exec-nth) ] }
+        { "cons" [ (exec-cons) ] }
+        { "empty?" [ (exec-empty?) ] }
         { "curry" [ (exec-curry) ] }
         { "call" [ (exec-call) ] }
         { "dip" [ (exec-dip) ] }
         { "keep" [ (exec-keep) ] }
+        { "if" [ (exec-if) ] }
+        { "when" [ (exec-when) ] }
+        { "unless" [ (exec-unless) ] }
+        { "bi" [ (exec-bi) ] }
+        { "bi@" [ (exec-bi@) ] }
+        { "cleave" [ (exec-cleave) ] }
+        { "compose" [ (exec-compose) ] }
+        { "dup" [ (exec-dup) ] }
+        { "drop" [ (exec-drop) ] }
+        { "swap" [ (exec-swap) ] }
+        { "over" [ (exec-over) ] }
+        { "nip" [ (exec-nip) ] }
+        { "tuck" [ (exec-tuck) ] }
+        { "rot" [ (exec-rot) ] }
+        { "-rot" [ (exec--rot) ] }
+        { "pick" [ (exec-pick) ] }
+        { "2dup" [ (exec-2dup) ] }
+        { "2drop" [ (exec-2drop) ] }
+        { "2swap" [ (exec-2swap) ] }
         { "2array" [ (exec-2array) ] }
         { ">float" [ ] }
     } ;
@@ -301,6 +574,8 @@ DEFER: (exec-word)
         { [ dup word? ] [ drop tr token name>> (exec-word) ] }
         { [ dup number? ] [ drop tr token (exec-number) ] }
         { [ dup string? ] [ drop tr token (exec-string) ] }
+        { [ dup (push-token?) ] [ drop tr token 1 swap nth (push!) ] }
+        { [ dup array? ] [ drop tr token (exec-array) ] }
         [ drop "unsupported token in word body" throw ]
     } cond ;
 
@@ -347,10 +622,10 @@ DEFER: (exec-word)
     body-expr (render) append ;
 
 : (seed-table) ( -- table )
-    H{
-        { "first" { "Note.pitch" { "Note" } "Rat" } }
-        { "second" { "Note.dur" { "Note" } "Rat" } }
-    } clone ;
+    ! first/second used to be seeded here as Note projections; since
+    ! Stage 2 they are templates that dispatch on the argument type
+    ! (Note projection vs List.head!), so the seed starts empty.
+    H{ } clone ;
 
 PRIVATE>
 

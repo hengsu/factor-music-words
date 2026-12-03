@@ -3,7 +3,12 @@
 状態： Stage 1 実装済み（2026-12-02、`factor.lean` ボキャブラリ）。
 music.factor の全13ワードが変換でき、生成 Lean は型検査を通り、
 計算値が手書き版 MusicWords.lean と一致することを確認した。
-Stage 2 以降（コンビネータ拡充・L1 仕様検証・L2 差分テスト）は未着手。
+Stage 2 実装済み（2026-12-03）：シャッフル語一式、比較・min/max/mod、
+filter、length/rest/nth/cons/empty?、if/when/unless（両分岐を同じ
+スタックで実行し、形の一致を要求。異なる値は ite 式になる）、
+bi/bi@/cleave/compose、List 型を通じた要素型の伝播を追加。
+合成ワード24個の生成定義を Lean で型検査＋#eval 全件一致で検証。
+Stage 3 以降（L1 仕様検証・L2 差分テスト・forms/optimize 拡張）は未着手。
 前提実験： `~/workspace/tools/lean-study/MusicWords.lean`（music ボキャブラリの
 手作業による Lean 移植と法則証明）。本構想は、その手作業を自動化する道具の設計。
 

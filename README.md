@@ -228,15 +228,20 @@ slot names to Lean types) supplies the types.
 | `factor>lean` | `( string types vocabs -- lean-string )` | translate one definition |
 | `factor-file>lean` | `( path types -- lean-string )` | translate a whole source file, in order |
 
-Stage 1 covers the whole `music` vocabulary: literals, arithmetic,
+Stage 1 covered the whole `music` vocabulary: literals, arithmetic,
 `append`/`reverse`, `map`/`reduce`/`curry`/`call`/`dip`/`keep`,
 `2array`, `>float` (dropped, keeping rationals exact), the
-projections `first`/`second`, and simple `::` locals. Anything else
-is reported as an error naming the word. The generated definitions
-were checked with Lean itself: with the Note/Phrase prelude
-prepended they typecheck, and the Frère Jacques values computed
-through the generated words match the hand-written Lean port
-exactly.
+projections `first`/`second`, and simple `::` locals. Stage 2 added
+the shuffle words, comparisons, `min`/`max`/`mod`, `filter`,
+`length`/`rest`/`nth`/`cons`/`empty?`, `if`/`when`/`unless` (both
+branches executed on the same stack; differing values become
+if-then-else), `bi`/`bi@`/`cleave`/`compose`, and element-type
+propagation through `List` types. Anything else is reported as an
+error naming the word. The generated definitions were checked with
+Lean itself: with the Note/Phrase prelude prepended they typecheck,
+and the computed values match the hand-written Lean port (for the
+music words) and hand-computed values (for a synthetic Stage 2 word
+set) exactly.
 
 ## The event model (Turkish March example)
 
@@ -357,7 +362,11 @@ Stage 1 です。スタックを「Lean の式の列」として記号的に実�
 は専用規則で変換します。型はスタック効果のスロット名への型環境で
 補います。Stage 1 では `music` ボキャブラリの全ワードが変換でき、
 生成した定義は Lean 自身で型検査を通し、Frère Jacques の計算値が
-手書きの Lean 移植と一致することまで確認しました。対象外のワードは
+手書きの Lean 移植と一致することまで確認しました。Stage 2
+（2026-12-03）でシャッフル語、比較・min/max/mod、filter、
+length/rest/nth/cons/empty?、if/when/unless、bi/bi@/cleave/compose、
+List 型を通じた要素型の伝播を追加し、合成ワード24個でも生成定義の
+型検査と計算値の一致を確認しました。対象外のワードは
 誤変換せず、名前を挙げてエラーにします。
 Meta社のMuseが作成しました。
 発想の元は Reasonably Polymorphic の記事「An Overview of an Ambitious
