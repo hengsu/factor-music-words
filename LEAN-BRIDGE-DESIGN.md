@@ -22,7 +22,22 @@ Stage 4 実装済み（2026-12-03）：L2 差分テスト。`diff-test-word` /
 4件の全ケース一致。freqs のように >float を通るワードは Factor 側が
 float になるため、10進表示経由の有理数として比較する（10進で
 厳密な値のときだけ一致する、という正直な仕様）。
-Stage 5（forms/optimize 拡張）が残る。
+Stage 5 実装済み（2026-12-03）：music.forms / music.optimize の
+部分集合へ拡張。replicate/concat/<iota>/<array>/member?/suffix/
+index/not、真偽リテラル、1array、関数型ローカルへの call、
+`call( a -- b )` 注釈の処理、private ボキャブラリのワードを本文の
+パース経路に含める処理、複数ファイルを1つのワード表で変換する
+`factor-files>lean` と `diff-test-files` を追加。分類結果：
+forms は14語中11語が変換可能（rest-note? は休符表現（pitch に f）
+のため対象外、rondo は再帰として設計どおり報告、ostinato は
+有理数の天井が core Lean に無いため対象外）。ただし rest-note に
+依存する delay-by/canon は生成 Lean が型検査を通らないため
+Lean 検査対象からは外す。optimize は segments/factor-phrase が
+使う group（core Lean に相当なし）と IO 系 emit ワードが対象外で、
+(adjoin-distinct)/(distinct)/expand-phrase が変換可能。検証：
+forms 部分集合6件＋optimize 2件の差分テストが全件一致し、
+`factor-files>lean` の出力が結合ファイルの変換と一致することを確認。
+以上で Stage 1–5 の全工程が完了した。
 前提実験： `~/workspace/tools/lean-study/MusicWords.lean`（music ボキャブラリの
 手作業による Lean 移植と法則証明）。本構想は、その手作業を自動化する道具の設計。
 

@@ -11,7 +11,7 @@
 ! they give the input and output slots, and a type environment (an
 ! assoc from slot names to Lean types) gives the types.
 USING: accessors arrays ascii assocs combinators compiler.units
-continuations hashtables io io.encodings.utf8 io.files io.files.temp
+continuations effects hashtables io io.encodings.utf8 io.files io.files.temp
 io.launcher io.pipes kernel locals math math.functions math.parser
 namespaces parser quotations regexp sequences
 sequences.generalizations splitting strings vectors vocabs
@@ -38,9 +38,10 @@ IN: factor.lean
 :: lam-expr ( params body type -- expr ) "lam" type params body 4array ;
 :: pair-expr ( a b type -- expr ) "pair" type a b 4array ;
 :: list2-expr ( a b type -- expr ) "list2" type a b 4array ;
+:: list1-expr ( a type -- expr ) "list1" type a 3array ;
 :: quot-expr ( tokens captured -- expr ) "quot" "Quot" tokens captured 4array ;
 :: ite-expr ( cond t f type -- expr ) "ite" type cond t f 5 narray ;
-:: arr-expr ( elements -- expr ) "arr" "List Quot" elements 3array ;
+:: arr-expr ( elements type -- expr ) "arr" type elements 3array ;
 
 : (ekind) ( expr -- kind ) 0 swap nth ;
 : (etype) ( expr -- type ) 1 swap nth ;
@@ -72,6 +73,8 @@ DEFER: (render-arg)
         { "list2" [
             "[ " expr 2 (epart) (render) ", "
             expr 3 (epart) (render) " ]" 5 narray concat ] }
+        { "list1" [
+            "[ " expr 2 (epart) (render) " ]" 3append ] }
         { "ite" [
             "(if " expr 2 (epart) (render) " then "
             expr 3 (epart) (render) " else "
@@ -91,7 +94,8 @@ DEFER: (render-arg)
 :: (lean-name) ( name -- lean-name )
     name "-" split :> parts
     parts first
-    parts rest [ capitalize ] map [ append ] each ;
+    parts rest [ capitalize ] map [ append ] each
+    "(" "" replace ")" "" replace "^" "Pow" replace ;
 
 :: (slot-type) ( types slot -- type )
     slot dup "'" tail? [ but-last ] when :> base
@@ -161,20 +165,23 @@ TUPLE: translator
     t "::" head? :> locals?
     t locals? [ 2 tail ] [ 1 tail ] if [ blank? ] trim :> rest1
     rest1 split-words harvest first :> name
-    CHAR: ( t index :> oi
-    CHAR: ) t index :> ci
-    oi 1 + ci t subseq [ blank? ] trim :> effect
+    rest1 name length tail [ blank? ] trim :> rest2
+    CHAR: ( rest2 index :> oi
+    CHAR: ) rest2 index :> ci
+    oi 1 + ci rest2 subseq [ blank? ] trim :> effect
     effect "--" split-subseq :> halves
     halves first split-words harvest :> in-slots
     halves second split-words harvest :> out-slots
-    ci 1 + t length t subseq [ blank? ] trim :> after
+    ci 1 + rest2 length rest2 subseq [ blank? ] trim :> after
     after dup ";" tail? [ but-last [ blank? ] trim ] when :> body
     name locals? in-slots out-slots body ;
 
 :: (word-known?) ( tr name -- ? )
-    tr vocabs>> "factor.lean.locals" suffix
-    [ lookup-vocab ] map [ ] filter
-    [ name swap lookup-word ] any? ;
+    name search [ drop t ]
+    [ tr vocabs>> "factor.lean.locals" suffix
+      [ lookup-vocab ] map [ ] filter
+      [ name swap lookup-word ] any? ]
+    if* ;
 
 :: (ensure-local-words) ( tr names -- )
     [
@@ -188,6 +195,8 @@ TUPLE: translator
     tr tr locals>> keys (ensure-local-words)
     "factor.lean.locals" use-vocab
     tr vocabs>> [ use-vocab ] each
+    tr vocabs>> [ ".private" append dup lookup-vocab
+        [ use-vocab ] [ drop ] if ] each
     tr body string-lines parse-lines array>> ;
 
 ! ---------- symbolic execution ----------
@@ -235,10 +244,13 @@ DEFER: (exec-word)
 :: (exec-reduce) ( tr -- tr )
     tr (pop!) :> q (pop!) :> init (pop!) :> seq
     seq (etype) (elem-type) :> etype
+    init (ekind) "nil" =
+    [ "[]" "List " etype append (normalize-type) lit-expr ]
+    [ init ] if :> init2
     etype "Note" = [ "n" ] [ "x" ] if (fresh-name) :> vname
-    "acc" init (etype) 2array vname etype 2array 2array :> inputs
+    "acc" init2 (etype) 2array vname etype 2array 2array :> inputs
     q inputs (quot>lambda) :> lam
-    { lam init seq } "List.foldl" init (etype) app-expr (push!) ;
+    { lam init2 seq } "List.foldl" init2 (etype) app-expr (push!) ;
 
 :: (exec-curry) ( tr -- tr )
     tr (pop!) :> q (pop!) :> obj
@@ -249,7 +261,18 @@ DEFER: (exec-word)
     tr q 2 (epart) (exec-tokens) ;
 
 :: (exec-call) ( tr -- tr )
-    tr (pop!) :> q q (exec-quot-inline) ;
+    tr (pop!) :> q
+    q (ekind) "quot" = [ q (exec-quot-inline) ]
+    [ q (etype) " → " subseq-of?
+      [ q (ekind) "var" =
+        [ (pop!) :> arg
+          arg 1array q (render)
+          q (etype) " → " split-subseq second app-expr (push!) ]
+        [ "untranslatable: call on a computed function value" throw ]
+        if ]
+      [ "untranslatable: call on a non-quotation" throw ]
+      if ]
+    if ;
 
 :: (exec-dip) ( tr -- tr )
     tr (pop!) :> q (pop!) :> x
@@ -501,7 +524,66 @@ DEFER: (exec-word)
     tr token [
         dup quotation? [ array>> { } quot-expr ]
         [ tr swap (token>expr) nip ] if
-    ] map arr-expr (push!) ;
+    ] map :> elts
+    elts empty?
+    [ { "nil" "List ?" } (push!) ]
+    [ elts [ (ekind) "quot" = ] all?
+      [ elts "List Quot" arr-expr (push!) ]
+      [ elts [ (etype) ] map :> tys
+        tys [ tys first = ] all?
+        [ elts "List " tys first append (normalize-type) arr-expr (push!) ]
+        [ "array literal elements have different types" throw ] if ]
+      if ]
+    if ;
+
+:: (exec-bool) ( tr token -- tr )
+    tr token "true" "false" ? "Bool" lit-expr (push!) ;
+
+:: (exec-1array) ( tr -- tr )
+    tr (pop!) :> e
+    e "List " e (etype) append (normalize-type) list1-expr (push!) ;
+
+:: (exec-replicate) ( tr -- tr )
+    tr (pop!) :> q (pop!) :> n
+    q V{ } clone (run-branch) :> results
+    results length 1 =
+    [ "replicate quotation must leave exactly one value" throw ] unless
+    results first :> e
+    { n e } "List.replicate" "List " e (etype) append (normalize-type)
+    app-expr (push!) ;
+
+:: (exec-concat) ( tr -- tr )
+    tr (pop!) :> s
+    { s } "List.flatten" s (etype) (elem-type) app-expr (push!) ;
+
+:: (exec-iota) ( tr -- tr )
+    tr (pop!) :> n
+    { n } "List.range" "List Nat" app-expr (push!) ;
+
+:: (exec-fill) ( tr -- tr )
+    tr (pop!) :> elt (pop!) :> n
+    { n elt } "List.replicate" "List " elt (etype) append (normalize-type)
+    app-expr (push!) ;
+
+:: (exec-member?) ( tr -- tr )
+    tr (pop!) :> seq (pop!) :> elt
+    { seq elt } "List.contains" "Bool" app-expr (push!) ;
+
+:: (exec-suffix) ( tr -- tr )
+    tr (pop!) :> elt (pop!) :> seq
+    { seq elt } "List.concat" seq (etype) app-expr (push!) ;
+
+:: (exec-index) ( tr -- tr )
+    tr (pop!) :> seq (pop!) :> obj
+    { obj seq } "List.idxOf" "Nat" app-expr (push!) ;
+
+:: (exec-not) ( tr -- tr )
+    tr (pop!) :> e
+    e (etype) {
+        { "Bool" [ { e } "not" "Bool" app-expr (push!) ] }
+        { "Prop" [ { e } "Not" "Prop" app-expr (push!) ] }
+        [ drop "untranslatable: not on " e (etype) append throw ]
+    } case ;
 
 : (templates) ( -- table )
     H{
@@ -533,8 +615,18 @@ DEFER: (exec-word)
         { "nth" [ (exec-nth) ] }
         { "cons" [ (exec-cons) ] }
         { "empty?" [ (exec-empty?) ] }
+        { "1array" [ (exec-1array) ] }
+        { "replicate" [ (exec-replicate) ] }
+        { "concat" [ (exec-concat) ] }
+        { "<iota>" [ (exec-iota) ] }
+        { "<array>" [ (exec-fill) ] }
+        { "member?" [ (exec-member?) ] }
+        { "suffix" [ (exec-suffix) ] }
+        { "index" [ (exec-index) ] }
+        { "not" [ (exec-not) ] }
         { "curry" [ (exec-curry) ] }
         { "call" [ (exec-call) ] }
+        { "call-effect" [ (exec-call) ] }
         { "dip" [ (exec-dip) ] }
         { "keep" [ (exec-keep) ] }
         { "if" [ (exec-if) ] }
@@ -573,6 +665,8 @@ DEFER: (exec-word)
 :: (exec-token) ( tr token -- tr )
     token {
         { [ dup quotation? ] [ drop tr token (exec-quotation) ] }
+        { [ dup boolean? ] [ drop tr token (exec-bool) ] }
+        { [ dup effect? ] [ drop tr ] }
         { [ dup word? ] [ drop tr token name>> (exec-word) ] }
         { [ dup number? ] [ drop tr token (exec-number) ] }
         { [ dup string? ] [ drop tr token (exec-string) ] }
@@ -613,8 +707,10 @@ DEFER: (exec-word)
     result length 1 =
     [ "word body must leave exactly one value" throw ] unless
     result first :> body-expr
-    body-expr (etype) out-type =
-    [ "output type mismatch in word: " name append throw ] unless
+    body-expr (etype) :> actual
+    actual out-type =
+    [ "output type mismatch in word: " name " (got " actual
+      ", want " out-type ")" 7 narray concat throw ] unless
     lname in-types out-type 3array name table set-at
     "def " lname append :> head
     vnames in-types zip [ (binder) ] map :> binders
@@ -754,12 +850,22 @@ SYMBOL: lean-command
     "#eval (\"" case "name" of "\", " case "lean" of ")"
     5 narray concat ;
 
+:: (scan-value) ( output i depth -- j )
+    i output nth :> c
+    c "( [{" member? [ depth 1 + ] [ depth ] if :> d2
+    c ") ]}" member? [ d2 1 - ] [ d2 ] if :> d3
+    d3 0 = [ i ] [ output i 1 + d3 (scan-value) ] if ;
+
+:: (extract-value) ( output start -- value )
+    output start 1 (scan-value) :> j
+    start j output subseq "\n" split " " join
+    " " split harvest " " join ;
+
 :: (lean-values) ( output cases -- values )
-    output string-lines :> lines
     cases [ :> case
-        "(\"" case "name" of "\", " 3array concat :> prefix
-        lines [ prefix head? ] find nip
-        [ prefix length tail but-last (normalize-lean) ]
+        "(\"" case "name" of "\"," 3array concat :> prefix
+        output prefix subseq-index
+        [ prefix length + output swap (extract-value) (normalize-lean) ]
         [ "no Lean output for diff case: " case "name" of append throw ]
         if*
     ] map ;
@@ -831,14 +937,18 @@ TUPLE: def-splitter defs current ;
 : (load-source-vocab) ( path vocabs -- )
     last lookup-vocab [ drop ] [ run-file ] if ;
 
-:: factor-file>lean ( path types -- lean-string )
-    path utf8 file-contents :> text
-    text (using-vocabs) :> vocabs
-    path vocabs (load-source-vocab)
-    text (split-definitions) :> defs
+:: factor-files>lean ( paths types -- lean-string )
     (seed-table) :> table
-    defs [ types vocabs table (translate-definition) ] map
-    "\n\n" join ;
+    paths [ :> path
+        path utf8 file-contents :> text
+        text (using-vocabs) :> vocabs
+        path vocabs (load-source-vocab)
+        text (split-definitions)
+        [ types vocabs table (translate-definition) ] map
+    ] map concat "\n\n" join ;
+
+:: factor-file>lean ( path types -- lean-string )
+    path 1array types factor-files>lean ;
 
 ! ---------- Stage 3 public words: L1 verification ----------
 
@@ -858,3 +968,6 @@ TUPLE: def-splitter defs current ;
 
 :: diff-test-file ( path types prelude cases -- report )
     path types factor-file>lean prelude cases (diff-report) ;
+
+:: diff-test-files ( paths types prelude cases -- report )
+    paths types factor-files>lean prelude cases (diff-report) ;

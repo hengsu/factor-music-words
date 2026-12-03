@@ -249,3 +249,69 @@ unit-test
 [ "1" ] [ 1.0 (value>string) ] unit-test
 
 [ "-7/2" ] [ -3.5 (value>string) ] unit-test
+
+! ---------- Stage 5: forms/optimize subset ----------
+[ "def rep (phrase : Phrase) (n : Nat) : Phrase := List.flatten (List.replicate n phrase)" ]
+[ ":: rep ( phrase n -- phrase' ) n [ phrase ] replicate concat ;"
+  { { "phrase" "Phrase" } { "n" "Nat" } }
+  { "kernel" "locals" "sequences" } factor>lean ]
+unit-test
+
+[ "def ratioPow (ratio : Rat) (k : Nat) : Rat := List.foldl (fun acc x => (acc * x)) 1 (List.replicate k ratio)" ]
+[ ": (ratio^) ( ratio k -- r ) swap <array> 1 [ * ] reduce ;"
+  { { "ratio" "Rat" } { "k" "Nat" } { "r" "Rat" } }
+  { "kernel" "math" "sequences" } factor>lean ]
+unit-test
+
+[ "def applyAll (theme : Phrase) (quots : List (Phrase → Phrase)) : Phrase := List.flatten (([ theme ] ++ List.map (fun x => x theme) quots))" ]
+[ ":: apply-all ( theme quots -- phrase ) theme 1array quots [ theme swap call ] map append concat ;"
+  { { "theme" "Phrase" } { "quots" "List (Phrase → Phrase)" } { "phrase" "Phrase" } }
+  { "combinators" "kernel" "locals" "sequences" } factor>lean ]
+unit-test
+
+[ "def hasNote (note : Note) (phrase : Phrase) : Bool := List.contains phrase note" ]
+[ ": has-note ( note phrase -- flag ) member? ;"
+  { { "note" "Note" } { "phrase" "Phrase" } { "flag" "Bool" } }
+  { "sequences" } factor>lean ]
+unit-test
+
+[ "def pos (note : Note) (phrase : Phrase) : Nat := List.idxOf note phrase" ]
+[ ": pos ( note phrase -- n ) index ;"
+  { { "note" "Note" } { "phrase" "Phrase" } { "n" "Nat" } }
+  { "sequences" } factor>lean ]
+unit-test
+
+[ "def addNote (phrase : Phrase) (note : Note) : Phrase := List.concat phrase note" ]
+[ ": add-note ( phrase note -- phrase' ) suffix ;"
+  { { "phrase" "Phrase" } { "note" "Note" } }
+  { "sequences" } factor>lean ]
+unit-test
+
+[ "def countList (n : Nat) : List Nat := List.range n" ]
+[ ": count-list ( n -- ns ) <iota> ;"
+  { { "n" "Nat" } { "ns" "List Nat" } }
+  { "sequences" } factor>lean ]
+unit-test
+
+[ "def copies (n : Nat) (note : Note) : Phrase := List.replicate n note" ]
+[ ": copies ( n note -- phrase ) <array> ;"
+  { { "n" "Nat" } { "note" "Note" } { "phrase" "Phrase" } }
+  { "sequences" } factor>lean ]
+unit-test
+
+[ "def yes : Bool := true" ]
+[ ": yes ( -- flag ) t ;"
+  { { "flag" "Bool" } }
+  { "kernel" } factor>lean ]
+unit-test
+
+[ "def noNotes (phrase : Phrase) : Bool := not (List.isEmpty phrase)" ]
+[ ": no-notes ( phrase -- flag ) empty? not ;"
+  { { "phrase" "Phrase" } { "flag" "Bool" } }
+  { "kernel" "sequences" } factor>lean ]
+unit-test
+
+[ { "[1, 2]" "[⟨2, 1⟩, ⟨3, 1⟩]" } ]
+[ "(\"small\", [1, 2])\n(\"big\",\n [{ pitch := 2, dur := 1 }, { pitch := 3, dur := 1 }])"
+  { H{ { "name" "small" } } H{ { "name" "big" } } } (lean-values) ]
+unit-test

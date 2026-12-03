@@ -227,11 +227,13 @@ slot names to Lean types) supplies the types.
 |---|---|---|
 | `factor>lean` | `( string types vocabs -- lean-string )` | translate one definition |
 | `factor-file>lean` | `( path types -- lean-string )` | translate a whole source file, in order |
+| `factor-files>lean` | `( paths types -- lean-string )` | translate several files, sharing one word table |
 | `lean-check` | `( lean-string -- errors )` | run Lean on a source string, return its error lines |
 | `verify-factor-word` | `( string types vocabs prelude specs -- report )` | translate + verify stated laws (L1) |
 | `verify-factor-file` | `( path types prelude specs -- report )` | same, for a whole source file |
 | `diff-test-word` | `( string types vocabs prelude cases -- report )` | differential test one definition (L2) |
 | `diff-test-file` | `( path types prelude cases -- report )` | differential test a whole source file (L2) |
+| `diff-test-files` | `( paths types prelude cases -- report )` | differential test several files (L2) |
 
 Stage 1 covered the whole `music` vocabulary: literals, arithmetic,
 `append`/`reverse`, `map`/`reduce`/`curry`/`call`/`dip`/`keep`,
@@ -263,7 +265,20 @@ the generated Lean definition and compares canonical renderings
 hint for two-number lists); all 8 music cases and 4 synthetic
 Stage 2 cases agree, including the `freqs` cases, whose Factor
 side passes through floats and is compared through its decimal
-print.
+print. Stage 5 extends the subset to `music.forms` and
+`music.optimize`: boolean literals, `1array` and data array
+literals, `replicate`/`concat`/`<iota>`/`<array>`/`member?`/
+`suffix`/`index`/`not`, `call` on a function-typed local, the
+typed `call( a -- b )` annotation, and parsing of bodies that use
+a vocabulary's private words. 11 of the 14 forms words translate
+(`rest-note?` is out because a rest's pitch is `f`, which the
+`Note` model cannot type; `rondo` is recursion and is reported
+as such; `ostinato` needs a rational ceiling, absent from core
+Lean), and the Lean-checked subsets pass differential tests:
+6 forms cases (`rep`, `ternary`, `binary`, `variations`,
+`steps`) and 2 optimize cases (`expand-phrase`, `(distinct)`)
+all agree. With Stage 5, the roadmap in `LEAN-BRIDGE-DESIGN.md`
+is complete.
 
 ## The event model (Turkish March example)
 
@@ -390,6 +405,19 @@ length/rest/nth/cons/empty?、if/when/unless、bi/bi@/cleave/compose、
 List 型を通じた要素型の伝播を追加し、合成ワード24個でも生成定義の
 型検査と計算値の一致を確認しました。対象外のワードは
 誤変換せず、名前を挙げてエラーにします。
+Stage 3（2026-12-03）では L1 仕様検証（定理生成＋戦術パレット＋
+#print axioms による sorryAx 検査）、Stage 4（同日）では L2 差分
+テスト（同じ入力を Factor 原版と生成 Lean 定義の両方で実行して
+正準形で比較）を追加しました。Stage 5（同日）では対象を
+music.forms / music.optimize の部分集合へ広げ、真偽リテラル、
+1array、replicate/concat/<iota>/<array>/member?/suffix/index/not、
+関数型ローカルへの call、複数ファイルを1つのワード表で変換する
+factor-files>lean と diff-test-files を追加しました。forms は
+14語中11語が変換可能で（rest-note? は休符の pitch が f で型付け
+できないため、rondo は再帰、ostinato は有理数の天井が core Lean
+に無いため、いずれも対象外）、Lean 検査対象の部分集合は差分
+テスト6件＋optimize 2件が全件一致しました。これで設計書の
+Stage 1–5 は全工程完了です。
 Meta社のMuseが作成しました。
 発想の元は Reasonably Polymorphic の記事「An Overview of an Ambitious
 Music Project」です（リンクは上の Credits and references を参照）。
