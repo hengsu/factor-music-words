@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Factor をブラウザで — factor.js</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: sans-serif; margin: 1em auto; max-width: 60em; padding: 0 1em; }
+  h1 { font-size: 1.4em; } h2 { font-size: 1.1em; margin-bottom: 0.3em; }
+  .sub { opacity: 0.8; }
+  textarea { width: 100%; height: 38vh; font-family: ui-monospace, monospace; font-size: 13px; box-sizing: border-box; }
+  pre { border: 1px solid #8886; border-radius: 6px; padding: 0.6em; min-height: 2em; overflow-x: auto; font-size: 13px; white-space: pre-wrap; }
+  .row { display: flex; flex-wrap: wrap; gap: 0.5em; align-items: center; margin: 0.6em 0; }
+  button { font-size: 1em; padding: 0.4em 0.9em; border-radius: 6px; border: 1px solid #8888; cursor: pointer; }
+  #status { opacity: 0.85; }
+</style>
+</head>
+<body>
+<h1>Factor をブラウザで</h1>
+<p class="sub">Factor サブセットインタプリタ factor.js の実験ページ（factor-js ブランチ Stage 4）。
+本物の .factor ソースをそのまま読み込んで実行します。有理数は BigInt で厳密に計算します。</p>
+<div class="row">
+  <button id="preset-music" type="button">プリセット：フレール・ジャック（music 語彙）</button>
+  <button id="preset-turkish" type="button">プリセット：トルコ行進曲</button>
+</div>
+<textarea id="src" spellcheck="false"></textarea>
+<div class="row">
+  <button id="run" type="button">実行</button>
+  <button id="play" type="button">トルコ行進曲を再生</button>
+  <button id="stop" type="button">停止</button>
+  <span id="status"></span>
+</div>
+<h2>出力</h2>
+<pre id="out"></pre>
+<h2>スタック</h2>
+<pre id="stack"></pre>
+<script src="factor.js"></script>
+<script>
+'use strict';
+const MUSIC_SRC = `! Factor Music Words -- core combinators.
+!
+! A small combinator library for composing music in Factor, in the
+! spirit of Haskell's diagrams / composing-contracts style libraries:
+! a piece is built by composing phrases with musically meaningful
+! combinators, not by listing raw events.
+!
+! This vocabulary is the phrase model: a note is
+! { pitch-ratio duration-in-beats }, both exact rationals, and a
+! phrase is an array of notes. Pitches are frequency ratios
+! (just intonation), so no 12-tone grid is assumed: 1 is the tonic,
+! 5/4 a just major third, 3/2 a perfect fifth, 2 an octave.
+USING: arrays combinators kernel locals math sequences ;
+IN: music
+
+! --- notes ---
+: note ( ratio dur -- note ) 2array ;
+: pitch ( note -- ratio ) first ;
+: dur ( note -- dur ) second ;
+
+:: transpose-note ( note ratio -- note' )
+    note pitch ratio * note dur 2array ;
+
+:: stretch-note ( note factor -- note' )
+    note pitch note dur factor * 2array ;
+
+! --- combinators ---
+! seq: play two phrases one after another.
+: seq ( phrase phrase -- phrase' ) append ;
+
+! par: overlay two phrases as separate voices.
+: par ( phrase phrase -- voices ) 2array ;
+
+! up: transpose a whole phrase by a frequency ratio.
+: up ( phrase ratio -- phrase' ) [ transpose-note ] curry map ;
+
+! augment: scale every duration in a phrase by a factor.
+: augment ( phrase factor -- phrase' ) [ stretch-note ] curry map ;
+
+! retro: play a phrase backwards (retrograde).
+: retro ( phrase -- phrase' ) reverse ;
+
+! --- measuring and rendering helpers ---
+:: freq-of ( note base -- freq ) note pitch base * >float ;
+
+: total-dur ( phrase -- dur ) 0 [ dur + ] reduce ;
+: freqs ( phrase base -- freqs ) [ freq-of ] curry map ;
+! --- demo: Frere Jacques, first line ---
+: jacques ( -- phrase ) { { 1 1 } { 9/8 1 } { 5/4 1 } { 1 1 } } ;
+"total-dur:" print jacques total-dur .
+"up 3/2 pitches:" print jacques 3/2 up [ pitch ] map .s clear
+"freqs (base 220):" print jacques 220 freqs .s clear
+"retro:" print jacques retro .s clear
+`;
+const TURKISH_SRC = `! Turkish March -- Rondo alla Turca, from Piano Sonata No. 11, K. 331 iii
+! W. A. Mozart (public domain). Score data: Mutopia Project edition
+! (typeset by Rune Zedeler and Chris Sawer), taken from its MIDI file.
+!
+! Optimized version of turkish-march.factor: the rondo's repetitions
+! are factored out. Of the 256 bars (128 per voice) only 122 are
+! distinct; each distinct bar is defined once as a word, phrases are
+! built from bar words with narray, and repeated phrases are reused
+! through seq. The printed event list is identical to the original
+! version (verified note for note: 1,614 events).
+!
+! An event is { start midi dur } in ticks (384 ticks = one quarter
+! note), with start relative to its bar. Bar 0 is the 1-beat pickup;
+! every later bar is 2 beats (2/4). Rests are the gaps between events.
+USING: arrays io kernel locals math prettyprint sequences
+    sequences.generalizations ;
+IN: turkish-march
+
+! --- combinators and score assembly ---
+: seq ( seq seq -- seq ) append ;
+: par ( voice voice -- voices ) 2array ;
+
+: bar-offset ( index -- ticks )
+    dup zero? [ drop 0 ] [ 768 * 384 - ] if ;
+
+:: shift-event ( event offset -- event' )
+    event first offset + event second event third 3array ;
+
+:: shift-bar ( bar offset -- events )
+    bar [ offset shift-event ] map ;
+
+: voice-events ( voice -- events )
+    [ bar-offset shift-bar ] map-index concat ;
+
+: score-events ( voices -- events )
+    [ voice-events ] map concat ;
+
+! --- distinct bars, in order of first appearance ---
+: bar-1 ( -- bar ) { { 0 71 96 } { 96 69 96 } { 192 68 96 } { 288 69 96 } } ;
+: bar-2 ( -- bar ) { { 0 72 96 } { 384 74 96 } { 480 72 96 } { 576 71 96 } { 672 72 96 } } ;
+: bar-3 ( -- bar ) { { 0 76 96 } { 384 77 96 } { 480 76 96 } { 576 75 96 } { 672 76 96 } } ;
+: bar-4 ( -- bar ) { { 0 83 96 } { 96 81 96 } { 192 80 96 } { 288 81 96 } { 384 83 96 } { 480 81 96 } { 576 80 96 } { 672 81 96 } } ;
+: bar-5 ( -- bar ) { { 0 84 384 } { 384 81 96 } { 576 84 96 } { 746 79 10 } { 757 81 10 } } ;
+: bar-6 ( -- bar ) { { 0 83 96 } { 192 78 96 } { 192 81 96 } { 384 76 96 } { 384 79 96 } { 576 78 96 } { 576 81 96 } { 746 79 10 } { 757 81 10 } } ;
+: bar-7 ( -- bar ) { { 0 83 96 } { 192 78 96 } { 192 81 96 } { 384 76 96 } { 384 79 96 } { 576 75 96 } { 576 78 96 } } ;
+: bar-8 ( -- bar ) { { 0 76 384 } { 384 72 96 } { 384 76 96 } { 576 74 96 } { 576 77 96 } } ;
+: bar-9 ( -- bar ) { { 0 76 96 } { 0 79 96 } { 192 76 96 } { 192 79 96 } { 384 81 96 } { 480 79 96 } { 576 77 96 } { 672 76 96 } } ;
+: bar-10 ( -- bar ) { { 0 71 192 } { 0 74 384 } { 192 67 192 } { 384 72 96 } { 384 76 96 } { 576 74 96 } { 576 77 96 } } ;
+: bar-11 ( -- bar ) { { 0 71 384 } { 0 74 384 } { 384 69 96 } { 384 72 96 } { 576 71 96 } { 576 74 96 } } ;
+: bar-12 ( -- bar ) { { 0 72 96 } { 0 76 96 } { 192 72 96 } { 192 76 96 } { 384 77 96 } { 480 76 96 } { 576 74 96 } { 672 72 96 } } ;
+: bar-13 ( -- bar ) { { 0 68 192 } { 0 71 384 } { 192 64 192 } { 384 69 96 } { 384 72 96 } { 576 71 96 } { 576 74 96 } } ;
+: bar-14 ( -- bar ) { { 0 68 384 } { 0 71 384 } { 384 71 96 } { 480 69 96 } { 576 68 96 } { 672 69 96 } } ;
+: bar-15 ( -- bar ) { { 0 84 192 } { 384 81 96 } { 576 83 96 } } ;
+: bar-16 ( -- bar ) { { 0 84 96 } { 192 83 96 } { 384 81 96 } { 576 80 96 } } ;
+: bar-17 ( -- bar ) { { 0 81 96 } { 192 76 96 } { 384 77 96 } { 576 74 96 } } ;
+: bar-18 ( -- bar ) { { 0 72 384 } { 384 71 288 } { 672 69 48 } { 720 71 48 } } ;
+: bar-19 ( -- bar ) { { 0 69 384 } { 384 69 96 } { 384 81 96 } { 576 71 96 } { 576 83 96 } } ;
+: bar-20 ( -- bar ) { { 0 73 384 } { 0 85 384 } { 384 69 96 } { 384 81 96 } { 576 71 96 } { 576 83 96 } } ;
+: bar-21 ( -- bar ) { { 0 73 96 } { 0 85 96 } { 192 71 96 } { 192 83 96 } { 384 69 96 } { 384 81 96 } { 576 68 96 } { 576 80 96 } } ;
+: bar-22 ( -- bar ) { { 0 66 96 } { 0 78 96 } { 192 68 96 } { 192 80 96 } { 384 69 96 } { 384 81 96 } { 576 71 96 } { 576 83 96 } } ;
+: bar-23 ( -- bar ) { { 0 68 192 } { 0 80 192 } { 192 64 96 } { 192 76 96 } { 384 69 96 } { 384 81 96 } { 576 71 96 } { 576 83 96 } } ;
+: bar-24 ( -- bar ) { { 0 66 96 } { 0 78 96 } { 192 71 96 } { 192 83 96 } { 384 68 96 } { 384 80 96 } { 576 64 96 } { 576 76 96 } } ;
+: bar-25 ( -- bar ) { { 0 69 384 } { 0 81 384 } { 384 85 96 } { 480 86 96 } { 576 85 96 } { 672 83 96 } } ;
+: bar-26 ( -- bar ) { { 0 81 96 } { 96 83 96 } { 192 81 96 } { 288 80 96 } { 384 78 96 } { 480 81 96 } { 576 80 96 } { 672 78 96 } } ;
+: bar-27 ( -- bar ) { { 0 77 96 } { 96 78 96 } { 192 80 96 } { 288 77 96 } { 384 73 96 } { 480 75 96 } { 576 77 96 } { 672 73 96 } } ;
+: bar-28 ( -- bar ) { { 0 78 96 } { 96 77 96 } { 192 78 96 } { 288 80 96 } { 384 81 96 } { 480 80 96 } { 576 81 96 } { 672 83 96 } } ;
+: bar-29 ( -- bar ) { { 0 85 96 } { 96 84 96 } { 192 85 96 } { 288 84 96 } { 384 85 96 } { 480 86 96 } { 576 85 96 } { 672 83 96 } } ;
+: bar-30 ( -- bar ) { { 0 76 96 } { 96 78 96 } { 192 80 96 } { 288 76 96 } { 384 73 96 } { 480 75 96 } { 576 76 96 } { 672 73 96 } } ;
+: bar-31 ( -- bar ) { { 0 75 96 } { 96 76 96 } { 192 78 96 } { 288 75 96 } { 384 72 96 } { 480 73 96 } { 576 75 96 } { 672 72 96 } } ;
+: bar-32 ( -- bar ) { { 0 73 384 } { 384 76 96 } { 480 74 96 } { 576 73 96 } { 672 71 96 } } ;
+: bar-33 ( -- bar ) { { 0 69 96 } { 96 71 96 } { 192 73 96 } { 288 74 96 } { 384 76 96 } { 480 78 96 } { 576 80 96 } { 672 81 96 } } ;
+: bar-34 ( -- bar ) { { 0 81 96 } { 96 80 96 } { 192 78 96 } { 288 76 96 } { 384 76 96 } { 480 74 96 } { 576 73 96 } { 672 71 96 } } ;
+: bar-35 ( -- bar ) { { 0 82 192 } { 192 83 96 } { 384 76 96 } { 480 74 96 } { 576 73 96 } { 672 71 96 } } ;
+: bar-36 ( -- bar ) { { 0 73 96 } { 96 76 96 } { 192 69 96 } { 288 73 96 } { 384 71 96 } { 480 74 96 } { 576 68 96 } { 672 71 96 } } ;
+: bar-37 ( -- bar ) { { 0 69 384 } { 384 85 96 } { 480 86 96 } { 576 85 96 } { 672 83 96 } } ;
+: bar-38 ( -- bar ) { { 0 85 96 } { 96 84 96 } { 192 85 96 } { 288 84 96 } { 384 85 96 } { 480 84 96 } { 576 85 96 } { 672 82 96 } } ;
+: bar-39 ( -- bar ) { { 0 86 96 } { 96 85 96 } { 192 86 96 } { 288 85 96 } { 384 86 96 } { 480 85 96 } { 576 86 96 } { 672 85 96 } } ;
+: bar-40 ( -- bar ) { { 0 86 96 } { 96 85 96 } { 192 83 96 } { 288 81 96 } { 384 80 96 } { 480 81 96 } { 576 83 96 } { 672 80 96 } } ;
+: bar-41 ( -- bar ) { { 0 81 96 } { 96 83 96 } { 192 85 96 } { 288 78 96 } { 384 77 96 } { 480 78 96 } { 576 80 96 } { 672 77 96 } } ;
+: bar-42 ( -- bar ) { { 0 78 384 } { 384 69 96 } { 384 81 96 } { 576 71 96 } { 576 83 96 } } ;
+: bar-43 ( -- bar ) { { 0 69 384 } { 0 81 384 } { 384 71 96 } { 480 69 96 } { 576 68 96 } { 672 69 96 } } ;
+: bar-44 ( -- bar ) { { 0 69 384 } { 384 69 96 } { 480 81 96 } { 576 71 96 } { 672 83 96 } } ;
+: bar-45 ( -- bar ) { { 0 73 96 } { 96 85 96 } { 384 69 96 } { 480 81 96 } { 576 71 96 } { 672 83 96 } } ;
+: bar-46 ( -- bar ) { { 0 73 96 } { 96 85 96 } { 192 71 96 } { 288 83 96 } { 384 69 96 } { 480 81 96 } { 576 68 96 } { 672 80 96 } } ;
+: bar-47 ( -- bar ) { { 0 66 96 } { 96 78 96 } { 192 68 96 } { 288 80 96 } { 384 69 96 } { 480 81 96 } { 576 71 96 } { 672 83 96 } } ;
+: bar-48 ( -- bar ) { { 0 68 96 } { 96 80 96 } { 192 64 96 } { 288 76 96 } { 384 69 96 } { 480 81 96 } { 576 71 96 } { 672 83 96 } } ;
+: bar-49 ( -- bar ) { { 0 66 96 } { 96 78 96 } { 192 71 96 } { 288 83 96 } { 384 68 96 } { 480 80 96 } { 576 64 96 } { 672 76 96 } } ;
+: bar-50 ( -- bar ) { { 0 69 351 } { 0 81 351 } { 351 69 32 } { 384 69 384 } { 384 81 384 } } ;
+: bar-51 ( -- bar ) { { 0 73 384 } { 0 85 288 } { 288 85 96 } { 384 73 384 } { 384 76 384 } { 384 81 384 } { 384 85 768 } } ;
+: bar-52 ( -- bar ) { { 384 73 384 } { 384 76 384 } { 384 81 384 } { 384 85 768 } } ;
+: bar-53 ( -- bar ) { { 384 86 96 } { 480 85 48 } { 576 83 48 } { 672 85 48 } } ;
+: bar-54 ( -- bar ) { { 0 86 96 } { 96 85 48 } { 192 83 48 } { 288 85 96 } { 384 78 724 } { 384 81 724 } { 384 86 724 } } ;
+: bar-55 ( -- bar ) { { 340 86 43 } { 384 76 96 } { 384 81 96 } { 384 85 96 } { 532 86 43 } { 576 76 96 } { 576 81 96 } { 576 85 96 } { 724 86 43 } } ;
+: bar-56 ( -- bar ) { { 0 76 96 } { 0 81 96 } { 0 85 96 } { 148 86 43 } { 192 76 96 } { 192 81 96 } { 192 85 96 } { 384 76 768 } { 384 80 768 } { 384 83 576 } } ;
+: bar-57 ( -- bar ) { { 192 88 96 } { 384 73 384 } { 384 76 384 } { 384 81 384 } { 384 85 768 } } ;
+: bar-58 ( -- bar ) { { 340 86 43 } { 384 76 192 } { 384 81 192 } { 384 85 192 } } ;
+: bar-59 ( -- bar ) { { 340 85 43 } { 384 76 96 } { 384 80 96 } { 384 83 96 } { 532 85 43 } { 576 76 96 } { 576 80 96 } { 576 83 96 } { 724 85 43 } } ;
+: bar-60 ( -- bar ) { { 0 76 96 } { 0 80 96 } { 0 83 96 } { 148 85 43 } { 192 76 96 } { 192 80 96 } { 192 83 96 } { 384 81 362 } { 746 76 10 } { 757 81 10 } } ;
+: bar-61 ( -- bar ) { { 0 85 144 } { 288 85 74 } { 362 76 10 } { 373 81 10 } { 384 85 746 } } ;
+: bar-62 ( -- bar ) { { 362 76 10 } { 373 81 10 } { 384 85 768 } } ;
+: bar-63 ( -- bar ) { { 0 86 96 } { 96 85 48 } { 192 83 48 } { 288 85 96 } { 384 86 724 } } ;
+: bar-64 ( -- bar ) { { 340 86 43 } { 384 85 96 } { 532 86 43 } { 576 85 96 } { 724 86 43 } } ;
+: bar-65 ( -- bar ) { { 0 85 96 } { 148 86 43 } { 192 85 96 } { 384 83 576 } } ;
+: bar-66 ( -- bar ) { { 0 76 96 } { 0 80 96 } { 0 83 96 } { 148 85 43 } { 192 76 96 } { 192 80 96 } { 192 83 96 } { 384 69 576 } { 384 73 576 } { 384 76 576 } { 384 81 576 } } ;
+: bar-67 ( -- bar ) { { 192 73 96 } { 192 85 96 } { 384 69 576 } { 384 81 576 } } ;
+: bar-68 ( -- bar ) { { 192 76 96 } { 192 88 96 } { 384 69 576 } { 384 81 576 } } ;
+: bar-69 ( -- bar ) { { 192 73 96 } { 192 85 96 } { 384 69 96 } { 384 81 96 } { 576 73 96 } { 576 85 96 } } ;
+: bar-70 ( -- bar ) { { 0 69 96 } { 0 81 96 } { 192 76 96 } { 192 88 96 } { 384 69 192 } { 384 81 192 } } ;
+: bar-71 ( -- bar ) { { 0 69 192 } { 0 73 192 } { 0 76 192 } { 0 81 192 } { 384 69 192 } { 384 73 192 } { 384 76 192 } { 384 81 192 } } ;
+: bar-72 ( -- bar ) { } ;
+: bar-73 ( -- bar ) { { 0 57 192 } { 192 60 96 } { 192 64 96 } { 384 60 96 } { 384 64 96 } { 576 60 96 } { 576 64 96 } } ;
+: bar-74 ( -- bar ) { { 0 57 96 } { 192 60 96 } { 192 64 96 } { 384 57 96 } { 576 60 96 } { 576 64 96 } } ;
+: bar-75 ( -- bar ) { { 0 52 96 } { 192 59 96 } { 192 64 96 } { 384 59 96 } { 384 64 96 } { 576 59 96 } { 576 64 96 } } ;
+: bar-76 ( -- bar ) { { 0 52 96 } { 192 59 96 } { 192 64 96 } { 384 47 96 } { 576 59 96 } } ;
+: bar-77 ( -- bar ) { { 0 52 384 } } ;
+: bar-78 ( -- bar ) { { 0 48 96 } { 192 60 96 } { 384 52 96 } { 576 64 96 } } ;
+: bar-79 ( -- bar ) { { 0 55 384 } } ;
+: bar-80 ( -- bar ) { { 0 45 96 } { 192 57 96 } { 384 48 96 } { 576 60 96 } } ;
+: bar-81 ( -- bar ) { { 0 53 192 } { 192 57 96 } { 192 63 96 } { 384 57 96 } { 384 63 96 } { 576 57 96 } { 576 63 96 } } ;
+: bar-82 ( -- bar ) { { 0 52 96 } { 192 57 96 } { 192 64 96 } { 384 50 96 } { 576 53 96 } { 576 59 96 } } ;
+: bar-83 ( -- bar ) { { 0 48 96 } { 192 52 96 } { 192 57 96 } { 384 50 96 } { 576 53 96 } { 576 59 96 } } ;
+: bar-84 ( -- bar ) { { 0 52 96 } { 0 57 96 } { 192 52 96 } { 192 57 96 } { 384 52 96 } { 384 56 96 } { 576 52 96 } { 576 56 96 } } ;
+: bar-85 ( -- bar ) { { 0 45 384 } { 0 57 384 } { 735 45 10 } { 746 49 10 } { 757 52 10 } } ;
+: bar-86 ( -- bar ) { { 0 57 96 } { 192 57 96 } { 384 57 96 } { 576 57 96 } { 735 45 10 } { 746 49 10 } { 757 52 10 } } ;
+: bar-87 ( -- bar ) { { 0 57 96 } { 192 57 96 } { 384 57 96 } { 576 57 96 } { 735 38 10 } { 746 42 10 } { 757 45 10 } } ;
+: bar-88 ( -- bar ) { { 0 50 96 } { 192 50 96 } { 351 39 10 } { 362 42 10 } { 373 45 10 } { 384 51 96 } { 576 51 96 } { 735 40 10 } { 746 44 10 } { 757 47 10 } } ;
+: bar-89 ( -- bar ) { { 0 52 96 } { 192 52 96 } { 384 52 96 } { 576 52 96 } { 735 45 10 } { 746 49 10 } { 757 52 10 } } ;
+: bar-90 ( -- bar ) { { 0 50 96 } { 192 50 96 } { 351 40 10 } { 362 44 10 } { 373 47 10 } { 384 52 96 } { 576 52 96 } } ;
+: bar-91 ( -- bar ) { { 0 45 384 } } ;
+: bar-92 ( -- bar ) { { 0 54 192 } { 192 57 96 } { 192 61 96 } { 384 57 96 } { 384 61 96 } { 576 57 96 } { 576 61 96 } } ;
+: bar-93 ( -- bar ) { { 0 56 192 } { 192 59 96 } { 192 61 96 } { 384 59 96 } { 384 61 96 } { 576 59 96 } { 576 61 96 } } ;
+: bar-94 ( -- bar ) { { 0 53 192 } { 192 56 96 } { 192 61 96 } { 384 56 96 } { 384 61 96 } { 576 56 96 } { 576 61 96 } } ;
+: bar-95 ( -- bar ) { { 0 56 192 } { 192 61 96 } { 192 64 96 } { 384 61 96 } { 384 64 96 } { 576 61 96 } { 576 64 96 } } ;
+: bar-96 ( -- bar ) { { 0 56 192 } { 192 63 96 } { 192 66 96 } { 384 63 96 } { 384 66 96 } { 576 63 96 } { 576 66 96 } } ;
+: bar-97 ( -- bar ) { { 0 61 384 } { 0 64 384 } } ;
+: bar-98 ( -- bar ) { { 0 57 192 } { 192 61 96 } { 192 64 96 } { 384 61 96 } { 384 64 96 } { 576 61 96 } { 576 64 96 } } ;
+: bar-99 ( -- bar ) { { 0 59 96 } { 192 62 96 } { 192 64 96 } { 384 56 96 } { 576 62 96 } { 576 64 96 } } ;
+: bar-100 ( -- bar ) { { 0 52 192 } { 192 56 96 } { 192 62 96 } { 384 56 96 } { 384 62 96 } { 576 56 96 } { 576 62 96 } } ;
+: bar-101 ( -- bar ) { { 0 57 96 } { 192 54 96 } { 384 50 96 } { 576 52 96 } } ;
+: bar-102 ( -- bar ) { { 0 45 96 } { 192 57 96 } } ;
+: bar-103 ( -- bar ) { { 0 49 192 } { 192 56 96 } { 192 61 96 } { 384 55 96 } { 384 61 96 } { 576 54 96 } { 576 61 96 } } ;
+: bar-104 ( -- bar ) { { 0 47 192 } { 192 54 96 } { 192 59 96 } { 384 54 96 } { 384 59 96 } { 576 54 96 } { 576 59 96 } } ;
+: bar-105 ( -- bar ) { { 0 47 192 } { 192 56 96 } { 192 59 96 } { 384 56 96 } { 384 59 96 } { 576 56 96 } { 576 59 96 } } ;
+: bar-106 ( -- bar ) { { 0 49 96 } { 192 54 96 } { 192 57 96 } { 384 49 96 } { 576 56 96 } { 576 59 96 } } ;
+: bar-107 ( -- bar ) { { 0 54 384 } { 0 57 384 } { 735 45 10 } { 746 49 10 } { 757 52 10 } } ;
+: bar-108 ( -- bar ) { { 0 45 351 } { 351 45 10 } { 362 49 10 } { 373 52 10 } { 384 57 96 } { 576 57 96 } } ;
+: bar-109 ( -- bar ) { { 0 57 96 } { 192 57 96 } { 351 45 10 } { 362 49 10 } { 373 52 10 } { 384 57 96 } { 576 57 96 } } ;
+: bar-110 ( -- bar ) { { 0 57 96 } { 192 57 96 } { 351 38 10 } { 362 42 10 } { 373 45 10 } { 384 50 96 } { 576 50 96 } } ;
+: bar-111 ( -- bar ) { { 0 50 96 } { 192 50 96 } { 351 45 10 } { 362 49 10 } { 373 52 10 } { 384 57 96 } { 576 57 96 } } ;
+: bar-112 ( -- bar ) { { 0 57 96 } { 192 57 96 } { 351 40 10 } { 362 44 10 } { 373 47 10 } { 384 52 96 } { 576 52 96 } } ;
+: bar-113 ( -- bar ) { { 0 52 96 } { 192 52 96 } { 351 45 10 } { 362 49 10 } { 373 52 10 } { 384 57 96 } { 576 57 96 } } ;
+: bar-114 ( -- bar ) { { 0 52 96 } { 192 52 96 } { 384 57 96 } { 480 64 96 } { 576 61 96 } { 672 64 96 } } ;
+: bar-115 ( -- bar ) { { 0 57 96 } { 96 64 96 } { 192 61 96 } { 288 64 96 } { 384 57 96 } { 480 64 96 } { 576 61 96 } { 672 64 96 } } ;
+: bar-116 ( -- bar ) { { 0 57 96 } { 96 64 96 } { 192 61 96 } { 288 64 96 } { 384 57 96 } { 480 66 96 } { 576 62 96 } { 672 66 96 } } ;
+: bar-117 ( -- bar ) { { 0 57 96 } { 96 66 96 } { 192 62 96 } { 288 66 96 } { 384 57 96 } { 480 64 96 } { 576 61 96 } { 672 64 96 } } ;
+: bar-118 ( -- bar ) { { 0 57 96 } { 96 64 96 } { 192 61 96 } { 288 64 96 } { 384 52 96 } { 480 64 96 } { 576 56 96 } { 672 64 96 } } ;
+: bar-119 ( -- bar ) { { 0 52 96 } { 96 64 96 } { 192 56 96 } { 288 64 63 } { 351 45 10 } { 362 49 10 } { 373 52 10 } { 384 57 96 } { 576 57 96 } } ;
+: bar-120 ( -- bar ) { { 0 57 96 } { 192 57 96 } { 351 45 10 } { 362 49 10 } { 373 52 10 } { 384 57 96 } { 576 57 96 } { 735 45 10 } { 746 49 10 } { 757 52 10 } } ;
+: bar-121 ( -- bar ) { { 0 57 96 } { 192 57 96 } { 384 45 192 } } ;
+: bar-122 ( -- bar ) { { 0 45 192 } { 0 49 192 } { 0 52 192 } { 0 57 192 } { 384 45 192 } { 384 49 192 } { 384 52 192 } { 384 57 192 } } ;
+
+! --- phrases (8 bars each); each phrase word serves every
+!     position listed in its comment ---
+: rh-1 ( -- voice ) bar-1 bar-2 bar-3 bar-4 bar-5 bar-6 bar-6 bar-7 8 narray ;  ! phrases 1
+: rh-2 ( -- voice ) bar-8 bar-9 bar-10 bar-9 bar-11 bar-12 bar-13 bar-12 8 narray ;  ! phrases 2, 10
+: rh-3 ( -- voice ) bar-14 bar-2 bar-3 bar-4 bar-15 bar-16 bar-17 bar-18 8 narray ;  ! phrases 3, 11
+: rh-4 ( -- voice ) bar-19 bar-20 bar-21 bar-22 bar-23 bar-20 bar-21 bar-24 8 narray ;  ! phrases 4
+: rh-5 ( -- voice ) bar-25 bar-26 bar-27 bar-28 bar-29 bar-26 bar-30 bar-31 8 narray ;  ! phrases 5
+: rh-6 ( -- voice ) bar-32 bar-33 bar-34 bar-33 bar-35 bar-33 bar-34 bar-36 8 narray ;  ! phrases 6
+: rh-7 ( -- voice ) bar-37 bar-26 bar-27 bar-28 bar-38 bar-39 bar-40 bar-41 8 narray ;  ! phrases 7
+: rh-8 ( -- voice ) bar-42 bar-20 bar-21 bar-22 bar-23 bar-20 bar-21 bar-24 8 narray ;  ! phrases 8
+: rh-9 ( -- voice ) bar-43 bar-2 bar-3 bar-4 bar-5 bar-6 bar-6 bar-7 8 narray ;  ! phrases 9
+: rh-12 ( -- voice ) bar-44 bar-45 bar-46 bar-47 bar-48 bar-45 bar-46 bar-49 8 narray ;  ! phrases 12
+: rh-13 ( -- voice ) bar-50 bar-51 bar-52 bar-53 bar-54 bar-55 bar-56 bar-57 8 narray ;  ! phrases 13
+: rh-14 ( -- voice ) bar-52 bar-53 bar-54 bar-58 bar-59 bar-60 bar-61 bar-62 8 narray ;  ! phrases 14
+: rh-15 ( -- voice ) bar-53 bar-63 bar-64 bar-65 bar-57 bar-52 bar-53 bar-54 8 narray ;  ! phrases 15
+: rh-16 ( -- voice ) bar-58 bar-59 bar-66 bar-67 bar-68 bar-69 bar-70 bar-71 8 narray ;  ! phrases 16
+: rh ( -- voice ) rh-1 rh-2 seq rh-3 seq rh-4 seq rh-5 seq rh-6 seq rh-7 seq rh-8 seq rh-9 seq rh-2 seq rh-3 seq rh-12 seq rh-13 seq rh-14 seq rh-15 seq rh-16 seq ;
+
+: lh-1 ( -- voice ) bar-72 bar-73 bar-73 bar-74 bar-73 bar-75 bar-75 bar-76 8 narray ;  ! phrases 1
+: lh-2 ( -- voice ) bar-77 bar-78 bar-79 bar-78 bar-79 bar-80 bar-77 bar-80 8 narray ;  ! phrases 2, 10
+: lh-3 ( -- voice ) bar-77 bar-73 bar-73 bar-74 bar-81 bar-82 bar-83 bar-84 8 narray ;  ! phrases 3, 11
+: lh-4 ( -- voice ) bar-85 bar-86 bar-87 bar-88 bar-89 bar-86 bar-87 bar-90 8 narray ;  ! phrases 4, 12
+: lh-5 ( -- voice ) bar-91 bar-92 bar-93 bar-92 bar-94 bar-92 bar-95 bar-96 8 narray ;  ! phrases 5
+: lh-6 ( -- voice ) bar-97 bar-98 bar-99 bar-98 bar-100 bar-98 bar-99 bar-101 8 narray ;  ! phrases 6
+: lh-7 ( -- voice ) bar-102 bar-92 bar-93 bar-92 bar-103 bar-104 bar-105 bar-106 8 narray ;  ! phrases 7
+: lh-8 ( -- voice ) bar-107 bar-86 bar-87 bar-88 bar-89 bar-86 bar-87 bar-90 8 narray ;  ! phrases 8
+: lh-9 ( -- voice ) bar-91 bar-73 bar-73 bar-74 bar-73 bar-75 bar-75 bar-76 8 narray ;  ! phrases 9
+: lh-13 ( -- voice ) bar-108 bar-109 bar-109 bar-109 bar-110 bar-111 bar-112 bar-113 8 narray ;  ! phrases 13
+: lh-14 ( -- voice ) bar-109 bar-109 bar-110 bar-111 bar-112 bar-114 bar-115 bar-115 8 narray ;  ! phrases 14
+: lh-15 ( -- voice ) bar-115 bar-116 bar-117 bar-118 bar-119 bar-109 bar-109 bar-110 8 narray ;  ! phrases 15
+: lh-16 ( -- voice ) bar-111 bar-112 bar-113 bar-109 bar-109 bar-120 bar-121 bar-122 8 narray ;  ! phrases 16
+: lh ( -- voice ) lh-1 lh-2 seq lh-3 seq lh-4 seq lh-5 seq lh-6 seq lh-7 seq lh-8 seq lh-9 seq lh-2 seq lh-3 seq lh-4 seq lh-13 seq lh-14 seq lh-15 seq lh-16 seq ;
+
+! --- the piece ---
+: score ( -- voices ) rh lh par ;
+
+: main ( -- )
+    score score-events [ first3 . . . ] each ;
+
+MAIN: main
+"events:" print score score-events length .
+`;
+const $ = (id) => document.getElementById(id);
+const srcEl = $('src'), outEl = $('out'), stackEl = $('stack'), statusEl = $('status');
+function setPreset(which) {
+  srcEl.value = which === 'turkish' ? TURKISH_SRC : MUSIC_SRC;
+  outEl.textContent = ''; stackEl.textContent = ''; statusEl.textContent = '';
+}
+$('preset-music').addEventListener('click', () => setPreset('music'));
+$('preset-turkish').addEventListener('click', () => setPreset('turkish'));
+$('run').addEventListener('click', () => {
+  stopPlay();
+  const f = FactorJS.createInterpreter();
+  try {
+    f.run(srcEl.value);
+    outEl.textContent = f.output.join('\n');
+  } catch (e) {
+    outEl.textContent = f.output.join('\n') + '\nエラー: ' + e.message;
+  }
+  stackEl.textContent = f.stack.map(FactorJS.formatValue).join('\n');
+  statusEl.textContent = '';
+});
+// ---- WebAudio playback of the Turkish March ----
+// Events are [ start midi dur ] in ticks; 384 ticks = a quarter note.
+let audioCtx = null, audioNodes = [];
+function stopPlay() {
+  if (audioCtx) {
+    audioNodes.forEach((o) => { try { o.stop(); } catch (e) {} });
+    audioCtx.close();
+    audioCtx = null; audioNodes = [];
+    statusEl.textContent = '';
+  }
+}
+$('stop').addEventListener('click', stopPlay);
+$('play').addEventListener('click', () => {
+  stopPlay();
+  let rh, lh;
+  try {
+    const f = FactorJS.createInterpreter();
+    f.run(srcEl.value);
+    f.reset(); f.run('rh voice-events'); rh = f.stack[0];
+    f.reset(); f.run('lh voice-events'); lh = f.stack[0];
+    if (!Array.isArray(rh) || !Array.isArray(lh)) throw new Error('rh / lh のイベントが取れませんでした');
+  } catch (e) {
+    statusEl.textContent = '再生できません: ' + e.message;
+    return;
+  }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) { statusEl.textContent = 'このブラウザは WebAudio に対応していません'; return; }
+  audioCtx = new AC();
+  const secPerTick = 60 / 116 / 384; // 116 BPM, quarter = 384 ticks
+  const t0 = audioCtx.currentTime + 0.15;
+  const master = audioCtx.createGain();
+  master.gain.value = 0.5;
+  master.connect(audioCtx.destination);
+  let lastEnd = 0;
+  const schedule = (events, type, vol) => {
+    for (const ev of events) {
+      const start = ev[0], midi = ev[1], dur = ev[2];
+      const osc = audioCtx.createOscillator();
+      osc.type = type;
+      osc.frequency.value = 440 * Math.pow(2, (midi - 69) / 12);
+      const g = audioCtx.createGain();
+      const t = t0 + start * secPerTick;
+      const d = Math.max(dur * secPerTick, 0.03);
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(vol, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.001, t + d);
+      osc.connect(g); g.connect(master);
+      osc.start(t); osc.stop(t + d + 0.05);
+      audioNodes.push(osc);
+      if (t + d > lastEnd) lastEnd = t + d;
+    }
+  };
+  schedule(rh, 'triangle', 0.20);
+  schedule(lh, 'sine', 0.16);
+  statusEl.textContent = '再生中：右手 ' + rh.length + ' 件＋左手 ' + lh.length +
+    ' 件、約 ' + Math.round(lastEnd - t0) + ' 秒（116 BPM）';
+});
+setPreset('music');
+</script>
+</body>
+</html>
