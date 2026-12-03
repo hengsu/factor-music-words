@@ -49,3 +49,14 @@
   実ファイルの smoke test：本物の music.factor を読み込み、
   :: を使わないワードが動作した（total-dur = 4、retro の音高
   [1, 5/4, 9/8, 1] が Factor 原版・Lean 橋の検証値と一致）。
+- 2026-12-03：Stage 2 実装済み。有理数型 Rat（BigInt の分子・
+  分母、常時約分）を導入し、整数・有理数・浮動小数の混合演算を
+  Factor の数値塔に合わせた（割り切れない除算は有理数になる、
+  >float、ceiling/floor 含む）。`::` ローカルを実行可能にし
+  （quotation は書かれた場所のローカルを捕捉。ローカル名 f が
+  偽オブジェクトを遮蔽する Factor の規則も再現）、music の
+  全13ワードが本物の music.factor のまま動作することを確認：
+  up 3/2 の音高 [3/2, 27/16, 15/8, 3/2]、augment の total-dur
+  = 6、freqs（>float 経由）など Lean 橋の検証値と一致。
+  テストは100件全件合格。おまけに music.forms も全ワード動作
+  することを確認した（canon、再帰の rondo、ostinato 含む）。

@@ -2,7 +2,8 @@
 // Run: node js/test.js
 'use strict';
 const assert = require('node:assert');
-const { createInterpreter } = require('./factor.js');
+const { createInterpreter, Rat } = require('./factor.js');
+const R = (n, d) => new Rat(BigInt(n), BigInt(d));
 
 let passed = 0;
 function check(source, expected, note) {
@@ -59,7 +60,7 @@ check(': fact ( n -- n! ) dup 1 <= [ drop 1 ] [ dup 1 - fact * ] if ; 5 fact', [
   const f = createInterpreter();
   f.run(': (ratio^) ( ratio k -- ratio^k ) swap <array> 1 [ * ] reduce ;');
   f.run('3/2 3 (ratio^)');
-  assert.deepStrictEqual(f.stack, [3.375], 'paren-named word (ratio^): (3/2)^3');
+  assert.deepStrictEqual(f.stack, [R(27, 8)], 'paren-named word (ratio^): (3/2)^3 = 27/8 exactly');
   passed++;
 }
 
@@ -100,7 +101,7 @@ check('{ 1 2 3 4 } [ 2 * ] map', [[2, 4, 6, 8]], 'map');
 check('{ 1 2 3 4 5 } [ 2 mod 0 = ] filter', [[2, 4]], 'filter');
 check('{ 1 2 3 } 0 [ + ] reduce', [6], 'reduce');
 check('3 [ 7 ] replicate', [[7, 7, 7]], 'replicate');
-check('{ { 1 1 } { 9/8 1 } } [ first ] map', [[1, 1.125]], 'nested arrays + map first');
+check('{ { 1 1 } { 9/8 1 } } [ first ] map', [[1, R(9, 8)]], 'nested arrays + map first');
 
 // strings, comments, headers
 check('"hello" length', [5], 'string length');
@@ -116,12 +117,72 @@ checkOutput('3 4 + .', ['7'], 'dot output');
 checkOutput('{ 1 2 } .', ['{ 1 2 }'], 'dot array');
 checkOutput('1 2 .s', ['<2> 1 2'], 'dot-s');
 
-// :: definitions are parsed and stored, but refuse to run in Stage 1
+// ---------- Stage 2: exact rationals ----------
+check('9/8 9/8 +', [R(9, 4)], 'rat add');
+check('1/2 1/3 +', [R(5, 6)], 'rat add 2');
+check('1/2 1/3 -', [R(1, 6)], 'rat sub');
+check('2 3/4 *', [R(3, 2)], 'int * rat');
+check('3 2 /', [R(3, 2)], 'exact division');
+check('4 2 /', [2], 'division that comes out integer');
+check('3/4 2 /', [R(3, 8)], 'rat / int');
+check('2/4', [R(1, 2)], 'literal reduction');
+check('2/4 1/2 =', [true], 'rat equality after reduction');
+check('1/3 1/2 <', [true], 'rat compare');
+check('7/2 7/3 max', [R(7, 2)], 'rat max');
+check('7/2 1/2 mod', [0], 'rat mod');
+check('-7/2 2 mod', [R(1, 2)], 'rat mod floored');
+check('9/8 >float', [1.125], '>float');
+check('1/10 1/10 + 1/5 =', [true], 'exactness: 1/10+1/10 = 1/5 (floats would fail)');
+checkOutput('9/8 .', ['9/8'], 'rat prints as n/d');
+checkOutput('27/8 .', ['27/8'], 'rat print 2');
+
+// ---------- Stage 2: :: locals ----------
+check(':: add2 ( a b -- c ) a b + ; 3 4 add2', [7], ':: basic locals');
+check(':: swap-add ( a b -- c ) b a + ; 3 4 swap-add', [7], ':: local order');
+check(':: scale-all ( phrase f -- phrase\' ) phrase [ f * ] map ; { 1 2 3 } 10 scale-all',
+  [[10, 20, 30]], ':: quotation captures a local');
+check(':: f2 ( first -- y ) first 10 + ; 5 f2', [15], ':: local shadows a word name');
+check(':: twice ( x -- y ) x x + ; :: quad ( x -- y ) x twice twice ; 3 quad',
+  [12], ':: words calling :: words');
+check(':: pick-note ( note ratio -- note\' ) note first ratio * note second 2array ; { 3/2 2 } 2 pick-note',
+  [[3, 2]], ':: transpose-note shape');
+
+// ---------- Stage 2: the whole music vocabulary on the real file ----------
 {
-  const f = createInterpreter();
-  f.run(':: later ( a -- b ) a ;');
-  assert.throws(() => f.run('1 later'), /Stage 2/);
-  passed++;
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const candidates = [
+    path.join(__dirname, '..', '..', 'factor-music-words', 'music', 'music.factor'),
+    '/home/hatch/workspace/factor-music-words/music/music.factor',
+  ];
+  const musicPath = candidates.find((p) => fs.existsSync(p));
+  if (musicPath) {
+    const src = fs.readFileSync(musicPath, 'utf8');
+    const J = '{ { 1 1 } { 9/8 1 } { 5/4 1 } { 1 1 } }';
+    const f = createInterpreter();
+    f.run(src);
+    f.run(J + ' total-dur');
+    assert.deepStrictEqual(f.stack, [4], 'music: total-dur jacques1 = 4');
+    f.reset();
+    f.run(J + ' 3/2 up [ pitch ] map');
+    assert.deepStrictEqual(f.stack, [[R(3, 2), R(27, 16), R(15, 8), R(3, 2)]],
+      'music: pitches of up 3/2 (Lean-verified values)');
+    f.reset();
+    f.run(J + ' 3/2 augment total-dur');
+    assert.deepStrictEqual(f.stack, [6], 'music: total-dur of augment 3/2 = 6');
+    f.reset();
+    f.run(J + ' retro [ pitch ] map');
+    assert.deepStrictEqual(f.stack, [[1, R(5, 4), R(9, 8), 1]], 'music: retro pitches');
+    f.reset();
+    f.run(J + ' 1 freqs');
+    assert.deepStrictEqual(f.stack, [[1, 1.125, 1.25, 1]], 'music: freqs at base 1 (via >float)');
+    f.reset();
+    f.run(J + ' 3/2 up 1 freqs');
+    assert.deepStrictEqual(f.stack, [[1.5, 1.6875, 1.875, 1.5]], 'music: freqs of up 3/2');
+    passed += 6;
+  } else {
+    console.log('(music.factor not found; skipped the music vocabulary checks)');
+  }
 }
 
-console.log('factor.js Stage 1: all ' + passed + ' tests passed');
+console.log('factor.js Stage 1+2: all ' + passed + ' tests passed');

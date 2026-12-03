@@ -4,9 +4,12 @@
 // Design: a tokeniser + structural parser for Factor source text,
 // a dictionary of words, and a data-stack machine. Quotations are
 // first-class values; user words are looked up at run time, so
-// recursion works naturally. Numbers are JavaScript numbers in
-// Stage 1 (rational literals like 9/8 parse to the double 1.125);
-// exact BigInt rationals arrive in Stage 2.
+// recursion works naturally. Numbers follow Factor's tower:
+// integers are JavaScript numbers, rational literals and exact
+// division produce Rat values (BigInt numerator/denominator,
+// always reduced), and any operation involving a float falls back
+// to JavaScript doubles. `::` words run with lexical locals;
+// quotations capture the locals in scope where they were written.
 //
 // Works in Node.js (module.exports) and in the browser (global
 // FactorJS). No dependencies.
@@ -14,6 +17,67 @@
 
 class Quotation {
   constructor(body) { this.body = body; } // body: array of tokens
+}
+
+// Exact rational number: BigInt numerator/denominator, d > 0,
+// always reduced. A Rat is never integer-valued by construction
+// (ratCanon turns d == 1 results back into JavaScript integers).
+function bgcd(a, b) {
+  a = a < 0n ? -a : a; b = b < 0n ? -b : b;
+  while (b) { const t = a % b; a = b; b = t; }
+  return a;
+}
+class Rat {
+  constructor(n, d) {
+    if (d === 0n) throw new Error('division by zero');
+    if (d < 0n) { n = -n; d = -d; }
+    const g = bgcd(n, d) || 1n;
+    this.n = n / g; this.d = d / g;
+    Object.freeze(this);
+  }
+  add(o) { return new Rat(this.n * o.d + o.n * this.d, this.d * o.d); }
+  sub(o) { return new Rat(this.n * o.d - o.n * this.d, this.d * o.d); }
+  mul(o) { return new Rat(this.n * o.n, this.d * o.d); }
+  div(o) {
+    if (o.n === 0n) throw new Error('division by zero');
+    return new Rat(this.n * o.d, this.d * o.n);
+  }
+  neg() { return new Rat(-this.n, this.d); }
+  abs() { return this.n < 0n ? new Rat(-this.n, this.d) : this; }
+  cmp(o) {
+    const l = this.n * o.d, r = o.n * this.d;
+    return l < r ? -1 : l > r ? 1 : 0;
+  }
+  floor() { // BigInt floor (d > 0)
+    let q = this.n / this.d;
+    if (this.n % this.d !== 0n && this.n < 0n) q -= 1n;
+    return q;
+  }
+  toNumber() { return Number(this.n) / Number(this.d); }
+}
+function ratCanon(r) { return r.d === 1n ? Number(r.n) : r; }
+const isNumVal = (v) => typeof v === 'number' || v instanceof Rat;
+const isFloatVal = (v) => typeof v === 'number' && !Number.isInteger(v);
+function toRatVal(v) { return v instanceof Rat ? v : new Rat(BigInt(v), 1n); }
+function toFloatVal(v) { return v instanceof Rat ? v.toNumber() : v; }
+// Binary numeric op across the tower: float wins, then Rat, then int.
+function numBin(a, b, intOp, ratOp, floatOp) {
+  if (isFloatVal(a) || isFloatVal(b)) return floatOp(toFloatVal(a), toFloatVal(b));
+  if (a instanceof Rat || b instanceof Rat) return ratCanon(ratOp(toRatVal(a), toRatVal(b)));
+  return intOp(a, b);
+}
+function numUn(a, intOp, ratOp, floatOp) {
+  if (isFloatVal(a)) return floatOp(a);
+  if (a instanceof Rat) return ratCanon(ratOp(a));
+  return intOp(a);
+}
+function numCmp(a, b) {
+  if (isFloatVal(a) || isFloatVal(b)) {
+    const x = toFloatVal(a), y = toFloatVal(b);
+    return x < y ? -1 : x > y ? 1 : 0;
+  }
+  if (a instanceof Rat || b instanceof Rat) return toRatVal(a).cmp(toRatVal(b));
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 // Tokens: { t: 'num'|'str'|'bool'|'word'|'quot'|'arr'|'val', v }
@@ -59,11 +123,12 @@ const RAT_RE = /^(-?\d+)\/(\d+)$/;
 const FLOAT_RE = /^-?(\d+\.\d*|\.\d+|\d+)([eE][+-]?\d+)?$/;
 
 function classify(raw) {
-  if (raw === 't') return { t: 'bool', v: true };
-  if (raw === 'f') return { t: 'bool', v: false };
+  // Note: t/f are NOT classified here. They are word tokens, so a
+  // :: local named f can shadow the false object (as in Factor);
+  // callWord resolves bare t/f to the booleans.
   if (INT_RE.test(raw)) return { t: 'num', v: parseInt(raw, 10) };
   const m = RAT_RE.exec(raw);
-  if (m) return { t: 'num', v: parseInt(m[1], 10) / parseInt(m[2], 10) };
+  if (m) return { t: 'num', v: ratCanon(new Rat(BigInt(m[1]), BigInt(m[2]))) };
   if (FLOAT_RE.test(raw) && /\d/.test(raw)) return { t: 'num', v: parseFloat(raw) };
   return { t: 'word', v: raw };
 }
@@ -119,6 +184,8 @@ class Parser {
         throw new Error('unexpected symbol in array literal: ' + tk.v);
       }
       if (tk.t === 'str') { out.push(tk.v); continue; }
+      if (tk.t === 'raw' && tk.v === 't') { out.push(true); continue; }
+      if (tk.t === 'raw' && tk.v === 'f') { out.push(false); continue; }
       const c = classify(tk.v);
       if (c.t === 'word') throw new Error('bare word in array literal: ' + c.v);
       out.push(c.v);
@@ -156,6 +223,7 @@ class Parser {
 
 function deepEqual(a, b) {
   if (a === b) return true;
+  if (isNumVal(a) && isNumVal(b)) return numCmp(a, b) === 0;
   if (Array.isArray(a) && Array.isArray(b)) {
     return a.length === b.length && a.every((x, i) => deepEqual(x, b[i]));
   }
@@ -166,7 +234,8 @@ function deepEqual(a, b) {
 }
 
 function formatValue(v) {
-  if (typeof v === 'number') return Number.isInteger(v) ? String(v) : String(v);
+  if (v instanceof Rat) return v.d === 1n ? String(v.n) : v.n + '/' + v.d;
+  if (typeof v === 'number') return String(v);
   if (typeof v === 'string') return v;
   if (typeof v === 'boolean') return v ? 't' : 'f';
   if (Array.isArray(v)) return '{ ' + v.map(formatValue).join(' ') + ' }';
@@ -190,29 +259,57 @@ function createInterpreter() {
   };
   const truthy = (v) => v !== false;
 
-  function execTokens(tokens) {
-    for (const tk of tokens) {
-      switch (tk.t) {
-        case 'num': case 'str': case 'bool': case 'val': push(tk.v); break;
-        case 'arr': push(tk.v.slice()); break;
-        case 'quot': push(new Quotation(tk.v)); break;
-        case 'word': callWord(tk.v); break;
-        default: throw new Error('bad token: ' + tk.t);
+  // Lexical locals: the environment in scope for the tokens being
+  // executed. Quotations capture it when they are pushed; called
+  // words start from their own environment (or none).
+  let currentEnv = null;
+
+  function execTokens(tokens, env) {
+    const prev = currentEnv;
+    currentEnv = env || null;
+    try {
+      for (const tk of tokens) {
+        switch (tk.t) {
+          case 'num': case 'str': case 'bool': case 'val': push(tk.v); break;
+          case 'arr': push(tk.v.slice()); break;
+          case 'quot': {
+            const q = new Quotation(tk.v);
+            q.env = currentEnv;
+            push(q);
+            break;
+          }
+          case 'word':
+            if (currentEnv && currentEnv.has(tk.v)) push(currentEnv.get(tk.v));
+            else callWord(tk.v);
+            break;
+          default: throw new Error('bad token: ' + tk.t);
+        }
       }
-    }
+    } finally { currentEnv = prev; }
   }
 
   function callWord(name) {
+    if (name === 't') { push(true); return; }
+    if (name === 'f') { push(false); return; }
     const w = dict.get(name);
     if (!w) throw new Error('no word named: ' + name);
     if (w.kind === 'prim') { w.fn(); return; }
-    if (w.locals) throw new Error(':: locals not supported until Stage 2: ' + name);
-    execTokens(w.body);
+    if (w.locals) {
+      const ins = w.effect.ins;
+      const vals = [];
+      for (let i = 0; i < ins.length; i++) vals.push(pop());
+      vals.reverse();
+      const env = new Map();
+      ins.forEach((nm, i) => env.set(nm, vals[i]));
+      execTokens(w.body, env);
+      return;
+    }
+    execTokens(w.body, null);
   }
 
   function execQuot(q) {
     if (!(q instanceof Quotation)) throw new Error('expected a quotation');
-    execTokens(q.body);
+    execTokens(q.body, q.env || null);
   }
 
   const prim = (name, fn) => dict.set(name, { kind: 'prim', fn });
@@ -236,27 +333,35 @@ function createInterpreter() {
   prim('depth', () => push(stack.length));
 
   // ---- arithmetic and comparison ----
-  binop('+', (a, b) => a + b);
-  binop('-', (a, b) => a - b);
-  binop('*', (a, b) => a * b);
-  binop('/', (a, b) => a / b); // Stage 1: float division; exact rationals in Stage 2
-  binop('mod', (a, b) => ((a % b) + b) % b);
-  binop('min', (a, b) => Math.min(a, b));
-  binop('max', (a, b) => Math.max(a, b));
-  unop('neg', (a) => -a);
-  unop('abs', (a) => Math.abs(a));
-  unop('1+', (a) => a + 1);
-  unop('1-', (a) => a - 1);
-  unop('sq', (a) => a * a);
-  binop('<', (a, b) => a < b);
-  binop('<=', (a, b) => a <= b);
-  binop('>', (a, b) => a > b);
-  binop('>=', (a, b) => a >= b);
+  binop('+', (a, b) => numBin(a, b, (x, y) => x + y, (x, y) => x.add(y), (x, y) => x + y));
+  binop('-', (a, b) => numBin(a, b, (x, y) => x - y, (x, y) => x.sub(y), (x, y) => x - y));
+  binop('*', (a, b) => numBin(a, b, (x, y) => x * y, (x, y) => x.mul(y), (x, y) => x * y));
+  binop('/', (a, b) => numBin(a, b,
+    (x, y) => y !== 0 && x % y === 0 ? x / y : ratCanon(new Rat(BigInt(x), BigInt(y))),
+    (x, y) => x.div(y), (x, y) => x / y));
+  binop('mod', (a, b) => numBin(a, b,
+    (x, y) => ((x % y) + y) % y,
+    (x, y) => x.sub(y.mul(new Rat(x.div(y).floor(), 1n))),
+    (x, y) => x - y * Math.floor(x / y)));
+  binop('min', (a, b) => numCmp(a, b) <= 0 ? a : b);
+  binop('max', (a, b) => numCmp(a, b) >= 0 ? a : b);
+  unop('neg', (a) => numUn(a, (x) => -x, (x) => x.neg(), (x) => -x));
+  unop('abs', (a) => numUn(a, (x) => Math.abs(x), (x) => x.abs(), (x) => Math.abs(x)));
+  unop('1+', (a) => numBin(a, 1, (x, y) => x + y, (x, y) => x.add(y), (x, y) => x + y));
+  unop('1-', (a) => numBin(a, 1, (x, y) => x - y, (x, y) => x.sub(y), (x, y) => x - y));
+  unop('sq', (a) => numUn(a, (x) => x * x, (x) => x.mul(x), (x) => x * x));
+  binop('<', (a, b) => numCmp(a, b) < 0);
+  binop('<=', (a, b) => numCmp(a, b) <= 0);
+  binop('>', (a, b) => numCmp(a, b) > 0);
+  binop('>=', (a, b) => numCmp(a, b) >= 0);
   binop('=', (a, b) => deepEqual(a, b));
   binop('/=', (a, b) => !deepEqual(a, b));
-  unop('zero?', (a) => a === 0);
-  unop('even?', (a) => a % 2 === 0);
-  unop('odd?', (a) => a % 2 !== 0);
+  unop('zero?', (a) => a instanceof Rat ? a.n === 0n : a === 0);
+  unop('even?', (a) => a instanceof Rat ? false : a % 2 === 0);
+  unop('odd?', (a) => a instanceof Rat ? false : a % 2 !== 0);
+  unop('>float', (a) => a instanceof Rat ? a.toNumber() : a);
+  unop('ceiling', (a) => numUn(a, (x) => x, (x) => Number(-x.neg().floor()), (x) => Math.ceil(x)));
+  unop('floor', (a) => numUn(a, (x) => x, (x) => Number(x.floor()), (x) => Math.floor(x)));
 
   // ---- logic ----
   binop('and', (a, b) => truthy(a) && truthy(b));
@@ -299,12 +404,16 @@ function createInterpreter() {
   prim('curry', () => {
     const q = pop(), x = pop();
     if (!(q instanceof Quotation)) throw new Error('curry expects a quotation');
-    push(new Quotation([{ t: 'val', v: x }].concat(q.body)));
+    const nq = new Quotation([{ t: 'val', v: x }].concat(q.body));
+    nq.env = currentEnv;
+    push(nq);
   });
   prim('compose', () => {
     const q2 = pop(), q1 = pop();
     if (!(q1 instanceof Quotation) || !(q2 instanceof Quotation)) throw new Error('compose expects quotations');
-    push(new Quotation(q1.body.concat(q2.body)));
+    const nq = new Quotation(q1.body.concat(q2.body));
+    nq.env = currentEnv;
+    push(nq);
   });
   prim('times', () => { const q = pop(), n = pop(); for (let i = 0; i < n; i++) execQuot(q); });
   prim('map', () => {
@@ -332,7 +441,10 @@ function createInterpreter() {
   });
 
   // ---- types ----
-  unop('number?', (a) => typeof a === 'number');
+  unop('number?', (a) => isNumVal(a));
+  unop('rational?', (a) => a instanceof Rat || (typeof a === 'number' && Number.isInteger(a)));
+  unop('integer?', (a) => typeof a === 'number' && Number.isInteger(a));
+  unop('float?', (a) => isFloatVal(a));
   unop('string?', (a) => typeof a === 'string');
   unop('array?', (a) => Array.isArray(a));
   unop('quotation?', (a) => a instanceof Quotation);
@@ -399,6 +511,6 @@ function createInterpreter() {
   };
 }
 
-const FactorJS = { createInterpreter, Quotation, formatValue };
+const FactorJS = { createInterpreter, Quotation, Rat, formatValue };
 if (typeof module !== 'undefined' && module.exports) module.exports = FactorJS;
 if (typeof window !== 'undefined') window.FactorJS = FactorJS;
