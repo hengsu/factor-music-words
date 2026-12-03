@@ -8,7 +8,14 @@ filter、length/rest/nth/cons/empty?、if/when/unless（両分岐を同じ
 スタックで実行し、形の一致を要求。異なる値は ite 式になる）、
 bi/bi@/cleave/compose、List 型を通じた要素型の伝播を追加。
 合成ワード24個の生成定義を Lean で型検査＋#eval 全件一致で検証。
-Stage 3 以降（L1 仕様検証・L2 差分テスト・forms/optimize 拡張）は未着手。
+Stage 3 実装済み（2026-12-03）：L1 仕様検証。`lean-check`（Lean を
+サブプロセス実行してエラー行を返す）と `verify-factor-word` /
+`verify-factor-file`（定理生成＋戦術パレット＋#print axioms による
+sorryAx 検査）を追加。music の法則6件で検証：パレットのみで3件
+（retro_retro、transpose/stretch の単位法則）、仕様側の戦術で2件
+（totalDur の singleton と append 法則）、残り1件（totalDur の up
+不変性）は未証明として正直に報告された。
+Stage 4 以降（L2 差分テスト・forms/optimize 拡張）は未着手。
 前提実験： `~/workspace/tools/lean-study/MusicWords.lean`（music ボキャブラリの
 手作業による Lean 移植と法則証明）。本構想は、その手作業を自動化する道具の設計。
 

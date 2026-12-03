@@ -11,9 +11,10 @@
 ! they give the input and output slots, and a type environment (an
 ! assoc from slot names to Lean types) gives the types.
 USING: accessors arrays ascii assocs combinators compiler.units
-hashtables io.encodings.utf8 io.files kernel locals math math.parser
-namespaces parser quotations sequences sequences.generalizations
-splitting strings vectors vocabs vocabs.parser words ;
+hashtables io io.encodings.utf8 io.files io.files.temp io.launcher
+io.pipes kernel locals math math.parser namespaces parser quotations
+sequences sequences.generalizations splitting strings vectors vocabs
+vocabs.parser words ;
 IN: factor.lean
 
 <PRIVATE
@@ -621,6 +622,68 @@ DEFER: (exec-word)
     " : " out-type " := " 3array concat append
     body-expr (render) append ;
 
+! ---------- Stage 3: L1 verification (run Lean, check axioms) ----------
+
+SYMBOL: lean-command
+
+: (lean-command-value) ( -- path )
+    lean-command get "lean" or ;
+
+:: (run-lean) ( source -- output )
+    "factor-lean-check.lean" temp-file :> path
+    source path utf8 set-file-contents
+    (lean-command-value) path 2array utf8 <process-reader>
+    stream-contents ;
+
+: (error-lines) ( output -- lines )
+    string-lines [ "error:" subseq-of? ] filter ;
+
+:: (def-names) ( defs-string -- names )
+    defs-string string-lines [ "def " head? ] filter
+    [ " " split harvest second ] map ;
+
+:: (palette) ( def-names -- tactic )
+    def-names ", " join :> names
+    "first | rfl | decide | simp [" names "] | simp [" names
+    ", Rat.zero_add, Rat.add_zero]" 5 narray concat ;
+
+:: (theorem-block) ( spec def-names -- string )
+    spec "name" of :> name
+    spec "statement" of :> stmt
+    spec "tactic" of [ def-names (palette) ] unless* :> tactic
+    "theorem " name " : " stmt " := by\n  " tactic
+    "\n#print axioms " name 8 narray concat ;
+
+:: (axiom-line?) ( line name -- ? )
+    "'" name "'" 3array concat :> quoted
+    line quoted subseq-of?
+    line "axioms" subseq-of? and
+    line "sorryAx" subseq-of? not and ;
+
+:: (proved-names) ( output names -- proved )
+    output string-lines :> lines
+    names [ :> name lines [ name (axiom-line?) ] any? ] filter ;
+
+:: (verify-source) ( defs prelude specs -- report )
+    defs (def-names) :> dnames
+    specs [ "name" of ] map :> snames
+    prelude "\n\n" defs "\n\n"
+    "set_option linter.unusedSimpArgs false\nset_option linter.unusedVariables false\n\n"
+    specs [ dnames (theorem-block) ] map "\n\n" join
+    6 narray concat :> source
+    source (run-lean) :> output
+    output snames (proved-names) :> proved
+    snames [ proved member? not ] filter :> unproved
+    output (error-lines) :> elines
+    H{
+        { "translation" defs }
+        { "source" source }
+        { "proved" proved }
+        { "unproved" unproved }
+        { "errors" elines }
+        { "output" output }
+    } ;
+
 : (seed-table) ( -- table )
     ! first/second used to be seeded here as Note projections; since
     ! Stage 2 they are templates that dispatch on the argument type
@@ -675,3 +738,14 @@ TUPLE: def-splitter defs current ;
     (seed-table) :> table
     defs [ types vocabs table (translate-definition) ] map
     "\n\n" join ;
+
+! ---------- Stage 3 public words: L1 verification ----------
+
+: lean-check ( lean-string -- errors )
+    (run-lean) (error-lines) ;
+
+:: verify-factor-word ( string types vocabs prelude specs -- report )
+    string types vocabs factor>lean prelude specs (verify-source) ;
+
+:: verify-factor-file ( path types prelude specs -- report )
+    path types factor-file>lean prelude specs (verify-source) ;

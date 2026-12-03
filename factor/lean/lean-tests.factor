@@ -1,4 +1,4 @@
-USING: factor.lean kernel sequences tools.test ;
+USING: assocs factor.lean factor.lean.private kernel sequences tools.test ;
 IN: factor.lean.tests
 
 : music-types ( -- types )
@@ -178,4 +178,35 @@ unit-test
 [ ": rem-nat ( p q -- r ) mod ;"
   { { "p" "Nat" } { "q" "Nat" } { "r" "Nat" } }
   { "math" } factor>lean ]
+unit-test
+
+! ---------- Stage 3: L1 helpers (pure; Lean runs live in the E2E) ----------
+[ { "note" "pitch" "totalDur" } ]
+[ "def note (ratio : Rat) (dur : Rat) : Note := ⟨ ratio, dur ⟩\n\ndef pitch (note : Note) : Rat := Note.pitch note\n\ndef totalDur (phrase : Phrase) : Rat := 0" (def-names) ]
+unit-test
+
+[ "first | rfl | decide | simp [alpha, beta] | simp [alpha, beta, Rat.zero_add, Rat.add_zero]" ]
+[ { "alpha" "beta" } (palette) ]
+unit-test
+
+[ "theorem law_x : ∀ (p : Phrase), retro (retro p) = p := by\n  first | rfl | decide | simp [retro] | simp [retro, Rat.zero_add, Rat.add_zero]\n#print axioms law_x" ]
+[ H{ { "name" "law_x" }
+     { "statement" "∀ (p : Phrase), retro (retro p) = p" } }
+  { "retro" } (theorem-block) ]
+unit-test
+
+[ "theorem law_x : ∀ (p : Phrase), retro (retro p) = p := by\n  rfl\n#print axioms law_x" ]
+[ H{ { "name" "law_x" }
+     { "statement" "∀ (p : Phrase), retro (retro p) = p" }
+     { "tactic" "rfl" } }
+  { "retro" } (theorem-block) ]
+unit-test
+
+[ { "law_a" "law_c" } ]
+[ "'law_a' does not depend on any axioms\n'law_b' depends on axioms: [propext, sorryAx]\n'law_c' depends on axioms: [propext, Quot.sound]"
+  { "law_a" "law_b" "law_c" "law_d" } (proved-names) ]
+unit-test
+
+[ { "f.lean:3:5: error: bad" "f.lean:9:1: error: worse" } ]
+[ "ok line\nf.lean:3:5: error: bad\njust a warning: something\nf.lean:9:1: error: worse" (error-lines) ]
 unit-test

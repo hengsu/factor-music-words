@@ -227,6 +227,9 @@ slot names to Lean types) supplies the types.
 |---|---|---|
 | `factor>lean` | `( string types vocabs -- lean-string )` | translate one definition |
 | `factor-file>lean` | `( path types -- lean-string )` | translate a whole source file, in order |
+| `lean-check` | `( lean-string -- errors )` | run Lean on a source string, return its error lines |
+| `verify-factor-word` | `( string types vocabs prelude specs -- report )` | translate + verify stated laws (L1) |
+| `verify-factor-file` | `( path types prelude specs -- report )` | same, for a whole source file |
 
 Stage 1 covered the whole `music` vocabulary: literals, arithmetic,
 `append`/`reverse`, `map`/`reduce`/`curry`/`call`/`dip`/`keep`,
@@ -241,7 +244,17 @@ error naming the word. The generated definitions were checked with
 Lean itself: with the Note/Phrase prelude prepended they typecheck,
 and the computed values match the hand-written Lean port (for the
 music words) and hand-computed values (for a synthetic Stage 2 word
-set) exactly.
+set) exactly. Stage 3 adds layer L1 property verification:
+`verify-factor-file` turns stated laws into theorems, tries a
+tactic palette (`rfl`, `decide`, `simp` over the generated
+definitions, plus Rat zero lemmas) or a spec-supplied tactic, and
+counts a law as proved only when its `#print axioms` line shows no
+`sorryAx`. On the music vocabulary the palette proves
+`retro (retro p) = p` and the two unit laws unaided; the singleton
+and append laws for `totalDur` need spec-supplied tactics; the
+`totalDur`/`up` invariance law is reported unproved — the honest
+limit of the palette, with the generated file kept as a skeleton
+for manual proofs.
 
 ## The event model (Turkish March example)
 
