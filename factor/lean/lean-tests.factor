@@ -210,3 +210,42 @@ unit-test
 [ { "f.lean:3:5: error: bad" "f.lean:9:1: error: worse" } ]
 [ "ok line\nf.lean:3:5: error: bad\njust a warning: something\nf.lean:9:1: error: worse" (error-lines) ]
 unit-test
+
+! ---------- Stage 4: L2 helpers (pure; Lean runs live in the E2E) ----------
+[ "9/8" ] [ 9/8 (value>string) ] unit-test
+
+[ "-3/2" ] [ -3/2 (value>string) ] unit-test
+
+[ "4" ] [ 4 (value>string) ] unit-test
+
+[ "true" ] [ t (value>string) ] unit-test
+
+[ "[⟨1, 1⟩, ⟨9/8, 1⟩]" ]
+[ { { 1 1 } { 9/8 1 } } (value>string) ]
+unit-test
+
+[ "[3/2, 27/16, 15/8, 3/2]" ]
+[ { 3/2 27/16 15/8 3/2 } (value>string) ]
+unit-test
+
+[ "3/2" ] [ "(3 : Rat)/2" (normalize-lean) ] unit-test
+
+[ "-3/2" ] [ "(-3 : Rat)/2" (normalize-lean) ] unit-test
+
+[ "⟨9/8, 1⟩" ]
+[ "{ pitch := (9 : Rat)/8, dur := 1 }" (normalize-lean) ]
+unit-test
+
+[ "[⟨1, 1⟩, ⟨9/8, 1⟩]" ]
+[ "[{ pitch := 1, dur := 1 }, { pitch := (9 : Rat)/8, dur := 1 }]" (normalize-lean) ]
+unit-test
+
+[ "#eval (\"c1\", totalDur jacques1)" ]
+[ H{ { "name" "c1" } { "lean" "totalDur jacques1" } } (eval-line) ]
+unit-test
+
+[ "9/8" ] [ 1.125 (value>string) ] unit-test
+
+[ "1" ] [ 1.0 (value>string) ] unit-test
+
+[ "-7/2" ] [ -3.5 (value>string) ] unit-test

@@ -15,7 +15,14 @@ sorryAx 検査）を追加。music の法則6件で検証：パレットのみ�
 （retro_retro、transpose/stretch の単位法則）、仕様側の戦術で2件
 （totalDur の singleton と append 法則）、残り1件（totalDur の up
 不変性）は未証明として正直に報告された。
-Stage 4 以降（L2 差分テスト・forms/optimize 拡張）は未着手。
+Stage 4 実装済み（2026-12-03）：L2 差分テスト。`diff-test-word` /
+`diff-test-file` が同じ入力を Factor 原版と生成 Lean 定義の両方で
+実行し、正準形（有理数は n/d、2要素の数配列は音符 ⟨r, d⟩、2要素
+リストには "shape" ヒント）で比較する。music 8件＋Stage 2 合成
+4件の全ケース一致。freqs のように >float を通るワードは Factor 側が
+float になるため、10進表示経由の有理数として比較する（10進で
+厳密な値のときだけ一致する、という正直な仕様）。
+Stage 5（forms/optimize 拡張）が残る。
 前提実験： `~/workspace/tools/lean-study/MusicWords.lean`（music ボキャブラリの
 手作業による Lean 移植と法則証明）。本構想は、その手作業を自動化する道具の設計。
 

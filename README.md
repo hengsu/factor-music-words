@@ -230,6 +230,8 @@ slot names to Lean types) supplies the types.
 | `lean-check` | `( lean-string -- errors )` | run Lean on a source string, return its error lines |
 | `verify-factor-word` | `( string types vocabs prelude specs -- report )` | translate + verify stated laws (L1) |
 | `verify-factor-file` | `( path types prelude specs -- report )` | same, for a whole source file |
+| `diff-test-word` | `( string types vocabs prelude cases -- report )` | differential test one definition (L2) |
+| `diff-test-file` | `( path types prelude cases -- report )` | differential test a whole source file (L2) |
 
 Stage 1 covered the whole `music` vocabulary: literals, arithmetic,
 `append`/`reverse`, `map`/`reduce`/`curry`/`call`/`dip`/`keep`,
@@ -254,7 +256,14 @@ counts a law as proved only when its `#print axioms` line shows no
 and append laws for `totalDur` need spec-supplied tactics; the
 `totalDur`/`up` invariance law is reported unproved — the honest
 limit of the palette, with the generated file kept as a skeleton
-for manual proofs.
+for manual proofs. Stage 4 adds layer L2 differential testing:
+`diff-test-file` runs each case through the Factor original and
+the generated Lean definition and compares canonical renderings
+(rationals as n/d, a two-number array as a note, with a "shape"
+hint for two-number lists); all 8 music cases and 4 synthetic
+Stage 2 cases agree, including the `freqs` cases, whose Factor
+side passes through floats and is compared through its decimal
+print.
 
 ## The event model (Turkish March example)
 

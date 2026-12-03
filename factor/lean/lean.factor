@@ -11,9 +11,10 @@
 ! they give the input and output slots, and a type environment (an
 ! assoc from slot names to Lean types) gives the types.
 USING: accessors arrays ascii assocs combinators compiler.units
-hashtables io io.encodings.utf8 io.files io.files.temp io.launcher
-io.pipes kernel locals math math.parser namespaces parser quotations
-sequences sequences.generalizations splitting strings vectors vocabs
+continuations hashtables io io.encodings.utf8 io.files io.files.temp
+io.launcher io.pipes kernel locals math math.functions math.parser
+namespaces parser quotations regexp sequences
+sequences.generalizations splitting strings vectors vocabs
 vocabs.parser words ;
 IN: factor.lean
 
@@ -684,6 +685,106 @@ SYMBOL: lean-command
         { "output" output }
     } ;
 
+! ---------- Stage 4: L2 differential testing ----------
+
+:: (float>rat) ( f -- r )
+    f number>string :> s
+    s "-" head? :> neg?
+    neg? [ s 1 tail ] [ s ] if :> s2
+    s2 "." split-subseq :> parts
+    parts length 1 = [ parts first string>number ]
+    [ parts second :> frac
+      parts first string>number
+      frac string>number 10 frac length ^ / + ] if :> r
+    neg? [ r neg ] [ r ] if ;
+
+:: (rat>string) ( n -- string )
+    n float? [ n (float>rat) ] [ n ] if :> r
+    r integer? [ r number>string ]
+    [ r numerator number>string "/" r denominator number>string
+      3append ] if ;
+
+:: (value>string) ( value -- string )
+    value {
+        { [ dup number? ] [ drop value (rat>string) ] }
+        { [ dup boolean? ] [ "true" "false" ? ] }
+        { [ dup sequence? ] [ drop
+            value length 2 = value [ number? ] all? and
+            [ "⟨" value first (value>string) ", "
+              value second (value>string) "⟩" 5 narray concat ]
+            [ "[" value [ (value>string) ] map ", " join "]"
+              3append ] if ] }
+        [ drop "cannot render this Factor value for a diff test" throw ]
+    } cond ;
+
+:: (value>string-top) ( value shape -- string )
+    shape "list" = value sequence? and
+    [ "[" value [ (value>string) ] map ", " join "]" 3append ]
+    [ value (value>string) ] if ;
+
+:: (factor-side) ( case -- string )
+    { } case "factor" of with-datastack :> stack
+    stack length 1 =
+    [ "a diff case quotation must leave exactly one value" throw ]
+    unless stack first case "shape" of (value>string-top) ;
+
+:: (rat-slice>string) ( slice -- string )
+    slice >string 1 tail " : Rat)/" split-subseq :> parts
+    parts first "/" parts second 3append ;
+
+: (normalize-rats) ( string -- string )
+    R/ \((-?[0-9]+) : Rat\)\/([0-9]+)/
+    [ (rat-slice>string) ] re-replace-with ;
+
+:: (record-slice>string) ( slice -- string )
+    slice >string "pitch := " split-subseq second
+    ", dur := " split-subseq :> parts
+    parts second :> tail2
+    "⟨" parts first ", " tail2 tail2 length 2 - head "⟩"
+    5 narray concat ;
+
+: (normalize-records) ( string -- string )
+    R/ \{ pitch := ([^,]+), dur := ([^}]+) \}/
+    [ (record-slice>string) ] re-replace-with ;
+
+: (normalize-lean) ( string -- string )
+    (normalize-rats) (normalize-records) ;
+
+:: (eval-line) ( case -- string )
+    "#eval (\"" case "name" of "\", " case "lean" of ")"
+    5 narray concat ;
+
+:: (lean-values) ( output cases -- values )
+    output string-lines :> lines
+    cases [ :> case
+        "(\"" case "name" of "\", " 3array concat :> prefix
+        lines [ prefix head? ] find nip
+        [ prefix length tail but-last (normalize-lean) ]
+        [ "no Lean output for diff case: " case "name" of append throw ]
+        if*
+    ] map ;
+
+:: (diff-report) ( defs prelude cases -- report )
+    prelude "\n\n" defs "\n\n" cases [ (eval-line) ] map "\n" join
+    5 narray concat :> source
+    source (run-lean) :> output
+    output cases (lean-values) :> lvals
+    cases [ (factor-side) ] map :> fvals
+    cases fvals lvals [| case fv lv |
+        case "name" of :> nm fv lv = :> m
+        H{ { "name" nm } { "factor" fv } { "lean" lv } { "match" m } }
+    ] 3map :> details
+    details [ "match" of ] filter [ "name" of ] map :> passed
+    details [ "match" of not ] filter [ "name" of ] map :> failed
+    output (error-lines) :> elines
+    H{
+        { "passed" passed }
+        { "failed" failed }
+        { "details" details }
+        { "errors" elines }
+        { "output" output }
+    } ;
+
 : (seed-table) ( -- table )
     ! first/second used to be seeded here as Note projections; since
     ! Stage 2 they are templates that dispatch on the argument type
@@ -749,3 +850,11 @@ TUPLE: def-splitter defs current ;
 
 :: verify-factor-file ( path types prelude specs -- report )
     path types factor-file>lean prelude specs (verify-source) ;
+
+! ---------- Stage 4 public words: L2 differential testing ----------
+
+:: diff-test-word ( string types vocabs prelude cases -- report )
+    string types vocabs factor>lean prelude cases (diff-report) ;
+
+:: diff-test-file ( path types prelude cases -- report )
+    path types factor-file>lean prelude cases (diff-report) ;
