@@ -373,6 +373,11 @@ function createInterpreter() {
   unop('length', (a) => typeof a === 'string' ? a.length : seq(a).length);
   unop('first', (a) => seq(a)[0]);
   unop('second', (a) => seq(a)[1]);
+  unop('third', (a) => seq(a)[2]);
+  unop('fourth', (a) => seq(a)[3]);
+  prim('first2', () => { const s = seq(pop()); push(s[0]); push(s[1]); });
+  prim('first3', () => { const s = seq(pop()); push(s[0]); push(s[1]); push(s[2]); });
+  prim('first4', () => { const s = seq(pop()); push(s[0]); push(s[1]); push(s[2]); push(s[3]); });
   unop('rest', (a) => seq(a).slice(1));
   prim('nth', () => { const s = pop(), n = pop(); push(seq(s)[n]); }); // ( n seq -- elt )
   binop('append', (a, b) => seq(a).concat(seq(b)));
@@ -419,6 +424,16 @@ function createInterpreter() {
   prim('map', () => {
     const q = pop(), s = seq(pop());
     push(s.map((elt) => { push(elt); execQuot(q); return pop(); }));
+  });
+  prim('map-index', () => {
+    const q = pop(), s = seq(pop());
+    push(s.map((elt, i) => { push(elt); push(i); execQuot(q); return pop(); }));
+  });
+  prim('narray', () => {
+    const n = pop(), out = [];
+    for (let i = 0; i < n; i++) out.push(pop());
+    out.reverse();
+    push(out);
   });
   prim('filter', () => {
     const q = pop(), s = seq(pop());
@@ -467,7 +482,7 @@ function createInterpreter() {
           while (!p.atEnd()) { const s = p.next(); if (s.t === 'sym' && s.v === ';') break; }
           continue;
         }
-        if (tk.v === 'USE:' || tk.v === 'IN:') { p.next(); p.next(); continue; }
+        if (tk.v === 'USE:' || tk.v === 'IN:' || tk.v === 'MAIN:') { p.next(); p.next(); continue; }
         if (tk.v === '<PRIVATE' || tk.v === 'PRIVATE>') { p.next(); continue; }
         if (tk.v === ':' || tk.v === '::') {
           const locals = tk.v === '::';

@@ -60,3 +60,11 @@
   = 6、freqs（>float 経由）など Lean 橋の検証値と一致。
   テストは100件全件合格。おまけに music.forms も全ワード動作
   することを確認した（canon、再帰の rondo、ostinato 含む）。
+- 2026-12-04：Stage 3 実装済み。examples/turkish-march.factor
+  （自己完結、122小節＋声部組立）がそのまま動作するよう
+  map-index、narray、third/first3 等と MAIN: の読み飛ばしを
+  追加。本物の Factor で生成したゴールデン
+  （js/turkish-golden.txt、start/midi/dur の1,614行）と
+  js/turkish-check.js で照合し、全イベントが多重集合として
+  一致。さらに順序まで含めた照合でも完全一致した。
+  単体テストは104件全件合格。

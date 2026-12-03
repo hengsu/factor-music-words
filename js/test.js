@@ -100,6 +100,10 @@ check('4 <iota>', [[0, 1, 2, 3]], '<iota>');
 check('{ 1 2 3 4 } [ 2 * ] map', [[2, 4, 6, 8]], 'map');
 check('{ 1 2 3 4 5 } [ 2 mod 0 = ] filter', [[2, 4]], 'filter');
 check('{ 1 2 3 } 0 [ + ] reduce', [6], 'reduce');
+check('{ 10 10 10 } [ + ] map-index', [[10, 11, 12]], 'map-index');
+check('1 2 3 3 narray', [[1, 2, 3]], 'narray');
+check('{ 7 8 9 } third', [9], 'third');
+check('{ 7 8 9 } first3', [7, 8, 9], 'first3');
 check('3 [ 7 ] replicate', [[7, 7, 7]], 'replicate');
 check('{ { 1 1 } { 9/8 1 } } [ first ] map', [[1, R(9, 8)]], 'nested arrays + map first');
 
