@@ -36,3 +36,16 @@
 ## 状態
 
 - 2026-12-03：ブランチ作成、計画のみ。実装は Stage 1 から。
+- 2026-12-03：Stage 1 実装済み（路線A）。`js/factor.js` が最小
+  インタプリタ（トークナイザ＋構造パーサ、辞書、データスタック）。
+  対応：`:` 定義（スタック効果は記録）、再帰、quotation、配列
+  リテラル、シャッフル語一式、算術・比較、map/filter/each/reduce、
+  call/dip/keep/bi/bi@/cleave/if/when/unless/curry/compose/times、
+  replicate、`(名前)` 形式のワード名、注釈 `call( a -- b )` の
+  読み飛ばし、USING:/USE:/IN: ヘッダとコメント。`::` 定義は
+  パースして保持するが、実行は Stage 2 までエラーにする。
+  数値は Stage 1 では JavaScript の number（有理数リテラルは
+  浮動小数として読む）。`js/test.js` の Node テスト72件が全件合格。
+  実ファイルの smoke test：本物の music.factor を読み込み、
+  :: を使わないワードが動作した（total-dur = 4、retro の音高
+  [1, 5/4, 9/8, 1] が Factor 原版・Lean 橋の検証値と一致）。
