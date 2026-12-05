@@ -12,6 +12,35 @@ Factor is unusually well suited to this: juxtaposition of words *is*
 composition, quotations are first-class, and combinators (`map`, `bi`,
 `curry`, ...) are the native idiom.
 
+## Project status
+
+The project has three layers, each with its limits documented where
+they are hit:
+
+1. **Factor vocabularies** (`music` and its companions, on `main`):
+   phrase/event models, fixed-form formatters, automatic
+   factorization, and input layers for MIDI, MusicXML, ABC and
+   SCORE/PMX. The Turkish March example's 1,614 events match the
+   source score exactly.
+2. **Lean bridge** (`factor/lean`, on `main`): translates a subset
+   of Factor words to Lean 4 and verifies them — type checking (L0),
+   stated laws proved when `#print axioms` shows no `sorryAx` (L1:
+   5 of the 6 music laws; the `totalDur`/`up` invariance law is
+   reported unproved), and differential tests against the Factor
+   originals (L2). Out of scope by design: recursion, generic
+   words/methods, IO, FFI and continuations; a rest's pitch `f`
+   cannot be typed in the `Note` model, so the rest family is
+   excluded from the Lean-checked subset.
+3. **JavaScript experiment** (branch `factor-js`): a dependency-free
+   interpreter for a Factor subset (exact BigInt rationals, `::`
+   locals) that loads the real `.factor` sources in the browser.
+   All 13 `music` words and all of `music.forms` run; the Turkish
+   March produces the same 1,614 events as the Factor original, in
+   the same order, and `js/index.html` plays it with WebAudio.
+   It is a subset — roughly 80 primitive words, no tuples,
+   hashtables, generics or FFI — and the MIDI/MusicXML/ABC/SCOR
+   input layers are not ported to it.
+
 ## Layout
 
 ```
@@ -48,6 +77,9 @@ examples/canon-demo.factor  Frere Jacques as a four-voice round (music.forms)
 examples/canon-demo.mp3     audio rendered from the canon demo
 examples/rondo-demo.factor  a five-part rondo, ABACA (music.forms)
 examples/rondo-demo.mp3     audio rendered from the rondo demo
+js/factor.js                (branch factor-js) subset interpreter in JavaScript
+js/index.html               (branch factor-js) self-contained browser demo page
+js/README.md                (branch factor-js) plan and status of the JS experiment
 ```
 
 ## The phrase model (`music` vocabulary)
@@ -418,6 +450,16 @@ factor-files>lean と diff-test-files を追加しました。forms は
 に無いため、いずれも対象外）、Lean 検査対象の部分集合は差分
 テスト6件＋optimize 2件が全件一致しました。これで設計書の
 Stage 1–5 は全工程完了です。
+`factor-js` ブランチ（2026-12-03〜04）では、Factor のサブセットを
+ブラウザ上の JavaScript で実行する実験を行いました。BigInt による
+厳密な有理数と `::` ローカルを備えた依存なしのインタプリタ
+`js/factor.js` が、本物の .factor ソースをそのまま読み込んで実行
+します。music の全13語と music.forms の全語が動作し、トルコ行進曲は
+Factor 原版と順序まで一致する1,614イベントを生成します。
+`js/index.html` は単一ファイルのデモページで、ソースの編集・実行と
+WebAudio によるトルコ行進曲の再生ができます。あくまでサブセット
+（基本語は約80語、タプル・ハッシュテーブル・汎用語・FFI はなし）で、
+入力層（midi/musicxml/abc/scor）の JS 移植はしていません。
 Meta社のMuseが作成しました。
 発想の元は Reasonably Polymorphic の記事「An Overview of an Ambitious
 Music Project」です（リンクは上の Credits and references を参照）。
