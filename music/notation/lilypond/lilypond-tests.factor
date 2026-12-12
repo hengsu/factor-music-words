@@ -1,0 +1,48 @@
+USING: accessors arrays kernel music.notation
+       music.notation.lilypond music.notation.model
+       music.notation.pitches sequences splitting tools.test ;
+IN: music.notation.lilypond.tests
+
+{ "c'4~ c'4 d'8.-- e'4" }
+[ [ c4 q tie , c4 q , d4 e. tenuto , e4 q , ] cmn >lilypond ]
+unit-test
+
+{ "\\new Staff \\clef treble << { <c' e'~ g'>4 e'4 | e'2 } \\\\ { c2 | g2 } >>" }
+[ [ [ c4 , e4 tie , g4 , ] cmn-raw chord q , e4 ,
+    barline , e4 h , ] voice
+  [ c3 h , barline , g3 , ] voice 2array treble-staff
+  >lilypond ]
+unit-test
+
+{ "\\tuplet 3/2 { c'8 d'8 e'8 } \\grace { d'8 } e'4~ e'8 f'4." }
+[ [ [ c4 e , d4 e , e4 e , ] cmn-raw triplet ,
+    d4 e grace , e4 q tie , e4 e , f4 q. , ] cmn >lilypond ]
+unit-test
+
+{ "c'4\\mf( d'8-.\\< e'8) f'4\\f-3" }
+[ [ c4 q mf slur-start , d4 e staccato cresc-start ,
+    e4 e slur-end , f4 q forte 3 fingering , ] cmn >lilypond ]
+unit-test
+
+{ "\\repeat volta 2 { c'4 d'4 } \\alternative { { e'2 } { f'2 } }" }
+[ [ [ c4 q , d4 q , ] [ e4 h , ] [ f4 h , ] repeat-volta , ]
+  cmn >lilypond ]
+unit-test
+
+! absolute Dutch names across octaves and alters
+{ "fis' ees' bes cisis' geses' c,, c'''''" }
+[ { fis4 ees4 bes3 cisis4 geses4 c2 c8 }
+  [ execute pitch>lilypond ] map " " join ]
+unit-test
+
+! forced and cautionary accidentals
+{ "fis'!4 fis'?4" }
+[ [ fis4 q forced-accidental , fis4 cautionary-accidental , ]
+  cmn >lilypond ]
+unit-test
+
+! score header: key and time from the score tuple
+{ "\\new Staff \\clef treble \\key g \\major \\time 2/4 { d'2 }" }
+[ [ [ d4 h , ] voice 1array treble-staff 1array <score>
+    g4 >>tonic { 2 4 } >>time >lilypond ] ]
+unit-test

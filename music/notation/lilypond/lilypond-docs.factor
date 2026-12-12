@@ -1,0 +1,18 @@
+USING: help.markup help.syntax kernel music.notation.lilypond
+       music.notation.model sequences ;
+IN: music.notation.lilypond
+
+HELP: >lilypond
+{ $values { "x" "score, staff, voice, bar, event, or events" }
+    { "string" "LilyPond text" } }
+{ $description "Renders the notation model as LilyPond text with absolute Dutch pitch names. Accidental display is LilyPond's job via \\key; forced and cautionary marks emit ! and ?. Exact ratios stay in the model and the sounding projection." } ;
+
+HELP: pitch>lilypond
+{ $values { "pitch" "a pitch" } { "string" "absolute LilyPond name" } }
+{ $description "Absolute Dutch pitch name with octave marks: fis', ees', bes, cisis', geses'." } ;
+
+ARTICLE: "music.notation.lilypond" "Factor Music Words: LilyPond projection"
+"The " { $vocab-link "music.notation.lilypond" } " vocabulary is the engraving projection of the notation model. Output is text, so it diffs and string-compares in tests; compiling it needs a LilyPond installation, which this project does not bundle."
+{ $subsections >lilypond pitch>lilypond } ;
+
+ABOUT: "music.notation.lilypond"

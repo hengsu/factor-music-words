@@ -1,0 +1,50 @@
+USING: help.markup help.syntax kernel math music.notation.model
+       sequences ;
+IN: music.notation.model
+
+HELP: pitch
+{ $class-description "A pitch triple { step, semi, ratio }: diatonic index (C4 = 28), chromatic position relative to C4 = 0, and exact just-intonation ratio relative to C4 = 1. Spelling drives engraving, ratio drives sounding." } ;
+
+HELP: interval
+{ $class-description "An interval triple { dstep, dsemi, ratio }, the difference of two pitches. Pitches form an affine space over the interval group." } ;
+
+HELP: transpose
+{ $values { "p" "a pitch" } { "iv" "an interval" }
+    { "pitch'" "the transposed pitch" } }
+{ $description "Transposes a pitch by an interval, componentwise: steps and semis add, ratios multiply. B4 up a fifth is F#5; the alter is derived, never stored." } ;
+
+HELP: compose
+{ $values { "iv1" "an interval" } { "iv2" "an interval" }
+    { "interval'" "the composed interval" } }
+{ $description "Composes two intervals. A major third plus a minor third is a fifth, ratios included." } ;
+
+HELP: pitch-interval
+{ $values { "p1" "a pitch" } { "p2" "a pitch" }
+    { "interval" "p1 minus p2 as an interval" } }
+{ $description "The interval from p2 to p1. Enharmonic spellings differ by a comma in just intonation, so this is not the identity for F# to Gb." } ;
+
+HELP: pitch-alter
+{ $values { "pitch" "a pitch" } { "alter" "semitones from the natural" } }
+{ $description "Derives the accidental: semi minus the natural chromatic position of the step. Sharp is 1, flat is -1." } ;
+
+HELP: pitch-cents-deviation
+{ $values { "p" "a pitch" } { "cents" "deviation from 12-TET spelling" } }
+{ $description "How far the exact ratio sits from the equal-tempered pitch the spelling names, in cents. Beyond about 50 cents suggests a spelling/ratio mismatch." } ;
+
+HELP: spans-valid?
+{ $values { "events" "a sequence of events" } { "?" "a boolean" } }
+{ $description "Checks span marks (slur, hairpin, beam, pedal, ottava) balance by per-kind open counts; slurs and hairpins normally cross, so a single stack would reject correct music. A dynamic mark closes an open hairpin." } ;
+
+HELP: bar-total
+{ $values { "bar" "a bar" } { "duration" "real time in whole-note units" } }
+{ $description "Total real duration of a bar: tuplet scaling applied, grace notes excluded. Compare against the time signature to validate." } ;
+
+HELP: voice-events
+{ $values { "voice" "a voice-part" } { "events" "flat event sequence" } }
+{ $description "All events of a voice with bars concatenated." } ;
+
+ARTICLE: "music.notation.model" "Factor Music Words: notation model"
+"The " { $vocab-link "music.notation.model" } " vocabulary is the canonical score model for the notation DSL: score, staff, voice-part, bar, events (note-event, chord-event, rest-event, tuplet-group, repeat-section), note-head, mark, pitch, and interval. Authoring quotations execute into these tuples; " { $vocab-link "music.notation.lilypond" } " and " { $vocab-link "music.notation.sounding" } " are projections out of them. Nothing here knows about a rendering target."
+{ $subsections pitch interval transpose compose pitch-interval pitch-alter pitch-cents-deviation spans-valid? bar-total voice-events } ;
+
+ABOUT: "music.notation.model"
