@@ -408,6 +408,14 @@ synthesizer (right hand slightly louder than left).
 
 Requires Factor 0.100.
 
+Run every test suite (each vocabulary loaded before testing, in
+its own process, with test counts; plus the Lean algebra check
+and pitch-word regeneration) with:
+
+```sh
+./run-tests.sh
+```
+
 ```sh
 # core vocabulary tests: in the Factor listener, add this directory
 # as a vocabulary root, then run the test suite
