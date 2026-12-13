@@ -19,9 +19,11 @@ they are hit:
 
 1. **Factor vocabularies** (`music` and its companions, on `main`):
    phrase/event models, fixed-form formatters, automatic
-   factorization, and input layers for MIDI, MusicXML, ABC and
-   SCORE/PMX. The Turkish March example's 1,614 events match the
-   source score exactly.
+   factorization, input layers for MIDI, MusicXML, ABC and
+   SCORE/PMX, and a notation DSL (`music.notation`) that authors
+   scores and projects them to LilyPond text and sounding events.
+   The Turkish March example's 1,614 events match the source score
+   exactly; the notation demos compile to PDF with LilyPond 2.24.
 2. **Lean bridge** (`factor/lean`, on `main`): translates a subset
    of Factor words to Lean 4 and verifies them — type checking (L0),
    stated laws proved when `#print axioms` shows no `sorryAx` (L1:
@@ -65,6 +67,14 @@ music/abc/abc-docs.factor    help documentation for the ABC converter
 music/scor/scor.factor      SCORE (PMX) input (IN: music.scor)
 music/scor/scor-tests.factor   unit tests for the PMX converter
 music/scor/scor-docs.factor    help documentation for the PMX converter
+music/notation/model/        score model, interval algebra (IN: music.notation.model)
+music/notation/tuning/       tuning tables, tonic context (IN: music.notation.tuning)
+music/notation/pitches/      315 generated pitch words (IN: music.notation.pitches)
+music/notation/notation.factor  authoring DSL (IN: music.notation)
+music/notation/lilypond/     LilyPond text projection (IN: music.notation.lilypond)
+music/notation/sounding/     sounding-event projection (IN: music.notation.sounding)
+music/notation/forms/        notation-level formatters (IN: music.notation.forms)
+NOTATION-DESIGN.md       design notes for the notation DSL
 factor/lean/lean.factor     Factor-to-Lean translator (IN: factor.lean)
 factor/lean/lean-tests.factor   unit tests for the translator
 factor/lean/lean-docs.factor    help documentation for the translator
@@ -77,6 +87,8 @@ examples/canon-demo.factor  Frere Jacques as a four-voice round (music.forms)
 examples/canon-demo.mp3     audio rendered from the canon demo
 examples/rondo-demo.factor  a five-part rondo, ABACA (music.forms)
 examples/rondo-demo.mp3     audio rendered from the rondo demo
+examples/notation-demo.factor  notation DSL demo (LilyPond + sounding)
+examples/notation-canon-demo.factor  Frere Jacques round at notation level
 js/factor.js                (branch factor-js) subset interpreter in JavaScript
 js/index.html               (branch factor-js) self-contained browser demo page
 js/README.md                (branch factor-js) plan and status of the JS experiment
@@ -244,6 +256,39 @@ Verified on real published data: the PMX for the subject of Bach's
 Fugue in C minor, BWV 847, from the Wikipedia article on SCORE
 reproduces the subject exactly, accidentals included.
 
+## Notation DSL (`music.notation` vocabularies)
+
+The input layers above turn score files into events; `music.notation`
+is the reverse direction: authoring a score in Factor and projecting
+it to engraving and to sound. A pitch is a triple
+`{ step, semi, ratio }` — diatonic position, semitone position, and
+exact just-intonation frequency ratio — and an interval is the same
+shape, so transposition, composition and respelling are componentwise
+arithmetic (the Pythagorean comma falls out of twelve fifths minus
+seven octaves). Pitch words (`c4`, `fis4`, `ees4`, ...) resolve their
+ratio through a tuning table keyed by scale degree, under a dynamic
+tonic/tuning context, so the same quotation can be re-run under a
+different tonic or comma placement. Authoring is comma collection
+with duration inheritance:
+
+```factor
+USING: music.notation music.notation.pitches
+       music.notation.lilypond music.notation.sounding ;
+[ c4 q mf slur-start , d4 e staccato cresc-start ,
+  e4 e slur-end , f4 q forte , ] cmn >lilypond .
+! "c'4\mf( d'8-.\< e'8) f'4\f"
+```
+
+The canonical form is the score model (spelling, ratio, notated
+duration, marks, voices, bars); `>lilypond` renders it as LilyPond
+text and `>sounding` as `{ onset-beats, ratio, beats }` events with
+ties merged, tuplets scaled and repeats expanded. Form formatters
+are lifted to notation level in `music.notation.forms` — strict
+canon by interval triple and diatonic canon by scale step differ
+exactly where just intonation says they should. Design notes,
+including what is deliberately not done (retrograde/augmentation
+need re-notation; ottava rendering), are in `NOTATION-DESIGN.md`.
+
 ## Lean translation (`factor.lean` vocabulary)
 
 A prototype translator from Factor to Lean 4, built as Stage 1 of
@@ -347,6 +392,13 @@ USING: tools.test vocabs.loader ;
 "music.musicxml" test
 "music.abc" test
 "music.scor" test
+"music.notation.model" test
+"music.notation.tuning" test
+"music.notation.pitches" test
+"music.notation" test
+"music.notation.lilypond" test
+"music.notation.sounding" test
+"music.notation.forms" test
 "factor.lean" test
 
 # examples are standalone scripts
@@ -354,6 +406,8 @@ factor examples/demo.factor
 factor examples/turkish-march.factor   # prints start/midi/dur per note
 factor examples/canon-demo.factor      # prints the voices' pitch/dur pairs
 factor examples/rondo-demo.factor
+factor examples/notation-demo.factor        # prints LilyPond + sounding events
+factor examples/notation-canon-demo.factor  # notation-level round
 ```
 
 ## Credits and references
@@ -460,6 +514,16 @@ Factor 原版と順序まで一致する1,614イベントを生成します。
 WebAudio によるトルコ行進曲の再生ができます。あくまでサブセット
 （基本語は約80語、タプル・ハッシュテーブル・汎用語・FFI はなし）で、
 入力層（midi/musicxml/abc/scor）の JS 移植はしていません。
+記譜 DSL（2026-12-13）では、入力層とは逆向きの著述と出力を
+追加しました。音高は幹音位置・半音位置・純正律の周波数比の
+三つ組で、音程も同じ形のため移調・合成・異名書き換えが成分ごとの
+演算になります。音名ワードは主音と調律表の文脈で比を解決し、
+同じ引用を別の主音・コンマ配置で再実行できます。楽譜モデルから
+LilyPond テキストへの描画射影と、タイ融合・連符倍率・繰り返し
+展開を含む発音射影を持ち、形式フォーマッタも記譜レベルへ
+持ち上げました（厳格カノンと調性カノンの差が純正律通りに出ます）。
+デモ2件は LilyPond 2.24 で PDF までコンパイル確認済みです。
+設計は NOTATION-DESIGN.md にまとめています。
 Meta社のMuseが作成しました。
 発想の元は Reasonably Polymorphic の記事「An Overview of an Ambitious
 Music Project」です（リンクは上の Credits and references を参照）。
