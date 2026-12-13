@@ -58,6 +58,30 @@ unit-test
     [ c4 q , ] repeat-twice , ] voice
   fifth-interval transpose-voice >lilypond ] unit-test
 
+! transpose-events: flat stream with rest, barline and chord;
+! spliced back into a voice it engraves transposed, and the
+! original sequence is not mutated
+{ "g'4 r4 | <g' b' d''>4" "c'4 r4 | <c' e' g'>4" }
+[| | [ c4 q , r q , barline ,
+       [ c4 , e4 , g4 , ] cmn-raw chord q , ] cmn :> seq
+  [ seq fifth-interval transpose-events % ] voice >lilypond
+  [ seq % ] voice >lilypond ] unit-test
+
+! transpose-events moves a key-change marker's tonic too
+{ 30 4 5/4 }
+[ [ a3 "major" key-change , c4 q , ] cmn
+  fifth-interval transpose-events first tonic>>
+  [ step>> ] [ semi>> ] [ ratio>> ] tri ] unit-test
+
+! diatonic-transpose-events: alter travels, ratio re-resolves,
+! comma deviation preserved (d5 comma-up at 9/4, four steps
+! up is a5 at 10/3 x 81/80 = 27/8)
+{ "f''4 a''4" 27/8 }
+[| | [ b4 q , d5 comma-up q , ] cmn
+  4 diatonic-transpose-events :> seq
+  [ seq % ] voice >lilypond
+  seq second pitch>> ratio>> ] unit-test
+
 ! delay decomposition: 3 beats = half + quarter spacer rests,
 ! own bar; zero delay is the identity
 { "s2 s4 | c'4 d'4 e'2" "c'4 d'4 e'2" "s1 | s1 | c'4 d'4 e'2" }

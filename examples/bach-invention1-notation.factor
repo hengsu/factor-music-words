@@ -323,14 +323,18 @@ DEFER: event-pitches
     issues [ severity>> "warning" = ] count
     number>string print ;
 
-piece >lilypond print
-"RH" rh-voice voice-events rh-bars expected-events compare
-"LH" lh-voice voice-events lh-bars expected-events compare
-validate-check
-piece "bach-invention1-ji.mid" write-midi-file
-"wrote bach-invention1-ji.mid" print
-"MIDI readback"
-"bach-invention1-ji.mid" file>voices concat
-midi-expected compare
-musicxml-check
-emit-check
+! MAIN: so other demos can run-file this and reuse piece
+! without running the checks.
+:: main ( -- )
+    piece >lilypond print
+    "RH" rh-voice voice-events rh-bars expected-events compare
+    "LH" lh-voice voice-events lh-bars expected-events compare
+    validate-check
+    piece "bach-invention1-ji.mid" write-midi-file
+    "wrote bach-invention1-ji.mid" print
+    "MIDI readback"
+    "bach-invention1-ji.mid" file>voices concat
+    midi-expected compare
+    musicxml-check
+    emit-check ;
+MAIN: main

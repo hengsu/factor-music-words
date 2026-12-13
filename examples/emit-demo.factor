@@ -105,4 +105,4 @@ DEFER: event-pitches
     "Turkish March, repeat-folded" piece fold-repeats-score
     "turkish-march-emitted-folded.factor" report ;
 
-main
+MAIN: main

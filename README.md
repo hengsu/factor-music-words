@@ -103,6 +103,7 @@ examples/musicxml-roundtrip-demo.factor  MusicXML export/event-import round-trip
 examples/musicxml-import-demo.factor    MusicXML notation import round-trip check
 examples/abc-roundtrip-demo.factor       ABC export/import round-trip check
 examples/emit-demo.factor        score-to-program emission, Turkish March sizes
+examples/emit-factored-demo.factor  shared-definition emission, size table
 examples/midi-export-demo.factor  Turkish March as just-intonation MIDI
 examples/turkish-march-notation.factor  Turkish March first phrase, authored notation
 examples/turkish-march-full-notation.factor  full Turkish March converted to notation, verified
@@ -519,7 +520,41 @@ re-emission; after `fold-repeats-score` it is 29,733 bytes,
 375 lines, with the same matches — the greedy volta fold
 collapses the bar count (128 bars per voice to 26/3/3) but
 its endings still carry most of the music, so the program
-shrinks only slightly.
+shrinks only slightly. `score>factor-program/factored`
+answers that: repeated event subsequences, within and
+across voices and event-aligned (barlines included),
+become named `phrase-N` definitions spliced into the
+comma collection with `%`, extracted greedily by estimated
+byte savings and nesting as later definitions call earlier
+ones. A subsequence that returns transposed shares a
+parameterized definition: strict variants take an
+interval parameter (`fifth-interval phrase-1 %`, rebuilt
+by `transpose-events` in `music.notation.forms`), and
+diatonic variants — same alters and tuning-table
+deviations at another scale degree, the shape of
+imitative counterpoint — take a dstep parameter
+(`4 phrase-2 %`, `diatonic-transpose-events`). Exact,
+strict and diatonic candidates are scored together,
+parameter overhead included. Item equality is canonical
+emitted text; transposed matching uses shape text plus
+links between successive pitched items, verified item for
+item. Definition bodies normalize from the initial
+quarter so duration inheritance at call boundaries
+matches the written-out stream, and when nothing pays the
+plain program returns unchanged. The Turkish March more
+than halves to 14,659 bytes, 243 lines, 28 definitions
+(25 exact, 2 diatonic, 1 strict), with the same matches
+and byte-identical factored re-emission; folded+factored
+is 29,614 bytes, because folding hides the repetitions
+inside repeat-section bodies where the top-level stream
+search cannot see them. Bach's Invention, whose imitation
+is transposed, shrinks from 4,740 to 4,467 bytes on two
+diatonic definitions — the motive and the sequence
+figure. A parameterized subsequence holds plain items
+only: no call items, no key-change markers, no float
+ratios, and diatonic patterns need every spelling inside
+the tuning table. Measured in
+`examples/emit-factored-demo.factor`.
 
 A second real piece validates the model on different ground:
 Bach's Invention No. 1 in C major, BWV 772
@@ -711,6 +746,7 @@ factor -roots=$PWD examples/musicxml-import-demo.factor    # MusicXML notation i
 factor -roots=$PWD examples/abc-roundtrip-demo.factor  # ABC round-trip MATCH
 factor -roots=$PWD examples/turkish-march-full-notation.factor  # full score, MATCH + JI MIDI
 factor -roots=$PWD examples/emit-demo.factor  # emit program, eval, MATCH + sizes
+factor -roots=$PWD examples/emit-factored-demo.factor  # shared definitions, size table
 ```
 
 ## Credits and references
@@ -836,7 +872,20 @@ MusicXML は記譜モデルへの逆向き入力
 持ち、評価すると等しい楽譜を再構成し、再出力はバイト単位で
 一致します。トルコ行進曲全曲では30,621バイト・406行、
 繰り返しを畳んだ後では29,733バイト・375行で、発音・綴り・
-LilyPond の一致をデモで検証済みです。2曲目の実証として
+LilyPond の一致をデモで検証済みです。共通部分を定義に括る
+`score>factor-program/factored` では、声部内・声部間を問わず
+繰り返すイベント列を `phrase-N` 定義にして `%` で差し込みます。
+移調して戻る列はパラメータ化定義を共有します。厳密移調は
+音程パラメータ（`fifth-interval phrase-1 %`）、調性移調
+（alter と調律表からの偏差を保って幹音だけずらす、模倣対位法の
+形）は dstep パラメータ（`4 phrase-2 %`）で、実行時は
+`music.notation.forms` の `transpose-events`／
+`diatonic-transpose-events` が再構成します。トルコ行進曲は
+14,659バイト・243行（定義28件）まで縮みます。畳んでから
+括ると29,614バイトで、繰り返しが repeat 本体の中に隠れて
+見えなくなる分だけ不利です。移調模倣が中心のバッハも、
+動機とゼクエンツ音型の調性定義2件で4,740バイトから
+4,467バイトに縮みます。2曲目の実証として
 バッハ「インヴェンション第1番」BWV 772（Mutopia 版、CC BY-SA
 3.0）も変換し、発音（右手240・左手218）・MusicXML 往復・
 emit 往復・純正律 MIDI 読み戻しが一致し、LilyPond は警告ゼロで

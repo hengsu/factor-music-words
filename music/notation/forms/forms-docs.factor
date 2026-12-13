@@ -26,6 +26,18 @@ HELP: diatonic-transpose-voice
     { "voice'" "the transposed voice" } }
 { $description "Tonal transposition: each pitch shifts by dstep diatonic steps, keeping its alter, and its ratio is re-resolved from the tuning table in the current tonic/tuning context, so four steps above B in C is F natural, staying in key. A pitch's deviation from the table is preserved, as with sharp and flat, so an explicit comma-up survives the shift rather than being normalised away." } ;
 
+HELP: transpose-events
+{ $values { "events" "a flat event/marker sequence" }
+    { "interval" "an interval triple" }
+    { "events'" "the transposed sequence" } }
+{ $description "Strict transposition of a flat event sequence -- the stream comma collection produces, barline and context-change markers included -- by an interval triple. Every pitch moves in spelling and ratio together, chord heads and pitches inside tuplets and repeats included, and a key-change marker's tonic transposes with it; rests and other markers carry over unchanged, and nothing is mutated. Factored emitted programs (music.notation.emit) call this to share one phrase definition across strictly transposed variants of a pattern." } ;
+
+HELP: diatonic-transpose-events
+{ $values { "events" "a flat event/marker sequence" }
+    { "dstep" "diatonic steps" }
+    { "events'" "the transposed sequence" } }
+{ $description "Tonal transposition of a flat event sequence: each pitch shifts by dstep diatonic steps keeping its alter, ratios re-resolved from the tuning table in the current tonic/tuning context with comma deviation preserved, exactly as diatonic-transpose-voice. A key-change marker's tonic shifts the same way; rests and other markers carry over unchanged. Factored emitted programs (music.notation.emit) call this to share one phrase definition across diatonically transposed variants -- the usual shape of imitative counterpoint, where the motive returns at another scale degree with the same alters." } ;
+
 HELP: delay-voice
 { $values { "voice" "a voice-part" } { "beats" "delay in beats" }
     { "voice'" "the delayed voice" } }
@@ -191,7 +203,8 @@ ARTICLE: "music.notation.forms" "Factor Music Words: notation-level forms"
 { $subsections canon-notation canon-diatonic rondo-notation
     ternary-notation binary-notation variations-notation
     ostinato-notation steps-notation steps-diatonic-notation
-    transpose-voice diatonic-transpose-voice delay-voice
+    transpose-voice diatonic-transpose-voice transpose-events
+    diatonic-transpose-events delay-voice
     seq-voices voice-append voice-total-beats fold-repeats
     fold-repeats-score event= bar= retrograde-voice
     augment-voice diminish-voice invert-voice

@@ -162,6 +162,32 @@ PRIVATE>
 :: diatonic-transpose-voice ( voice dstep -- voice' )
     voice [ dstep (diatonic-shift) ] (map-voice-pitches) ;
 
+! Event-sequence transposition, the stream-level counterpart
+! of the voice words: a flat sequence of events and stream
+! markers (barline, key/time/clef changes, jump signs) as
+! comma collection produces it. Every pitch moves -- chord
+! heads and pitches inside tuplets and repeats included --
+! and a key-change marker's tonic moves with it; other
+! markers and rests carry over unchanged. Nothing is
+! mutated. Emitted factored programs (music.notation.emit)
+! call these to share one definition across transposed
+! variants of a pattern.
+<PRIVATE
+
+:: (transpose-event) ( event quot -- event' )
+    event key-change-marker? [
+        event clone event tonic>> quot call( p -- p' ) >>tonic
+    ] [ event quot (map-event-pitches) ] if ;
+
+PRIVATE>
+
+:: transpose-events ( events interval -- events' )
+    events [ [ interval transpose ] (transpose-event) ] map ;
+
+:: diatonic-transpose-events ( events dstep -- events' )
+    events [ [ dstep (diatonic-shift) ] (transpose-event) ]
+    map ;
+
 ! --- delay ---
 
 <PRIVATE

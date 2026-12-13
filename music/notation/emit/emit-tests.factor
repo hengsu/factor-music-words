@@ -151,3 +151,164 @@ unit-test
   program "prall" contains?
   program run-emitted >lilypond original >lilypond = ]
 unit-test
+
+! Factored emission: a repeated eight-eighth pattern,
+! shared across both voices, becomes one phrase-1
+! definition spliced in with %. Occurrences follow
+! different preceding durations (half notes, barlines)
+! and the last is followed by an eighth whose duration
+! is inherited across the call. Sounding, spelling and
+! LilyPond match, factored re-emission is byte-identical,
+! and the program is shorter than plain.
+:: factored-synthetic ( -- score )
+    [ c4 e , d4 , e4 , g4 , a4 , g4 , e4 , d4 , barline ,
+      a4 h , barline ,
+      c4 e , d4 , e4 , g4 , a4 , g4 , e4 , d4 , barline ,
+      b4 h , barline ,
+      c4 e , d4 , e4 , g4 , a4 , g4 , e4 , d4 , barline ,
+      a4 h , barline ,
+      c4 e , d4 , e4 , g4 , a4 , g4 , e4 , d4 , e4 , ]
+    voice 1array treble-staff
+    [ c4 e , d4 , e4 , g4 , a4 , g4 , e4 , d4 , barline ,
+      c3 w , barline ,
+      c4 e , d4 , e4 , g4 , a4 , g4 , e4 , d4 , ]
+    voice 1array bass-staff
+    2array piano-staff 1array <score> ;
+
+{ t t t t t t t }
+[| | factored-synthetic :> original
+  original score>factor-program/factored :> program
+  program ": phrase-1 ( -- seq )" contains?
+  program "phrase-1 %" contains?
+  program length original score>factor-program length <
+  program run-emitted :> rebuilt
+  original >sounding rebuilt >sounding =
+  original score-spelling rebuilt score-spelling =
+  original >lilypond rebuilt >lilypond =
+  rebuilt score>factor-program/factored program = ] unit-test
+
+! With no repetition worth a definition, factored
+! emission is the plain program unchanged.
+{ t }
+[ [ c4 q , d4 e , e4 , f4 q , ] voice 1array treble-staff
+  1array <score> dup score>factor-program/factored
+  swap score>factor-program = ] unit-test
+
+! A voice with a tail jump sign alone in a later bar is
+! not factorized (it keeps jump-marker-at), while the
+! other voice still factors; the round-trip holds.
+{ t t t t }
+[| | [ c4 e , d4 , e4 , g4 , a4 , g4 , e4 , d4 , barline ,
+       a4 h , barline ,
+       c4 e , d4 , e4 , g4 , a4 , g4 , e4 , d4 , barline ,
+       b4 h , barline ,
+       c4 e , d4 , e4 , g4 , a4 , g4 , e4 , d4 , barline ,
+       a4 h , barline ,
+       c4 e , d4 , e4 , g4 , a4 , g4 , e4 , d4 , ]
+     voice 1array treble-staff
+     [ c4 q , barline , barline , d4 q , ] voice
+     1 "fine" jump-marker-at 1array bass-staff
+     2array piano-staff 1array <score> :> original
+  original score>factor-program/factored :> program
+  program "phrase-1 %" contains?
+  program "jump-marker-at" contains?
+  program run-emitted :> rebuilt
+  original >sounding rebuilt >sounding =
+  original >lilypond rebuilt >lilypond = ] unit-test
+
+! Factored emission, diatonic variants: the motive
+! c d e f d e c returns at other scale degrees with the
+! same alters (g a b c b a g, f g a b a g f, ...), the
+! shape of imitative counterpoint. One dstep-parameterized
+! definition is shared; sounding, spelling and LilyPond
+! match, re-emission is byte-identical, program shorter.
+:: diatonic-synthetic ( -- score )
+    [ c4 s , d4 , e4 , f4 , d4 , e4 , c4 , barline ,
+      g4 s , a4 , b4 , c5 , b4 , a4 , g4 , barline ,
+      f4 s , g4 , a4 , b4 , a4 , g4 , f4 , barline ,
+      d4 s , e4 , f4 , g4 , f4 , e4 , d4 , barline ,
+      e4 s , f4 , g4 , a4 , g4 , f4 , e4 , ]
+    voice 1array treble-staff
+    [ c3 s , d3 , e3 , f3 , d3 , e3 , c3 , barline ,
+      a3 s , b3 , c4 , d4 , c4 , b3 , a3 , barline ,
+      g3 s , a3 , b3 , c4 , b3 , a3 , g3 , ]
+    voice 1array bass-staff
+    2array piano-staff 1array <score> ;
+
+{ t t t t t t t }
+[| | diatonic-synthetic :> original
+  original score>factor-program/factored :> program
+  program "( dstep -- seq )" contains?
+  program "diatonic-transpose-events" contains?
+  program length original score>factor-program length <
+  program run-emitted :> rebuilt
+  original >sounding rebuilt >sounding =
+  original score-spelling rebuilt score-spelling =
+  original >lilypond rebuilt >lilypond =
+  rebuilt score>factor-program/factored program = ] unit-test
+
+! Factored emission, strict variants: the pattern
+! c ees g c5 ... returns a major third up as
+! e g b e5 ... -- the alter sequence changes, so no
+! diatonic definition can share it, but a strict
+! interval-parameterized one can.
+:: strict-synthetic ( -- score )
+    [ c4 s , ees4 , g4 , c5 , g4 , ees4 , c4 , ees4 ,
+      g4 , ees4 , c4 , ees4 , g4 , c5 , g4 , ees4 , barline ,
+      c5 h , barline ,
+      e4 s , g4 , b4 , e5 , b4 , g4 , e4 , g4 ,
+      b4 , g4 , e4 , g4 , b4 , e5 , b4 , g4 , barline ,
+      a4 h , barline ,
+      c4 s , ees4 , g4 , c5 , g4 , ees4 , c4 , ees4 ,
+      g4 , ees4 , c4 , ees4 , g4 , c5 , g4 , ees4 , barline ,
+      g4 h , barline ,
+      e4 s , g4 , b4 , e5 , b4 , g4 , e4 , g4 ,
+      b4 , g4 , e4 , g4 , b4 , e5 , b4 , g4 , barline ,
+      e5 h , barline ,
+      c4 s , ees4 , g4 , c5 , g4 , ees4 , c4 , ees4 ,
+      g4 , ees4 , c4 , ees4 , g4 , c5 , g4 , ees4 , barline ,
+      b4 h , barline ,
+      e4 s , g4 , b4 , e5 , b4 , g4 , e4 , g4 ,
+      b4 , g4 , e4 , g4 , b4 , e5 , b4 , g4 , barline ,
+      f5 h , barline ,
+      c4 s , ees4 , g4 , c5 , g4 , ees4 , c4 , ees4 ,
+      g4 , ees4 , c4 , ees4 , g4 , c5 , g4 , ees4 , barline ,
+      d5 h , barline ,
+      e4 s , g4 , b4 , e5 , b4 , g4 , e4 , g4 ,
+      b4 , g4 , e4 , g4 , b4 , e5 , b4 , g4 , ]
+    voice 1array treble-staff 1array <score> ;
+
+{ t t t t t t }
+[| | strict-synthetic :> original
+  original score>factor-program/factored :> program
+  program "( interval -- seq )" contains?
+  program length original score>factor-program length <
+  program run-emitted :> rebuilt
+  original >sounding rebuilt >sounding =
+  original score-spelling rebuilt score-spelling =
+  original >lilypond rebuilt >lilypond =
+  rebuilt score>factor-program/factored program = ] unit-test
+
+! A transposed repetition containing a key-change marker
+! does not become a parameterized definition (the tonic
+! would have to transpose with the pattern); exact
+! sharing may still happen, and the round-trip holds.
+:: key-change-synthetic ( -- score )
+    [ a3 "major" key-change , c4 s , d4 , e4 , f4 , e4 ,
+      d4 , c4 , d4 , barline ,
+      e4 "major" key-change , g4 s , a4 , b4 , c5 , b4 ,
+      a4 , g4 , a4 , barline ,
+      a3 "major" key-change , c4 s , d4 , e4 , f4 , e4 ,
+      d4 , c4 , d4 , barline ,
+      e4 "major" key-change , g4 s , a4 , b4 , c5 , b4 ,
+      a4 , g4 , a4 , ]
+    voice 1array treble-staff 1array <score> ;
+
+{ t t t t }
+[| | key-change-synthetic :> original
+  original score>factor-program/factored :> program
+  program "( interval -- seq )" contains? not
+  program "( dstep -- seq )" contains? not
+  program run-emitted :> rebuilt
+  original >sounding rebuilt >sounding =
+  original >lilypond rebuilt >lilypond = ] unit-test
