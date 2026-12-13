@@ -1,0 +1,773 @@
+! Factor Music Words -- MusicXML engraving projection.
+!
+! Renders a score as score-partwise MusicXML 4.0 text, the
+! interchange counterpart of the LilyPond projection. A staff
+! group (piano grand staff) becomes one part with several
+! staves, as MuseScore writes piano music; an ungrouped staff
+! becomes its own part. Voices within a part are written
+! measure by measure with <backup> between them.
+!
+! Spelling drives pitch step/alter/octave; the exact
+! just-intonation ratio is not representable in MusicXML and
+! stays in the model (the sounding projection keeps it).
+! A spacer rest is an invisible rest (print-object="no") that
+! still advances time. Ottava spans write the displayed pitch
+! (sounding pitch shifted by the ottava level) plus an
+! octave-shift direction, per MusicXML convention.
+!
+! Repeat-sections become repeat/ending barlines. They should
+! start at a bar boundary (fold-repeats and repeat-volta
+! authored as a whole bar do); a repeat starting mid-bar is
+! written as its own measures. Repeat barlines are part-wide:
+! if only one voice of a part is folded, the other voices are
+! padded with empty measures, so fold voices consistently.
+USING: accessors arrays ascii assocs combinators kernel locals math
+       math.functions math.order math.parser music.notation.model
+       sequences splitting strings vectors ;
+IN: music.notation.musicxml
+
+<PRIVATE
+
+! Divisions per quarter note. 1920 = 2^7 * 3 * 5 keeps
+! 64th notes, triplets and quintuplets exact in duration units.
+CONSTANT: divisions 1920
+
+TUPLE: barline-spec style repeat-direction repeat-times
+       ending-number ending-type ;
+TUPLE: segment events left right ;
+TUPLE: part-spec name staves ;
+TUPLE: voice-spec voice staff-num voice-num stem ;
+TUPLE: tuplet-info actual normal first? last? ;
+TUPLE: event-ctx voice scale tuplets ;
+TUPLE: export-ctx score state ;
+
+! --- text helpers ---
+
+: (escape) ( string -- string' )
+    "&" "&amp;" replace
+    "<" "&lt;" replace
+    ">" "&gt;" replace
+    "\"" "&quot;" replace
+    "'" "&apos;" replace ;
+
+:: (el) ( name content -- string )
+    "<" name append ">" append content append
+    "</" append name append ">" append ;
+
+: (num-el) ( name n -- string )
+    number>string (el) ;
+
+
+! --- pitch, key, clef ---
+
+CONSTANT: letter-fifths
+    H{ { "c" 0 } { "d" 2 } { "e" 4 } { "f" -1 }
+       { "g" 1 } { "a" 3 } { "b" 5 } }
+CONSTANT: mode-offsets
+    H{ { "major" 0 } { "ionian" 0 } { "lydian" 1 }
+       { "mixolydian" -1 } { "dorian" -2 } { "minor" -3 }
+       { "aeolian" -3 } { "phrygian" -4 } { "locrian" -5 } }
+
+:: (key-fifths) ( score -- n )
+    score tonic>> :> tonic
+    score mode>> mode-offsets at [
+        tonic pitch-letter letter-fifths at
+        tonic pitch-alter 7 * + +
+    ] [ "unknown mode" throw ] if* ;
+
+! Alter the key signature gives each letter.
+:: (key-alters) ( fifths -- assoc )
+    H{ } clone :> alters
+    fifths 0 > [
+        "fcgdaeb" fifths head [ 1string 1 alters set-at ] each
+    ] when
+    fifths 0 < [
+        "beadgcf" fifths neg head [ 1string -1 alters set-at ] each
+    ] when
+    alters ;
+
+CONSTANT: clef-signs
+    H{ { "treble" { "G" 2 } } { "bass" { "F" 4 } }
+       { "alto" { "C" 3 } } { "tenor" { "C" 4 } }
+       { "soprano" { "C" 1 } } { "mezzo-soprano" { "C" 2 } }
+       { "baritone" { "F" 3 } } }
+
+:: (clef>xml) ( staff number staves -- string )
+    staff clef>> clef-signs at [
+        first2 :> line :> sign
+        "<clef" staves 1 > [
+            " number=\"" append number number>string append
+            "\"" append
+        ] when ">" append
+        "sign" sign (el) append
+        "line" line (num-el) append "</clef>" append
+    ] [ "unknown clef" throw ] if* ;
+
+! --- duration type ---
+
+CONSTANT: type-table
+    { { 4 "long" } { 2 "breve" } { 1 "whole" } { 1/2 "half" }
+      { 1/4 "quarter" } { 1/8 "eighth" } { 1/16 "16th" }
+      { 1/32 "32nd" } { 1/64 "64th" } { 1/128 "128th" } }
+
+! (type-dots) = notated duration split as base type + dot count,
+! the same standard values the LilyPond projection accepts.
+:: (type-dots) ( duration -- type dots )
+    type-table
+    [| pair | pair second duration pair first / 2array ] map
+    [ second { 1 3/2 7/4 } member? ] find nip [
+        first2 :> factor :> type
+        type factor { { 1 0 } { 3/2 1 } { 7/4 2 } } at
+    ] [ "nonstandard duration; write it as tied notes" throw ] if* ;
+
+! Duration in divisions units, tuplet scale applied. Exact for
+! standard values under the chosen divisions; anything else
+! (septuplets) rounds to the nearest unit.
+:: (units) ( duration scale -- n )
+    duration 4 * divisions * scale * round >integer ;
+
+DEFER: (events-units)
+
+:: (event-units) ( event scale -- n )
+    {
+        { [ event grace-event? ] [ 0 ] }
+        { [ event note-event? event chord-event? or
+            event rest-event? or ]
+          [ event duration>> scale (units) ] }
+        { [ event tuplet-group? ]
+          [ event events>> scale event scale>> * (events-units) ] }
+        { [ event repeat-section? ]
+          [ event body>> scale (events-units)
+            event alternatives>> [ scale (events-units) ] map sum + ] }
+        [ 0 ]
+    } cond ;
+
+: (events-units) ( events scale -- n )
+    [ (event-units) ] curry map sum ;
+
+! --- segmentation: voice bars -> measures with barlines ---
+! A repeat-section expands into the measures its body and
+! endings occupy (barline markers inside split them), carrying
+! repeat/ending barline specs on the edge measures.
+
+: (split-markers) ( events -- seqs )
+    { { } } [| acc event |
+        event barline-marker? [
+            acc { } suffix
+        ] [
+            acc unclip-last event suffix suffix
+        ] if
+    ] reduce ;
+
+: (plain-segment) ( events -- segment ) f f segment boa ;
+
+:: (forward-spec) ( -- spec )
+    "heavy-light" "forward" f f f barline-spec boa ;
+
+:: (backward-spec) ( times -- spec )
+    "light-heavy" "backward" times f f barline-spec boa ;
+
+:: (ending-start-spec) ( number -- spec )
+    f f f number "start" barline-spec boa ;
+
+:: (ending-stop-spec) ( number repeat? -- spec )
+    "light-heavy" repeat? "backward" f ?
+    f number "stop" barline-spec boa ;
+
+:: (add-plain-repeat) ( segs repeat -- )
+    repeat body>> (split-markers) [ (plain-segment) ] map :> body
+    body empty? not [
+        body first clone (forward-spec) >>left 0 body set-nth
+        repeat alternatives>> length :> times
+        body last clone times (backward-spec) >>right
+        body length 1 - body set-nth
+        body segs push-all
+    ] when ;
+
+:: (add-volta-repeat) ( segs repeat -- )
+    repeat body>> (split-markers) [ (plain-segment) ] map :> body
+    body empty? not [
+        body first clone (forward-spec) >>left 0 body set-nth
+        body segs push-all
+    ] when
+    repeat alternatives>> [| alt j |
+        alt (split-markers) [ (plain-segment) ] map :> ending!
+        ending empty? [
+            { } (plain-segment) 1array ending!
+        ] when
+        ending first clone j 1 + (ending-start-spec) >>left
+        0 ending set-nth
+        j 1 + repeat alternatives>> length < :> more?
+        ending last clone
+        j 1 + more? (ending-stop-spec) >>right
+        ending length 1 - ending set-nth
+        ending segs push-all
+    ] each-index ;
+
+:: (add-repeat) ( segs repeat -- )
+    repeat alternatives>> [ empty? ] all?
+    [ segs repeat (add-plain-repeat) ]
+    [ segs repeat (add-volta-repeat) ] if ;
+
+! One authored bar: plain runs become one measure each, a
+! repeat-section becomes its own measures. An empty bar stays
+! an empty measure.
+:: (add-bar-events) ( segs events current saw-repeat? -- )
+    events empty? [
+        current empty? not saw-repeat? not or [
+            current (plain-segment) segs push
+        ] when
+    ] [
+        events first repeat-section? [
+            current empty? not [
+                current (plain-segment) segs push
+            ] when
+            segs events first (add-repeat)
+            segs events rest { } t (add-bar-events)
+        ] [
+            segs events rest
+            current events first suffix saw-repeat?
+            (add-bar-events)
+        ] if
+    ] if ;
+
+:: (add-bar) ( segs bar -- )
+    segs bar events>> { } f (add-bar-events) ;
+
+:: (voice>segments) ( voice -- segments )
+    V{ } clone :> segs
+    voice bars>> [| bar | segs bar (add-bar) ] each
+    segs >array ;
+
+! --- parts and voices ---
+
+: (item>staves) ( item -- staves )
+    dup staff-group?
+    [ staves>> [ (item>staves) ] map concat ] [ 1array ] if ;
+
+:: (score>parts) ( score -- parts )
+    score staves>> [| item |
+        item staff-group? [
+            item kind>> "PianoStaff" = "Piano" item kind>> ?
+            item (item>staves) part-spec boa
+        ] [
+            f item 1array part-spec boa
+        ] if
+    ] map ;
+
+:: (part>voices) ( part -- voices )
+    part staves>> [| staff staff-index |
+        staff voices>> [| voice | voice staff-index 1 + 2array ] map
+    ] map-index concat
+    [| pair index |
+        pair first pair second index 1 + pair first stem>>
+        voice-spec boa
+    ] map-index ;
+
+
+! --- export state ---
+! Per part: accidental memory (reset each measure), pending
+! ties, ottava level and open hairpin per voice. Key alters
+! are the accidental defaults.
+
+:: (new-state) ( score -- state )
+    H{ } clone :> state
+    H{ } clone "accidentals" state set-at
+    H{ } clone "ties" state set-at
+    H{ } clone "ottava" state set-at
+    H{ } clone "wedge" state set-at
+    score (key-fifths) (key-alters) "key-alters" state set-at
+    state ;
+
+: (state-at) ( ctx key -- value ) swap state>> at ;
+
+:: (voice-key) ( vctx -- n ) vctx voice>> voice-num>> ;
+
+:: (ottava-level) ( ctx vctx -- n )
+    ctx "ottava" (state-at) vctx (voice-key) of 0 or ;
+
+! --- directions: dynamics, hairpins, ottava, text, pedal ---
+
+:: (direction>xml) ( vctx placement inner -- string )
+    "<direction placement=\"" placement append "\">" append
+    "<direction-type>" append inner append "</direction-type>" append
+    "voice" vctx voice>> voice-num>> (num-el) append
+    "staff" vctx voice>> staff-num>> (num-el) append
+    "</direction>" append ;
+
+CONSTANT: dynamic-kinds { "pp" "p" "mp" "mf" "f" "ff" "sfz" }
+
+:: (wedge-direction) ( vctx type -- string )
+    "<wedge type=\"" type append "\"/>" append :> inner
+    vctx "below" inner (direction>xml) ;
+
+! A dynamic closes an open hairpin first (the model's span
+! validation already treats it that way).
+:: (dynamic-directions) ( ctx vctx kind -- string )
+    "" :> out!
+    ctx "wedge" (state-at) vctx (voice-key) of [
+        vctx "stop" (wedge-direction) out!
+        f vctx (voice-key) ctx "wedge" (state-at) set-at
+    ] when
+    "<dynamics><" kind append "/></dynamics>" append :> inner
+    out vctx "below" inner (direction>xml) append ;
+
+:: (ottava-direction) ( vctx level -- string )
+    level 0 = [
+        vctx "above" "<octave-shift type=\"stop\"/>"
+        (direction>xml)
+    ] [
+        "<octave-shift type=\""
+        level 0 > "up" "down" ? append
+        "\" size=\"" append
+        level abs 1 = "8" "15" ? append "\"/>" append :> inner
+        vctx level 0 > "above" "below" ? inner (direction>xml)
+    ] if ;
+
+! Process one mark for direction output, updating ottava and
+! hairpin state. Non-direction marks produce "".
+:: (mark-direction) ( ctx vctx mark -- string )
+    mark kind>> :> kind
+    {
+        { [ kind dynamic-kinds member? ]
+          [ ctx vctx kind (dynamic-directions) ] }
+        { [ kind "cresc-start" = kind "dim-start" = or ]
+          [ t vctx (voice-key) ctx "wedge" (state-at) set-at
+            vctx kind "cresc-start" = "crescendo" "diminuendo" ?
+            (wedge-direction) ] }
+        { [ kind "cresc-end" = kind "dim-end" = or ]
+          [ f vctx (voice-key) ctx "wedge" (state-at) set-at
+            vctx "stop" (wedge-direction) ] }
+        { [ kind "ottava-start" = ]
+          [ mark value>> :> level
+            level vctx (voice-key) ctx "ottava" (state-at) set-at
+            vctx level (ottava-direction) ] }
+        { [ kind "ottava-end" = ]
+          [ 0 vctx (voice-key) ctx "ottava" (state-at) set-at
+            vctx 0 (ottava-direction) ] }
+        { [ kind "text" = ]
+          [ vctx "above"
+            "words" mark value>> (escape) (el) (direction>xml) ] }
+        { [ kind "pedal-start" = kind "pedal-end" = or ]
+          [ "<pedal type=\""
+            kind "pedal-start" = "start" "stop" ? append "\"/>"
+            append :> inner
+            vctx "below" inner (direction>xml) ] }
+        [ "" ]
+    } cond ;
+
+:: (directions>xml) ( ctx vctx marks -- string )
+    marks [| mark | ctx vctx mark (mark-direction) ] map concat ;
+
+! --- accidentals ---
+! Display when the alter differs from the bar memory (key
+! signature by default), or when forced/cautionary. Memory is
+! per staff and exact step, reset each measure.
+
+:: (accidental-key) ( vctx pitch -- string )
+    vctx voice>> staff-num>> number>string ":" append
+    pitch step>> number>string append ;
+
+:: (accidental-display?) ( ctx vctx pitch marks -- ? )
+    marks "forced-accidental" has-mark?
+    marks "cautionary-accidental" has-mark? or [
+        t
+    ] [
+        ctx "accidentals" (state-at)
+        vctx pitch (accidental-key) of [
+            pitch pitch-alter =
+            not
+        ] [
+            ctx "key-alters" (state-at)
+            pitch pitch-letter of 0 or
+            pitch pitch-alter = not
+        ] if*
+    ] if ;
+
+:: (remember-accidental) ( ctx vctx pitch -- )
+    pitch pitch-alter vctx pitch (accidental-key)
+    ctx "accidentals" (state-at) set-at ;
+
+CONSTANT: accidental-names
+    H{ { -2 "flat-flat" } { -1 "flat" } { 0 "natural" }
+       { 1 "sharp" } { 2 "double-sharp" } }
+
+:: (accidental>xml) ( pitch marks display? -- string )
+    display? [
+        pitch pitch-alter accidental-names at [
+            "<accidental"
+            marks "cautionary-accidental" has-mark? [
+                " cautionary=\"yes\" parentheses=\"yes\"" append
+            ] when
+            ">" append swap append "</accidental>" append
+        ] [ "alter outside -2..2" throw ] if*
+    ] [ "" ] if ;
+
+! --- notations: ties, slurs, tuplets, articulations ---
+
+:: (tie-key) ( vctx pitch -- string )
+    vctx (voice-key) number>string ":" append
+    pitch step>> number>string append ":" append
+    pitch semi>> number>string append ;
+
+! Returns tie-stop? and updates the pending set for tie-start.
+:: (tie-flags) ( ctx vctx pitch marks -- stop? start? )
+    ctx "ties" (state-at) :> ties
+    vctx pitch (tie-key) :> key
+    key ties key? :> stop?
+    stop? [ key ties delete-at ] when
+    marks "tie" has-mark? :> start?
+    start? [ t key ties set-at ] when
+    stop? start? ;
+
+:: (slur>xml) ( marks -- string )
+    "" :> out!
+    marks "slur-start" has-mark?
+    [ out "<slur type=\"start\" number=\"1\"/>" append out! ] when
+    marks "slur-end" has-mark?
+    [ out "<slur type=\"stop\" number=\"1\"/>" append out! ] when
+    marks "phrase-slur-start" has-mark?
+    [ out "<slur type=\"start\" number=\"2\"/>" append out! ] when
+    marks "phrase-slur-end" has-mark?
+    [ out "<slur type=\"stop\" number=\"2\"/>" append out! ] when
+    out ;
+
+:: (tuplet-notations>xml) ( tuplets -- string )
+    tuplets [| info index |
+        "" :> out!
+        info first?>> [
+            out "<tuplet type=\"start\" number=\"" append
+            index 1 + number>string append "\"/>" append out!
+        ] when
+        info last?>> [
+            out "<tuplet type=\"stop\" number=\"" append
+            index 1 + number>string append "\"/>" append out!
+        ] when
+        out
+    ] map-index concat ;
+
+:: (articulations>xml) ( marks -- string )
+    { { "accent" "accent" } { "marcato" "strong-accent" }
+      { "staccato" "staccato" } { "tenuto" "tenuto" } }
+    [ first marks swap has-mark? ] filter
+    [ second "<" swap append "/>" append ] map concat :> inner
+    inner empty? [ "" ] [ "articulations" inner (el) ] if ;
+
+:: (notations>xml) ( marks tuplets stop? start? -- string )
+    "" :> out!
+    stop? [ out "<tied type=\"stop\"/>" append out! ] when
+    start? [ out "<tied type=\"start\"/>" append out! ] when
+    out marks (slur>xml) append out!
+    out tuplets (tuplet-notations>xml) append out!
+    marks "fingering" find-mark [
+        out "<technical><fingering>" append
+        swap value>> number>string append
+        "</fingering></technical>" append out!
+    ] when*
+    out marks (articulations>xml) append out!
+    marks "fermata" has-mark?
+    [ out "<fermata/>" append out! ] when
+    out empty? [ "" ] [ "notations" out (el) ] if ;
+
+:: (gcd2) ( a b -- g ) b 0 = [ a ] [ b a b mod (gcd2) ] if ;
+
+! Combined time-modification for nested tuplets, reduced.
+:: (time-modification>xml) ( tuplets -- string )
+    tuplets empty? [ "" ] [
+        tuplets [ actual>> ] map product :> actual
+        tuplets [ normal>> ] map product :> normal
+        actual normal (gcd2) :> g
+        "<time-modification>"
+        "actual-notes" actual g /i (num-el) append
+        "normal-notes" normal g /i (num-el) append
+        "</time-modification>" append
+    ] if ;
+
+: (beam>xml) ( marks -- string )
+    dup "beam-start" has-mark? [
+        drop "<beam number=\"1\">begin</beam>"
+    ] [
+        "beam-end" has-mark?
+        "<beam number=\"1\">end</beam>" "" ?
+    ] if ;
+
+! --- notes ---
+
+! Displayed pitch under an ottava span: step and semi shift
+! together, alter unchanged.
+:: (display-pitch) ( p level -- pitch' )
+    p step>> level 7 * -
+    p semi>> level 12 * -
+    p ratio>> pitch boa ;
+
+:: (pitch>xml) ( pitch -- string )
+    "<pitch>"
+    "step" pitch pitch-letter >upper (el) append
+    pitch pitch-alter 0 = not [
+        "alter" pitch pitch-alter (num-el) append
+    ] when
+    "octave" pitch pitch-octave (num-el) append
+    "</pitch>" append ;
+
+! One <note>. chord? adds <chord/>, grace? omits duration.
+:: (note>xml) ( ctx vctx pitch duration marks display? chord? grace? -- string )
+    ctx vctx pitch marks (tie-flags) :> start? :> stop?
+    "<note>" :> out!
+    grace? [
+        out marks "grace" find-mark value>> "acciaccatura" =
+        "<grace slash=\"yes\"/>" "<grace/>" ? append out!
+    ] when
+    chord? [ out "<chord/>" append out! ] when
+    out pitch (pitch>xml) append out!
+    grace? not [
+        out "duration" duration vctx scale>> (units)
+        (num-el) append out!
+    ] when
+    stop? [ out "<tie type=\"stop\"/>" append out! ] when
+    start? [ out "<tie type=\"start\"/>" append out! ] when
+    out "voice" vctx voice>> voice-num>> (num-el) append out!
+    duration (type-dots) :> dots :> type
+    out "type" type (el) append out!
+    out dots "<dot/>" <repetition> concat append out!
+    out pitch marks display? (accidental>xml) append out!
+    out vctx tuplets>> (time-modification>xml) append out!
+    vctx voice>> stem>> :> stem
+    stem [ out "stem" stem (el) append out! ] when
+    out "staff" vctx voice>> staff-num>> (num-el) append out!
+    out marks (beam>xml) append out!
+    out marks vctx tuplets>> stop? start?
+    (notations>xml) append out!
+    out "</note>" append ;
+
+:: (rest>xml) ( ctx vctx event -- string )
+    "<note" event spacer-event?
+    [ " print-object=\"no\"" append ] when ">" append :> out!
+    out "<rest/>" append out!
+    out "duration" event duration>> vctx scale>> (units)
+    (num-el) append out!
+    out "voice" vctx voice>> voice-num>> (num-el) append out!
+    event duration>> (type-dots) :> dots :> type
+    out "type" type (el) append out!
+    out dots "<dot/>" <repetition> concat append out!
+    out "staff" vctx voice>> staff-num>> (num-el) append out!
+    out event marks>> { } f f (notations>xml) append out!
+    out "</note>" append ;
+
+DEFER: (event>xml)
+DEFER: (events>xml)
+
+:: (note-event>xml) ( ctx vctx event -- string )
+    ctx vctx event marks>> (directions>xml) :> directions
+    ctx vctx (ottava-level) :> level
+    event pitch>> :> pitch
+    ctx vctx pitch event marks>> (accidental-display?) :> display?
+    ctx vctx pitch (remember-accidental)
+    directions ctx vctx pitch level (display-pitch)
+    event duration>> event marks>> display? f
+    event grace-event? (note>xml) append ;
+
+:: (chord-event>xml) ( ctx vctx event -- string )
+    ctx vctx event marks>> (directions>xml) :> directions
+    ctx vctx (ottava-level) :> level
+    event heads>> [| head |
+        ctx vctx head pitch>> head marks>>
+        (accidental-display?)
+    ] map :> displays
+    event heads>> [| head |
+        ctx vctx head pitch>> (remember-accidental)
+    ] each
+    directions event heads>> displays zip
+    [| pair index |
+        pair first :> head pair second :> display?
+        ctx vctx head pitch>> level (display-pitch)
+        event duration>>
+        head marks>> event marks>> append
+        display? index 0 > f (note>xml)
+    ] map-index concat append ;
+
+:: (tuplet>xml) ( ctx vctx event -- string )
+    event scale>> :> scale
+    scale denominator scale numerator
+    f f tuplet-info boa :> info
+    vctx voice>> vctx scale>> scale *
+    vctx tuplets>> info suffix event-ctx boa :> inner
+    event events>> [| sub index |
+        info clone
+        index 0 = >>first?
+        index event events>> length 1 - = >>last?
+        vctx tuplets>> length inner tuplets>> set-nth
+        ctx inner sub (event>xml)
+    ] map-index concat ;
+
+! A repeat-section reaching event emission is nested inside a
+! segment (top-level repeats became barlines); write body and
+! endings in sequence, barlines lost.
+:: (repeat-event>xml) ( ctx vctx event -- string )
+    ctx vctx event body>> (events>xml)
+    event alternatives>> [| alt | ctx vctx alt (events>xml) ] map
+    concat append ;
+
+: (event>xml) ( ctx vctx event -- string )
+    {
+        { [ dup note-event? ] [ (note-event>xml) ] }
+        { [ dup chord-event? ] [ (chord-event>xml) ] }
+        { [ dup rest-event? ]
+          [ [ marks>> (directions>xml) ] [ (rest>xml) ]
+            3bi append ] }
+        { [ dup tuplet-group? ] [ (tuplet>xml) ] }
+        { [ dup repeat-section? ] [ (repeat-event>xml) ] }
+        [ 3drop "" ]
+    } cond ;
+
+:: (events>xml) ( ctx vctx events -- string )
+    events [| event | ctx vctx event (event>xml) ] map concat ;
+
+! --- measures and parts ---
+
+:: (barline>xml) ( spec location -- string )
+    spec [
+        "<barline location=\"" location append "\">" append
+        spec style>> [ "bar-style" swap (el) append ] when*
+        spec ending-number>> [
+            "<ending number=\"" append
+            spec ending-number>> number>string append
+            "\" type=\"" append spec ending-type>> append
+            "\"/>" append
+        ] when
+        spec repeat-direction>> [
+            "<repeat direction=\"" append
+            spec repeat-direction>> append "\"" append
+            spec repeat-times>> :> times
+            times [ times 2 = not ] [ f ] if [
+                " times=\"" append
+                times number>string append "\"" append
+            ] when
+            "/>" append
+        ] when
+        "</barline>" append
+    ] [ "" ] if ;
+
+:: (attributes>xml) ( ctx part -- string )
+    ctx score>> :> score
+    "<attributes>"
+    "divisions" divisions (num-el) append
+    "<key>" append
+    "fifths" score (key-fifths) (num-el) append
+    "mode" score mode>> (escape) (el) append
+    "</key>" append
+    score time>> [
+        first2 :> beat-type :> beats
+        "<time>" append
+        "beats" beats (num-el) append
+        "beat-type" beat-type (num-el) append
+        "</time>" append
+    ] when*
+    part staves>> length 1 > [
+        "staves" part staves>> length (num-el) append
+    ] when
+    part staves>> [| staff index |
+        staff index 1 + part staves>> length (clef>xml)
+    ] map-index concat append
+    "</attributes>" append ;
+
+:: (measure-units) ( ctx segments -- n )
+    segments [ events>> 1 (events-units) ] map
+    dup empty? [ drop 0 ] [ supremum ] if :> longest
+    longest 0 > [ longest ] [
+        ctx score>> time>> [
+            first2 / 4 * divisions * >integer
+        ] [ divisions 4 * ] if*
+    ] if ;
+
+:: (voice-measure>xml) ( ctx vspec segment measure-units -- string )
+    vspec 1 { } event-ctx boa :> vctx
+    ctx vctx segment events>> (events>xml) :> body
+    segment events>> 1 (events-units) :> used
+    body measure-units used - dup 0 > [
+        "<forward>" swap
+        "duration" swap (num-el) append
+        "voice" vspec voice-num>> (num-el) append
+        "staff" vspec staff-num>> (num-el) append
+        "</forward>" append append
+    ] [ drop ] if ;
+
+:: (measure>xml) ( ctx part voices segment-seqs index -- string )
+    segment-seqs [ index swap ?nth ] map
+    [ f { } f segment boa or ] map :> segments
+    ctx segments (measure-units) :> units
+    H{ } clone "accidentals" ctx state>> set-at
+    "<measure number=\"" :> out!
+    index 0 = ctx score>> partial>> and [
+        out "0\" implicit=\"yes\">" append out!
+    ] [
+        out index ctx score>> partial>> [ 0 ] [ 1 ] if +
+        number>string append "\">" append out!
+    ] if
+    index 0 = [
+        out ctx part (attributes>xml) append out!
+    ] when
+    segments [ left>> ] map sift ?first [
+        out swap "left" (barline>xml) append out!
+    ] when*
+    voices segments zip [| pair vindex |
+        vindex 0 > [
+            out "<backup>" append
+            "duration" units (num-el) append
+            "</backup>" append out!
+        ] when
+        out ctx pair first pair second units
+        (voice-measure>xml) append out!
+    ] each-index
+    segments [ right>> ] map sift ?first [
+        out swap "right" (barline>xml) append out!
+    ] [
+        index segment-seqs [ length ] map supremum 1 - = [
+            out "light-heavy" f f f f barline-spec boa
+            "right" (barline>xml) append out!
+        ] when
+    ] if*
+    out "</measure>" append ;
+
+:: (part>xml) ( ctx part index -- string )
+    part (part>voices) :> voices
+    voices [ voice>> (voice>segments) ] map :> segment-seqs
+    segment-seqs [ length ] map supremum 1 max :> measures
+    "<part id=\"P" index 1 + number>string append "\">" append
+    measures <iota> [| m |
+        ctx part voices segment-seqs m (measure>xml)
+    ] map concat append "</part>" append ;
+
+:: (part-name) ( part index -- string )
+    part name>> [ ] [ "Staff " index 1 + number>string append ] if* ;
+
+:: (score-part>xml) ( part index -- string )
+    "<score-part id=\"P" index 1 + number>string append "\">"
+    append "part-name" part index (part-name) (escape) (el)
+    append "</score-part>\n" append ;
+
+:: (part-entry>xml) ( score pair -- string )
+    score dup (new-state) export-ctx boa
+    pair first pair second (part>xml) "\n" append ;
+
+PRIVATE>
+
+! >musicxml renders a score as score-partwise MusicXML 4.0.
+! A staff group becomes one part with several staves; voices
+! are written with backup between them. See the file header
+! for spacer, ottava and repeat conventions.
+:: >musicxml ( score -- string )
+    score (score>parts) :> parts
+    parts parts length <iota> zip :> indexed
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+    "<!DOCTYPE score-partwise PUBLIC " append
+    "\"-//Recordare//DTD MusicXML 4.0 Partwise//EN\" " append
+    "\"http://www.musicxml.org/dtds/partwise.dtd\">\n" append
+    "<score-partwise version=\"4.0\">\n" append
+    "<identification><encoding>" append
+    "<software>Factor Music Words</software>" append
+    "</encoding></identification>\n" append
+    "<part-list>\n" append
+    indexed [ first2 (score-part>xml) ] map concat append
+    "</part-list>\n" append
+    indexed [ score swap (part-entry>xml) ] map concat append
+    "</score-partwise>\n" append ;

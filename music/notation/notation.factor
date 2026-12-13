@@ -138,7 +138,7 @@ PRIVATE>
     repeat-section boa ;
 
 :: repeat-twice ( body -- repeat-section )
-    body cmn-raw { { } } repeat-section boa ;
+    body cmn-raw { { } { } } repeat-section boa ;
 
 : barline ( -- barline-marker ) barline-marker new ;
 

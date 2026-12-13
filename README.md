@@ -74,6 +74,8 @@ music/notation/notation.factor  authoring DSL (IN: music.notation)
 music/notation/lilypond/     LilyPond text projection (IN: music.notation.lilypond)
 music/notation/sounding/     sounding-event projection (IN: music.notation.sounding)
 music/notation/forms/        notation-level formatters (IN: music.notation.forms)
+music/notation/musicxml/     MusicXML text projection (IN: music.notation.musicxml)
+music/notation/midi/         MIDI export with JI pitch bend (IN: music.notation.midi)
 NOTATION-DESIGN.md       design notes for the notation DSL
 factor/lean/lean.factor     Factor-to-Lean translator (IN: factor.lean)
 factor/lean/lean-tests.factor   unit tests for the translator
@@ -89,6 +91,8 @@ examples/rondo-demo.factor  a five-part rondo, ABACA (music.forms)
 examples/rondo-demo.mp3     audio rendered from the rondo demo
 examples/notation-demo.factor  notation DSL demo (LilyPond + sounding)
 examples/notation-canon-demo.factor  Frere Jacques round at notation level
+examples/musicxml-roundtrip-demo.factor  MusicXML export/import round-trip check
+examples/midi-export-demo.factor  Turkish March as just-intonation MIDI
 js/factor.js                (branch factor-js) subset interpreter in JavaScript
 js/index.html               (branch factor-js) self-contained browser demo page
 js/README.md                (branch factor-js) plan and status of the JS experiment
@@ -281,8 +285,12 @@ USING: music.notation music.notation.pitches
 
 The canonical form is the score model (spelling, ratio, notated
 duration, marks, voices, bars); `>lilypond` renders it as LilyPond
-text and `>sounding` as `{ onset-beats, ratio, beats }` events with
-ties merged, tuplets scaled and repeats expanded. Form formatters
+text, `>musicxml` as score-partwise MusicXML 4.0 for interchange
+(a piano grand staff becomes one part with two staves), and
+`>sounding` as `{ onset-beats, ratio, beats }` events with
+ties merged, tuplets scaled and repeats expanded. The MusicXML
+projection is verified by round-tripping through the
+`music.musicxml` importer (Turkish March phrase, 92 events). Form formatters
 are lifted to notation level in `music.notation.forms` — strict
 canon by interval triple and diatonic canon by scale step differ
 exactly where just intonation says they should. Design notes,
@@ -290,6 +298,14 @@ including what is deliberately not done (retrograde/augmentation
 need re-notation), are in `NOTATION-DESIGN.md`. Ottava spans
 (`ottava-up`/`ottava-down`/`n ottava-start` … `ottava-end`) keep
 the model pitch sounding and shift only the engraved display.
+Where MusicXML can carry only the spelling, `>midi-bytes`
+(`music.notation.midi`) makes the sounding projection audible:
+a format 1 Standard MIDI File whose per-channel pitch bends
+realize the exact ratios (nearest note plus cents deviation,
+channels pooled excluding drums, A4 reference anchor from the
+score header), verified by re-importing the Turkish March
+phrase (92 events) and decoding the bends (max error
+0.012 cents).
 
 ## Lean translation (`factor.lean` vocabulary)
 
@@ -401,6 +417,7 @@ USING: tools.test vocabs.loader ;
 "music.notation.lilypond" test
 "music.notation.sounding" test
 "music.notation.forms" test
+"music.notation.musicxml" test
 "factor.lean" test
 
 # examples are standalone scripts
@@ -410,6 +427,7 @@ factor examples/canon-demo.factor      # prints the voices' pitch/dur pairs
 factor examples/rondo-demo.factor
 factor examples/notation-demo.factor        # prints LilyPond + sounding events
 factor examples/notation-canon-demo.factor  # notation-level round
+factor examples/musicxml-roundtrip-demo.factor  # MusicXML round-trip MATCH
 ```
 
 ## Credits and references

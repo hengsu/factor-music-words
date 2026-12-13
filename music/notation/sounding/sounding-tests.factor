@@ -50,3 +50,8 @@ unit-test
 ! ottava does not change sounding: pitch is already sounding
 { { { 0 4 1 } { 1 2 1 } } }
 [ [ c6 q ottava-up , c5 ottava-end , ] cmn >sounding ] unit-test
+
+! repeat-twice plays the body twice (two empty alternatives,
+! one per playing, matching the LilyPond volta count)
+{ { { 0 1 1 } { 1 1 1 } } }
+[ [ [ c4 q , ] repeat-twice , ] voice >sounding ] unit-test

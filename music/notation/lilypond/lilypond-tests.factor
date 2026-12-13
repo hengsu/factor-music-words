@@ -89,7 +89,7 @@ unit-test
     c5 ottava-end ottava-end , ] cmn >lilypond ]
 unit-test
 
-! plain repeat encoding: all-empty alternatives give the count,
-! legacy repeat-twice { { } } still renders volta 2
+! plain repeat encoding: all-empty alternatives give the count
+! (repeat-twice is two empty alternatives)
 { "\\repeat volta 2 { c'4 }" }
 [ [ [ c4 q , ] repeat-twice , ] voice >lilypond ] unit-test

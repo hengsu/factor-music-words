@@ -138,13 +138,14 @@ DEFER: (event>lilypond)
     " }" append ;
 
 ! All-empty alternatives encode a plain repeat: the count is
-! the number of alternatives (each plays the body once more),
-! with the legacy repeat-twice encoding { { } } meaning 2.
+! the number of alternatives, one per playing of the body
+! (repeat-twice is { { } { } }). This matches the sounding
+! projection, which plays body+alternative per alternative.
 :: (repeat>lilypond) ( event -- string )
     event alternatives>> :> alts
     alts [ empty? ] all? [
         "\\repeat volta "
-        alts length dup 2 < [ drop 2 ] when number>string append
+        alts length number>string append
         " { " append
         event body>> (events>lilypond) append " }" append
     ] [
