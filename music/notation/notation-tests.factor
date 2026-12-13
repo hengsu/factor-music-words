@@ -203,3 +203,16 @@ must-fail
   dup 0 "fine" jump-marker-at
   [ bars>> first bar-jump-markers ]
   [ bars>> first bar-jump-markers ] bi* ] unit-test
+
+! dur sets durations the letter words do not cover
+{ 1/32 7/16 }
+[ c4 1/32 dur duration>> r 7/16 dur duration>> ] unit-test
+
+! repeat-times / repeat-endings are the general repeats
+{ 3 { { } { } { } } 3 }
+[ [ c4 q , ] 3 repeat-times
+  [ alternatives>> length ] [ alternatives>> ] bi
+  [ c4 q , ] { [ d4 q , ] [ e4 q , ] [ f4 q , ] }
+  repeat-endings alternatives>> length ] unit-test
+
+[ [ c4 q , ] 0 repeat-times ] must-fail

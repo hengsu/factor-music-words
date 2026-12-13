@@ -80,6 +80,7 @@ music/notation/midi/         MIDI export with JI pitch bend (IN: music.notation.
 music/notation/from-events/  event bars back to notation (IN: music.notation.from-events)
 music/notation/from-musicxml/ MusicXML back to notation model (IN: music.notation.from-musicxml)
 music/notation/abc/          ABC text projection (IN: music.notation.abc)
+music/notation/emit/         score back to Factor DSL program (IN: music.notation.emit)
 NOTATION-DESIGN.md       design notes for the notation DSL
 lean/NotationAlgebra.lean  interval-algebra laws proved in Lean 4 (core only)
 lean/TuningTable.lean      tuning tables as a section, proved in Lean 4
@@ -101,6 +102,7 @@ examples/renotation-demo.factor  retrograde/inversion/augmentation, LilyPond fil
 examples/musicxml-roundtrip-demo.factor  MusicXML export/event-import round-trip check
 examples/musicxml-import-demo.factor    MusicXML notation import round-trip check
 examples/abc-roundtrip-demo.factor       ABC export/import round-trip check
+examples/emit-demo.factor        score-to-program emission, Turkish March sizes
 examples/midi-export-demo.factor  Turkish March as just-intonation MIDI
 examples/turkish-march-notation.factor  Turkish March first phrase, authored notation
 examples/turkish-march-full-notation.factor  full Turkish March converted to notation, verified
@@ -486,6 +488,39 @@ every voice gains the repeat-section; nested tuplets become
 one combined group; an event-level chord tie comes back as
 per-head ties; unpitched notes pass time only.
 
+The authoring direction also inverts: `score>factor-program`
+(`music.notation.emit`) turns a score back into a complete
+runnable Factor program in the authoring DSL, the notation
+counterpart of `emit-optimized`. Evaluating it defines a word
+`score` in `emitted-score` that rebuilds an equal score, with
+the score's tonic and tuning table set as the context pitch
+words resolve under (the tonic itself is explicit pitch
+construction, independent of the ambient context). Emission is
+idiomatic authoring — comma collection, one bar per line,
+duration inheritance with equal durations omitted, pitch words
+including quarter-tones, modifiers, chord/tuplet/repeat words,
+context changes and jump signs at their bars — and idempotent:
+re-emitting the rebuilt score reproduces the program byte for
+byte. A ratio deviating from the tuning table by a power of
+the syntonic comma is the pitch word plus `comma-up`/
+`comma-down`; anything else inexpressible that way (another
+ratio, a spelling outside the table) is explicit
+`step semi ratio pitch boa`, still exact, and what has no exact
+form (unknown tuning-name or mark kind, a mark value no
+authoring word reproduces, an unknown bar attribute) throws.
+Authoring gained the general forms emission needs: `dur` for
+durations without a letter word (`c4 1/32 dur`), `repeat-times`
+for a plain repeat of any count, and `repeat-endings` for
+volta endings beyond two. Verified by evaluation in
+`examples/emit-demo.factor`: the full Turkish March emits a
+30,621-byte, 406-line program whose evaluation matches
+sounding (1,424 events), spelling and LilyPond, with identical
+re-emission; after `fold-repeats-score` it is 29,733 bytes,
+375 lines, with the same matches — the greedy volta fold
+collapses the bar count (128 bars per voice to 26/3/3) but
+its endings still carry most of the music, so the program
+shrinks only slightly.
+
 The interval algebra itself (compose/transpose/pitch-interval as
 componentwise operations on the triple) is also stated and proved
 in Lean 4 in `lean/NotationAlgebra.lean`: group laws, the
@@ -631,6 +666,7 @@ USING: tools.test vocabs.loader ;
 "music.notation.from-events" test
 "music.notation.from-musicxml" test
 "music.notation.abc" test
+"music.notation.emit" test
 "factor.lean" test
 
 # examples are standalone scripts
@@ -645,6 +681,7 @@ factor -roots=$PWD examples/musicxml-roundtrip-demo.factor  # MusicXML round-tri
 factor -roots=$PWD examples/musicxml-import-demo.factor    # MusicXML notation import MATCH
 factor -roots=$PWD examples/abc-roundtrip-demo.factor  # ABC round-trip MATCH
 factor -roots=$PWD examples/turkish-march-full-notation.factor  # full score, MATCH + JI MIDI
+factor -roots=$PWD examples/emit-demo.factor  # emit program, eval, MATCH + sizes
 ```
 
 ## Credits and references
@@ -765,7 +802,12 @@ MusicXML は記譜モデルへの逆向き入力
 記号を保って読み戻します。比はファイルに無いため、最初の調号の
 主音の下で triadic 調律表から再導出します。トルコ行進曲全曲の
 往復で発音（右手801・左手623）・綴り・LilyPond 出力が一致する
-ことをデモで検証済みです。設計は NOTATION-DESIGN.md に
+ことをデモで検証済みです。楽譜モデルから著述 DSL のプログラムへ
+戻す出力（`music.notation.emit` の `score>factor-program`）も
+持ち、評価すると等しい楽譜を再構成し、再出力はバイト単位で
+一致します。トルコ行進曲全曲では30,621バイト・406行、
+繰り返しを畳んだ後では29,733バイト・375行で、発音・綴り・
+LilyPond の一致をデモで検証済みです。設計は NOTATION-DESIGN.md に
 まとめています。
 Meta社のMuseが作成しました。
 発想の元は Reasonably Polymorphic の記事「An Overview of an Ambitious

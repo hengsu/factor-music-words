@@ -48,6 +48,14 @@ PRIVATE>
 : e. ( event -- event' ) 3/16 (set-duration) ;
 : s. ( event -- event' ) 3/32 (set-duration) ;
 
+! dur sets an arbitrary duration (fraction of a whole note)
+! for values the letter words do not cover, e.g. a 32nd:
+! c4 1/32 dur , . The name is short like w/h/q/e/s; it
+! collides with music's dur if both vocabularies are
+! imported unqualified.
+:: dur ( event duration -- event' )
+    event duration (set-duration) ;
+
 : r ( -- rest-event ) f { } rest-event boa ;
 
 ! spacer: an invisible rest. Duration modifiers and inheritance
@@ -166,6 +174,24 @@ PRIVATE>
 
 :: repeat-twice ( body -- repeat-section )
     body cmn-raw { { } { } } repeat-section boa ;
+
+! repeat-times is the plain repeat of any count:
+! [ c4 q , barline , d4 q , ] 3 repeat-times , plays the
+! body three times (k empty alternatives, as repeat-twice
+! encodes two).
+:: repeat-times ( body n -- repeat-section )
+    n dup integer? [ 1 >= ] [ drop f ] if
+    [ "repeat-times needs a positive count" throw ] unless
+    body cmn-raw n [ { } ] replicate repeat-section boa ;
+
+! repeat-endings is the general volta: a body quotation
+! and a sequence of ending quotations, one per playing:
+! [ c4 q , ] { [ d4 q , ] [ e4 q , ] [ f4 q , ] }
+! repeat-endings , . repeat-volta is the two-ending case.
+:: repeat-endings ( body alternatives -- repeat-section )
+    body cmn-raw
+    alternatives [ cmn-raw ] map
+    repeat-section boa ;
 
 : barline ( -- barline-marker ) barline-marker new ;
 

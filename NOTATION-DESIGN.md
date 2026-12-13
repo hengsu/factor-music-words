@@ -1,6 +1,6 @@
 # 設計：Factor で音楽を記述する記譜 DSL `music.notation`
 
-状態：実装済み（2026-12-13）。著述・射影（LilyPond／MusicXML／ABC／MIDI／発音）・形式・検証に加え、MusicXML から記譜モデルへの入力（`music.notation.from-musicxml`）まで実装し、トルコ行進曲全曲の往復で検証した。各節の「実装済み」注記が現行仕様。
+状態：実装済み（2026-12-13）。著述・射影（LilyPond／MusicXML／ABC／MIDI／発音）・形式・検証に加え、MusicXML から記譜モデルへの入力（`music.notation.from-musicxml`）と、楽譜モデルから著述 DSL プログラムへの出力（`music.notation.emit`）まで実装し、トルコ行進曲全曲の往復で検証した。各節の「実装済み」注記が現行仕様。
 本書の各論点は、Factor 0.100 上の使い捨て試作で実行検証したうえで
 決めた。試作コードは保存していない。再現に必要な要点は各節に記す。
 
@@ -39,7 +39,8 @@ c4 e. tenuto ,
         ├── >lilypond ──→ 楽譜（描画）
         ├── >musicxml ──→ MusicXML（交換）
         ├── >sounding ──→ { 開始拍, 比, 拍数 } 列（発音）
-        └── ← musicxml>notation-score ── MusicXML（記譜モデルへ入力）
+        ├── ← musicxml>notation-score ── MusicXML（記譜モデルへ入力）
+        └── score>factor-program ──→ 著述 DSL プログラム（評価で楽譜に戻る）
 ```
 
 - 著述 DSL そのものではなく、引用を実行して得た楽譜モデルが正本。
@@ -397,6 +398,7 @@ music.notation.sounding  発音射影（タイ融合、繰り返し展開）
 music.notation.forms     記譜レベルの形式フォーマッタ・反復折り畳み
 music.notation.from-events  イベント小節 → 記譜モデル
 music.notation.from-musicxml MusicXML → 記譜モデル
+music.notation.emit      楽譜モデル → 著述 DSL プログラム
 ```
 
 依存は model ← tuning ← pitches ← notation。射影二つは model
@@ -494,6 +496,32 @@ plain／volta 繰り返しへ貪欲に畳む。範囲記号が折り畳み境界
 スパン、内部に記号を持たずブロックを包むスパンは畳める。
 volta で本体から各終止へ跨ぐスパンは、各演奏では均衡しても
 保守的に畳まない。境界を跨ぐタイは未検査のまま。
+
+実装済み（2026-12-13）：楽譜モデルから著述 DSL プログラムへの
+出力は `music.notation.emit` の `score>factor-program`。
+評価すると `emitted-score` 語彙に `score` ワードを定義し、
+呼ぶと等しい楽譜（発音・綴り・LilyPond 一致）を再構成する。
+主音と調律表を文脈としてプログラム内に置く（主音自体は
+明示的 pitch 構築で、実行時の周囲文脈に依存しない）ため
+比は正確に戻る。出力は著述の流儀通り（カンマ収集、1小節
+1行、音価継承で同音価は省略、音名ワードと修飾ワード、
+途中変更とジャンプ記号は該当小節に）で、決定的かつ冪等
+（再構成した楽譜の再出力はバイト一致）。調律表から
+シンタニックコンマの冪だけずれた比は音名ワード＋
+`comma-up`／`comma-down`、それ以外で表せない音高は明示的
+`step semi ratio pitch boa`（近似はしない）。正確に表せない
+もの（未知の調律名・記号種別、著述語で再現できない記号の
+値・配置、未知の小節属性）はエラーにする。必要な一般形
+として著述側に `dur`（文字音価にない音価）、`repeat-times`
+（任意回数の plain 繰り返し）、`repeat-endings`（3つ以上の
+volta 終止）を追加した。検証は評価による往復：
+トルコ行進曲全曲は30,621バイト・406行、発音1,424件・綴り・
+LilyPond 一致、再出力一致。`fold-repeats-score` 後は
+29,733バイト・375行で同じ一致（貪欲な volta 畳み込みは
+小節数を128→26/3/3に減らすが、終止が音楽の大半を運ぶため
+プログラムは少ししか縮まない）。デモは
+`examples/emit-demo.factor` で、生成プログラム2件を
+カレントディレクトリに書き出す。
 
 ## 10. 表現記号
 

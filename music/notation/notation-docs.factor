@@ -34,6 +34,23 @@ HELP: repeat-volta
     { "alt2" "second ending" } { "repeat-section" "a repeat" } }
 { $description "A repeat with two volta endings. Engraving emits the repeat sign; sounding expands body+ending twice." } ;
 
+HELP: dur
+{ $values { "event" "a pitch or event" }
+    { "duration" "fraction of a whole note" }
+    { "event'" "the event with that duration" } }
+{ $description "Sets an arbitrary duration for values the letter words w h q e s (and dotted forms) do not cover: c4 1/32 dur , is a 32nd note. The name collides with music's dur if both vocabularies are imported unqualified." } ;
+
+HELP: repeat-times
+{ $values { "body" "body quotation" } { "n" "playing count" }
+    { "repeat-section" "a plain repeat" } }
+{ $description "A plain repeat of any count: [ c4 q , barline , d4 q , ] 3 repeat-times , plays the body three times, encoded as n empty alternatives (repeat-twice is the count-2 case). Barlines inside the body separate its bars." } ;
+
+HELP: repeat-endings
+{ $values { "body" "body quotation" }
+    { "alternatives" "sequence of ending quotations" }
+    { "repeat-section" "a volta repeat" } }
+{ $description "The general volta repeat: one ending quotation per playing, e.g. [ c4 q , ] { [ d4 q , ] [ e4 q , ] [ f4 q , ] } repeat-endings , . repeat-volta is the two-ending case." } ;
+
 HELP: key-change
 { $values { "tonic" "tonic pitch (spelling only)" }
     { "mode" "mode name string" } { "marker" "a marker" } }
@@ -138,7 +155,7 @@ HELP: text-below
 { $description "Attaches free text below the staff; see text-above." } ;
 
 ARTICLE: "music.notation" "Factor Music Words: notation authoring"
-"The " { $vocab-link "music.notation" } " vocabulary is the CMN-style authoring DSL. Pitch words from " { $vocab-link "music.notation.pitches" } " return pitches; modifier words promote them to events; commas collect events in a quotation. Durations are w h q e s with dotted forms w. h. q. e. s.; r is a rest and spacer an invisible rest. Expression modifiers include tenuto, staccato, accent, marcato, fermata, tie, slur-start/slur-end, cresc-start/cresc-end, dim-start/dim-end, pedal-start/pedal-end, ottava-up/ottava-down/ottava-start/ottava-end, grace, forced-accidental, cautionary-accidental, and dynamics pp, piano, mp, mf, forte, ff, sfz, and free text with text-above/text-below. Modifier order is free. The MIDI export realizes dynamics, hairpins, articulations, fermata and pedal as a performance layer; the sounding projection ignores them."
-{ $subsections cmn cmn-raw normalize voice chord triplet repeat-volta barline key-change time-change clef-change segno coda fine to-coda dc-al-fine fingering text-above text-below ottava-start ottava-end spacer piano-staff pickup score-title score-composer score-opus score-paper <score> } ;
+"The " { $vocab-link "music.notation" } " vocabulary is the CMN-style authoring DSL. Pitch words from " { $vocab-link "music.notation.pitches" } " return pitches; modifier words promote them to events; commas collect events in a quotation. Durations are w h q e s with dotted forms w. h. q. e. s., and dur sets any other value (c4 1/32 dur); r is a rest and spacer an invisible rest. Expression modifiers include tenuto, staccato, accent, marcato, fermata, tie, slur-start/slur-end, cresc-start/cresc-end, dim-start/dim-end, pedal-start/pedal-end, ottava-up/ottava-down/ottava-start/ottava-end, grace, forced-accidental, cautionary-accidental, and dynamics pp, piano, mp, mf, forte, ff, sfz, and free text with text-above/text-below. Modifier order is free. The MIDI export realizes dynamics, hairpins, articulations, fermata and pedal as a performance layer; the sounding projection ignores them."
+{ $subsections cmn cmn-raw normalize voice chord triplet dur repeat-volta repeat-times repeat-endings barline key-change time-change clef-change segno coda fine to-coda dc-al-fine fingering text-above text-below ottava-start ottava-end spacer piano-staff pickup score-title score-composer score-opus score-paper <score> } ;
 
 ABOUT: "music.notation"
