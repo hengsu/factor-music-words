@@ -76,6 +76,7 @@ music/notation/sounding/     sounding-event projection (IN: music.notation.sound
 music/notation/forms/        notation-level formatters (IN: music.notation.forms)
 music/notation/musicxml/     MusicXML text projection (IN: music.notation.musicxml)
 music/notation/midi/         MIDI export with JI pitch bend (IN: music.notation.midi)
+music/notation/from-events/  event bars back to notation (IN: music.notation.from-events)
 NOTATION-DESIGN.md       design notes for the notation DSL
 lean/NotationAlgebra.lean  interval-algebra laws proved in Lean 4 (core only)
 factor/lean/lean.factor     Factor-to-Lean translator (IN: factor.lean)
@@ -94,6 +95,8 @@ examples/notation-demo.factor  notation DSL demo (LilyPond + sounding)
 examples/notation-canon-demo.factor  Frere Jacques round at notation level
 examples/musicxml-roundtrip-demo.factor  MusicXML export/import round-trip check
 examples/midi-export-demo.factor  Turkish March as just-intonation MIDI
+examples/turkish-march-notation.factor  Turkish March first phrase, authored notation
+examples/turkish-march-full-notation.factor  full Turkish March converted to notation, verified
 js/factor.js                (branch factor-js) subset interpreter in JavaScript
 js/index.html               (branch factor-js) self-contained browser demo page
 js/README.md                (branch factor-js) plan and status of the JS experiment
@@ -437,6 +440,8 @@ USING: tools.test vocabs.loader ;
 "music.notation.sounding" test
 "music.notation.forms" test
 "music.notation.musicxml" test
+"music.notation.midi" test
+"music.notation.from-events" test
 "factor.lean" test
 
 # examples are standalone scripts
@@ -447,6 +452,7 @@ factor examples/rondo-demo.factor
 factor examples/notation-demo.factor        # prints LilyPond + sounding events
 factor examples/notation-canon-demo.factor  # notation-level round
 factor examples/musicxml-roundtrip-demo.factor  # MusicXML round-trip MATCH
+factor -roots=$PWD examples/turkish-march-full-notation.factor  # full score, MATCH + JI MIDI
 ```
 
 ## Credits and references
