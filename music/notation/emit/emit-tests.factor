@@ -329,3 +329,13 @@ unit-test
   >lilypond original >lilypond =
   original score>factor-program dup run-emitted
   score>factor-program = ] unit-test
+
+! tempo marks emit as authoring words and round-trip
+{ t t }
+[| | [ [ c4 q 1/4 72 metronome , d4 60 ritardando-start ,
+         e4 ritardando-end , f4 a-tempo , ] voice
+       1array treble-staff 1array <score> ] call :> original
+  original score>factor-program dup
+  "1/4 72 metronome" contains?
+  swap run-emitted >lilypond original >lilypond = ]
+unit-test

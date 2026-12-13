@@ -62,7 +62,46 @@
 !   channel would not sustain them all). A pedal left open
 !   at the end of its voice is released there.
 !
-! Marks on grace notes are ignored with the grace notes.
+! - Ornaments are realized on the beat (Baroque
+!   convention): prall = main-upper-main, mordent =
+!   main-lower-main, turn = upper-main-lower-main, each
+!   short segment min(duration/4, a sixteenth) and the
+!   remainder on the main pitch; trill alternates
+!   upper-main in sixteenths (duration/4 segments on
+!   notes shorter than a quarter, at least four
+!   segments) and terminates lower-main. Neighbors are
+!   diatonic, altered by the key signature in force at
+!   the bar (bar-local accidentals do not carry into
+!   the ornament), resolved through the score tuning
+!   table with the main pitch's comma deviation
+!   preserved. Arpeggio strums a chord bottom-to-top,
+!   staggering heads by a 128th (30 ticks), capped so
+!   the last head starts within the first half of the
+!   chord; every head still ends with the chord. An
+!   ornament on a tie continuation is not rearticulated,
+!   and the final segment of an ornamented tied note
+!   carries the tie. One ornament per head is realized
+!   (prall, mordent, turn, trill in that priority);
+!   arpeggio combines with a head ornament by shifting
+!   its segments. Staccato scales the whole realization
+!   to half duration; a fermata stretches only the
+!   final segment.
+! - Tempo marks drive the conductor track: metronome
+!   sets the tempo (and the a-tempo home), ritardando /
+!   accelerando spans interpolate the quarter-note bpm
+!   linearly in beats to their target (default 3/4 /
+!   4/3 of the starting tempo), sampled every beat,
+!   and a-tempo restores the home tempo. The bpm
+!   argument is the initial/home tempo until a
+!   metronome mark. Tempo is score-wide; identical
+!   declarations in several voices merge, conflicting
+!   ones at one onset throw. Fermata extra time shifts
+!   tempo points after it, as it shifts notes; the rit.
+!   curve is sampled in written beats, so a fermata
+!   inside a rit. pauses the curve.
+!
+! Marks on grace notes are ignored with the grace notes,
+! ornament and tempo marks included.
 ! Dynamics, hairpins, pedal and fermata may sit on a note,
 ! a chord (or any of its heads), or a rest.
 USING: accessors arrays assocs byte-arrays combinators
@@ -86,6 +125,12 @@ CONSTANT: sfz-boost 32
 CONSTANT: hairpin-step 16
 CONSTANT: staccato-factor 1/2
 CONSTANT: fermata-factor 2
+! Ornament short segment cap (a sixteenth) and arpeggio
+! stagger (a 128th = 30 ticks), in beats.
+CONSTANT: ornament-segment 1/4
+CONSTANT: arpeggio-stagger 1/32
+CONSTANT: ritardando-factor 3/4
+CONSTANT: accelerando-factor 4/3
 
 : dynamic-velocity ( kind -- velocity/f )
     dynamic-velocities at ;
@@ -105,13 +150,14 @@ TUPLE: track-event tick order bytes ;
 ! perf-note velocity starts as the standing velocity and is
 ! resolved (hairpin interpolation, then boost) when the
 ! voice walk finishes; beats is the merged sounding length.
-TUPLE: perf-note onset beats ratio velocity boost staccato? voice ;
+TUPLE: perf-note onset beats ratio velocity boost staccato? voice end-shift? onset-shift? ;
 TUPLE: hairpin-span
     start-onset start-velocity end-onset end-velocity kind ;
 ! repeats? is f on the jumped-back pass of a D.C./D.S.
 TUPLE: perf-state
     onset notes pending velocity hairpin hairpins pedals
-    fermatas voice performance? repeats? ;
+    fermatas voice performance? repeats? tempos key keys
+    score ;
 
 CONSTANT: channel-pool
     { 0 1 2 3 4 5 6 7 8 10 11 12 13 14 15 }
@@ -205,10 +251,21 @@ PRIVATE>
 ! as { onset extra-beats } and applied score-wide later.
 ! Pedals are recorded as { onset on? }.
 
-:: <perf-state> ( voice performance? -- state )
+! Key signature in force at each written bar of a voice:
+! the score key, replaced from any bar carrying a key
+! change. Ornament neighbors read this, in written order
+! even on a jumped-back pass.
+:: (voice-keys) ( score voice -- keys )
+    score score-key :> current!
+    voice bars>> [| bar |
+        bar bar-key [ current! ] when* current
+    ] map ;
+
+:: <perf-state> ( score voice index performance? -- state )
     0 V{ } clone H{ } clone default-velocity f
-    V{ } clone V{ } clone V{ } clone voice performance? t
-    perf-state boa ;
+    V{ } clone V{ } clone V{ } clone index performance? t
+    V{ } clone score score-key score voice (voice-keys)
+    score perf-state boa ;
 
 : (clamp-velocity) ( velocity -- velocity' ) 1 127 clamp ;
 
@@ -282,17 +339,35 @@ PRIVATE>
         state fermatas>> push
     ] when ;
 
+:: (process-tempo) ( state marks -- )
+    marks [| mark |
+        mark kind>> { "metronome" "ritardando-start"
+            "ritardando-end" "accelerando-start"
+            "accelerando-end" "a-tempo" } member? [
+            state onset>> mark kind>> mark value>> 3array
+            state tempos>> push
+        ] when
+    ] each ;
+
 :: (process-marks) ( state marks beats -- )
     state performance?>> [
         state marks (process-dynamic)
         state marks (process-hairpin)
         state marks beats (process-pedal-fermata)
+        state marks (process-tempo)
     ] when ;
 
-! Record one sounding pitch, extending a pending tie of the
-! same ratio as in the sounding projection. A staccato mark
-! on any segment shortens the merged note.
-:: (sound-pitch) ( state ratio beats boost staccato? tied? -- )
+! Record one sounding pitch at an onset, extending a
+! pending tie of the same ratio as in the sounding
+! projection. A staccato mark on any segment shortens
+! the merged note. end-shift? is f for ornament segments
+! before the last, so a fermata stretches only the
+! final segment, and onset-shift? is f inside an
+! ornament/arpeggio, so its segments stay in the
+! written span (see perf-note>midi-note).
+:: (sound-pitch-at)
+    ( state onset ratio beats boost staccato? tied?
+      end-shift? onset-shift? -- )
     ratio state pending>> at [
         :> index
         index state notes>> nth :> note
@@ -301,14 +376,124 @@ PRIVATE>
         ratio state pending>> delete-at
         tied? [ index ratio state pending>> set-at ] when
     ] [
-        state onset>> beats ratio state velocity>> boost
-        staccato? state voice>> perf-note boa
+        onset beats ratio state velocity>> boost
+        staccato? state voice>> end-shift? onset-shift?
+        perf-note boa
         state notes>> push
         tied? [
             state notes>> length 1 - ratio
             state pending>> set-at
         ] when
     ] if* ;
+
+! --- ornament realization ---
+
+! Alter the key signature gives a letter index (c = 0).
+:: (key-letter-alter) ( fifths letter -- alter )
+    fifths 0 > [
+        letter { 3 0 4 1 5 2 6 } fifths head member? 1 0 ?
+    ] [
+        fifths 0 < [
+            letter { 6 2 5 1 4 0 3 } fifths neg head member?
+            -1 0 ?
+        ] [ 0 ] if
+    ] if ;
+
+:: (spelled-in-score) ( score step semi -- pitch )
+    score tonic>> [
+        score tuning-name>> (tuning-assoc) [
+            step semi spelled
+        ] with-tuning
+    ] with-tonic ;
+
+! Diatonic neighbor (delta = +1 upper, -1 lower): the
+! letter shifts, the alter comes from the key signature
+! in force, and the ratio resolves through the tuning
+! table with the main pitch's deviation from the table
+! preserved (as diatonic transposition preserves it).
+! Diatonic neighbor (delta = +1 upper, -1 lower): the
+! letter shifts, the alter comes from the key signature
+! in force, and the ratio resolves through the tuning
+! table with the main pitch's deviation from the table
+! preserved (as diatonic transposition preserves it).
+:: (neighbor-pitch) ( state main delta -- pitch' )
+    main step>> delta + :> step
+    step 7 floored-mod :> letter
+    state key>> key-fifths letter (key-letter-alter) :> alter
+    step natural-semi alter + :> semi
+    state score>> :> score
+    score step semi (spelled-in-score) :> neighbor
+    score main step>> main semi>> (spelled-in-score)
+    ratio>> :> table-ratio
+    step semi
+    neighbor ratio>> main ratio>> table-ratio / * pitch boa ;
+
+:: (ornament-kind) ( marks -- kind/f )
+    { "prall" "mordent" "turn" "trill" }
+    [ marks swap has-mark? ] find nip ;
+
+! Segments as { pitch offset beats }, on the beat; see
+! the file header for the timing rules.
+:: (ornament-segments) ( state main beats kind -- segments )
+    beats 4 / ornament-segment min :> short
+    state main 1 (neighbor-pitch) :> upper
+    state main -1 (neighbor-pitch) :> lower
+    {
+        { [ kind "prall" = ]
+          [ main 0 short 3array upper short short 3array
+            main short 2 * beats short 2 * - 3array 3array ] }
+        { [ kind "mordent" = ]
+          [ main 0 short 3array lower short short 3array
+            main short 2 * beats short 2 * - 3array 3array ] }
+        { [ kind "turn" = ]
+          [ upper 0 short 3array main short short 3array
+            lower short 2 * short 3array
+            main short 3 * beats short 3 * - 3array
+            4array ] }
+        [ ! trill
+          beats 1 < [ beats 4 / ] [ ornament-segment ] if
+          :> seg
+          beats seg / floor >integer 4 max :> n
+          n <iota> [| i |
+              i n 2 - = [ lower ] [
+                  i n 1 - = [ main ] [
+                      i even? upper main ?
+                  ] if
+              ] if
+              i seg *
+              i n 1 - = [ beats i seg * - ] [ seg ] if
+              3array
+          ] map ]
+    } cond ;
+
+! Sound one head, realizing its ornament if any. offset
+! is the arpeggio stagger: segments shift by it and the
+! total still ends with the event. A tie continuation
+! (pending ratio) is not rearticulated.
+:: (sound-head)
+    ( state main marks beats boost staccato? tied? offset -- )
+    marks (ornament-kind) :> kind
+    state performance?>> kind and
+    main ratio>> state pending>> key? not and [
+        beats offset - :> total
+        total staccato? [ staccato-factor * ] when :> sounding
+        state main sounding kind (ornament-segments)
+        :> segments
+        segments [| segment index |
+            state
+            state onset>> offset + segment second +
+            segment first ratio>> segment third
+            boost f
+            tied? index segments length 1 - = and
+            index segments length 1 - = f
+            (sound-pitch-at)
+        ] each-index
+    ] [
+        state state onset>> offset +
+        main ratio>> beats offset -
+        boost staccato? tied? t offset 0 =
+        (sound-pitch-at)
+    ] if ;
 
 :: (beats) ( event scale -- beats )
     event duration>> 4 * scale * ;
@@ -332,22 +517,34 @@ DEFER: (perf-events)
             state event marks>>
             event marks>> "fermata" has-mark?
             (head-performance) :> staccato? :> boost
-            state event pitch>> ratio>> beats boost staccato?
-            event marks>> "tie" has-mark? (sound-pitch)
+            state event pitch>> event marks>> beats boost
+            staccato? event marks>> "tie" has-mark? 0
+            (sound-head)
             state state onset>> beats + >>onset drop ] }
         { [ event chord-event? ]
           [ event scale (beats) :> beats
             event marks>>
             event heads>> [ marks>> ] map concat append :> marks
             state marks beats (process-marks)
-            event heads>> [| head |
+            marks "arpeggio" has-mark?
+            state performance?>> and :> arpeggio?
+            event heads>> length :> nheads
+            arpeggio? nheads 1 > and [
+                arpeggio-stagger
+                beats nheads 1 - 2 * / min
+            ] [ 0 ] if :> stagger
+            event heads>>
+            [ pitch>> semi>> ] sort-by :> sorted-heads
+            sorted-heads [| head index |
                 head marks>> event marks>> append :> head-marks
                 state head-marks marks "fermata" has-mark?
                 (head-performance) :> staccato? :> boost
-                state head pitch>> ratio>> beats boost staccato?
+                state head pitch>> head-marks beats boost
+                staccato?
                 head marks>> "tie" has-mark?
-                event marks>> "tie" has-mark? or (sound-pitch)
-            ] each
+                event marks>> "tie" has-mark? or
+                index stagger * (sound-head)
+            ] each-index
             state state onset>> beats + >>onset drop ] }
         { [ event rest-event? ]
           [ event scale (beats) :> beats
@@ -402,27 +599,34 @@ DEFER: (perf-events)
         state note (resolve-note-velocity)
     ] each ;
 
-:: (voice-performance) ( voice index performance? plan -- notes pedals fermatas )
-    index performance? <perf-state> :> state
+:: (voice-performance)
+    ( score voice index performance? plan
+      -- notes pedals fermatas tempos )
+    score voice index performance? <perf-state> :> state
     plan [| entry |
         entry first voice bars>> ?nth [
+            :> bar
             state entry second >>repeats? drop
-            state swap events>> 1 (perf-events)
+            entry first state keys>> ?nth
+            [ state swap >>key drop ] when*
+            state bar events>> 1 (perf-events)
         ] when*
     ] each
     state (finish-voice)
     state notes>> >array state pedals>> >array
-    state fermatas>> >array ;
+    state fermatas>> >array state tempos>> >array ;
 
-:: (score-performance) ( score performance? -- notes pedals fermatas )
+:: (score-performance)
+    ( score performance? -- notes pedals fermatas tempos )
     score score-performance-plan :> plan
     score (score-voices) [| voice index |
-        voice index performance? plan
-        (voice-performance) 3array
+        score voice index performance? plan
+        (voice-performance) 4array
     ] map-index :> results
     results [ first ] map concat
     results [ second ] map concat
-    results [ third ] map concat ;
+    results [ third ] map concat
+    results [ fourth ] map concat ;
 
 ! Fermatas at one onset insert their extra time once.
 :: (merge-fermatas) ( fermatas -- merged )
@@ -447,24 +651,29 @@ DEFER: (perf-events)
     note ratio>> score (midi-float) (float>note-bend)
     :> bend :> note-number
     note onset>> :> raw-onset
-    raw-onset fermatas raw-onset (onset-shift) + :> onset
+    raw-onset note onset-shift?>>
+    [ fermatas raw-onset (onset-shift) + ] when :> onset
     raw-onset note beats>>
     note staccato?>> [ staccato-factor * ] when + :> raw-end
-    raw-end fermatas raw-end (end-shift) + :> end
+    raw-end note end-shift?>>
+    [ fermatas raw-end (end-shift) + ] when :> end
     onset (ticks) :> onset-tick
     end (ticks) onset-tick 1 + max :> end-tick
     onset-tick end-tick note-number bend f note voice>> f
     note velocity>> midi-note boa ;
 
-:: (all-notes) ( score performance? -- notes pedals fermatas )
+:: (all-notes)
+    ( score performance? -- notes pedals fermatas tempos end-beats )
     score performance? (score-performance)
-    :> fermatas :> pedals :> perf-notes
+    :> tempos :> fermatas :> pedals :> perf-notes
     fermatas (merge-fermatas) :> merged
     perf-notes [| note |
         note score merged (perf-note>midi-note)
     ] map
     [ [ onset>> ] [ voice>> ] [ note>> ] tri 3array ] sort-by
-    pedals merged ;
+    pedals merged tempos
+    perf-notes [ [ onset>> ] [ beats>> ] bi + ] map
+    dup empty? [ drop 0 ] [ maximum ] if ;
 
 ! --- channel allocation ---
 ! Active entries are { end-tick note bend start-tick }. A
@@ -677,11 +886,126 @@ DEFER: (expanded-beats)
         ] map
     ] map concat ;
 
-:: (conductor-events) ( score bpm channels pedals fermatas -- events )
-    0 0 bpm (tempo-bytes) track-event boa
-    0 1 score time>> (time-sig-bytes) track-event boa
-    0 2 score score-key (key-sig-bytes) track-event boa
-    3array
+
+! --- tempo map ---
+! Collected tempo marks { onset kind value } from every
+! voice merge score-wide: identical declarations are
+! one mark; at one onset an -end may combine with a
+! metronome/a-tempo/start, anything else conflicting
+! throws. Points are { onset quarter-bpm }; a rit./
+! accel. span samples its linear-in-beats interpolation
+! at every whole beat inside the span plus the end.
+
+:: (tempo-priority) ( kind -- n )
+    kind { "ritardando-end" "accelerando-end" } member?
+    [ 0 ] [
+        kind "metronome" = [ 1 ] [
+            kind "a-tempo" = [ 2 ] [ 3 ] if
+        ] if
+    ] if ;
+
+:: (merge-tempos) ( tempos -- tempos' )
+    tempos members
+    [ [ first ] [ second (tempo-priority) ] bi 2array ] sort-by
+    :> sorted
+    sorted [| tempo index |
+        index 1 + sorted length < [
+            index 1 + sorted nth :> next
+            tempo first next first =
+            tempo second (tempo-priority)
+            next second (tempo-priority) = and [
+                "conflicting tempo marks" throw
+            ] when
+        ] when
+    ] each-index
+    sorted ;
+
+TUPLE: tempo-state current home open points ;
+! open span: { start-onset start-bpm target-bpm } or f.
+
+:: (tempo-point) ( state onset bpm -- )
+    state points>> dup empty? [
+        drop onset bpm 2array state points>> push
+    ] [
+        last second bpm = [ ] [
+            onset bpm 2array state points>> push
+        ] if
+    ] if ;
+
+:: (span-bpm-at) ( span end onset -- bpm )
+    span first3 :> target :> start-bpm :> start
+    start-bpm target start-bpm -
+    onset start - * end start - 1 max / + ;
+
+! Sample an open span up to end (exclusive whole beats,
+! then the end point at the interpolated bpm, which is
+! the target when end is the span's own end mark).
+:: (close-tempo-span) ( state end -- )
+    state open>> [
+        :> span
+        span first 1 + ceiling >integer :> beat!
+        [ beat end < ] [
+            state beat span end beat (span-bpm-at) (tempo-point)
+            beat 1 + beat!
+        ] while
+        end span first > [
+            state end span end end (span-bpm-at) (tempo-point)
+            state span end end (span-bpm-at) >>current drop
+        ] when
+        state f >>open drop
+    ] when* ;
+
+:: (tempo-step) ( state tempo -- )
+    tempo first3 :> value :> kind :> onset
+    {
+        { [ kind { "ritardando-end" "accelerando-end" }
+            member? ]
+          [ state onset (close-tempo-span) ] }
+        { [ kind "metronome" = ]
+          [ state onset (close-tempo-span)
+            value metronome-quarter-bpm :> bpm
+            state onset bpm (tempo-point)
+            state bpm >>current bpm >>home drop ] }
+        { [ kind "a-tempo" = ]
+          [ state onset (close-tempo-span)
+            state onset state home>> (tempo-point)
+            state state home>> >>current drop ] }
+        [ state onset (close-tempo-span)
+          value dup [ ] [
+              drop state current>>
+              kind "ritardando-start" =
+              ritardando-factor accelerando-factor ? *
+          ] if :> target
+          state onset state current>> target 3array
+          >>open drop ]
+    } cond ;
+
+:: (tempo-points) ( tempos bpm end-beats -- points )
+    bpm bpm f V{ } clone tempo-state boa :> state
+    tempos (merge-tempos)
+    [ state swap (tempo-step) ] each
+    state open>> [
+        end-beats state open>> first max
+        state swap (close-tempo-span)
+    ] when
+    state points>> dup empty? [ drop { } ] [ >array ] if
+    dup [ first 0 = ] any?
+    [ ] [ 0 bpm 2array prefix ] if ;
+
+:: (tempo-events) ( points fermatas -- events )
+    points [| point index |
+        point first dup fermatas swap (onset-shift) + (ticks)
+        index 1000 / point second (tempo-bytes)
+        track-event boa
+    ] map-index ;
+
+:: (conductor-events)
+    ( score bpm channels pedals fermatas tempos end-beats
+      -- events )
+    tempos bpm end-beats (tempo-points) fermatas
+    (tempo-events)
+    0 1 score time>> (time-sig-bytes) track-event boa suffix
+    0 2 score score-key (key-sig-bytes) track-event boa suffix
     score (time-changes) [| pair |
         pair first dup fermatas swap (onset-shift) + (ticks)
         3 pair second (time-sig-bytes) track-event boa
@@ -707,13 +1031,14 @@ PRIVATE>
 ! velocity default-velocity, with no timing changes.
 :: score>midi-bytes-with ( score bpm performance? -- bytes )
     score performance? (all-notes)
-    :> fermatas :> pedals :> notes
+    :> end-beats :> tempos :> fermatas :> pedals :> notes
     notes (allocate-channels) drop
     notes [ channel>> ] map members sort :> channels
     score (score-voices) length :> nvoices
     nvoices 1 + (header) :> acc!
     acc B{ 77 84 114 107 }
-    score bpm channels pedals fermatas (conductor-events)
+    score bpm channels pedals fermatas tempos end-beats
+    (conductor-events)
     (track-data) (chunk) append acc!
     nvoices <iota> [| voice |
         acc B{ 77 84 114 107 }

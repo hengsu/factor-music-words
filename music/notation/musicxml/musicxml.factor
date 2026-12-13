@@ -310,6 +310,7 @@ DEFER: (events-units)
     H{ } clone "ties" state set-at
     H{ } clone "ottava" state set-at
     H{ } clone "wedge" state set-at
+    H{ } clone "tempo-target" state set-at
     score score-key key-fifths (key-alters) "key-alters" state set-at
     score score-key "key" state set-at
     score time>> "time" state set-at
@@ -348,6 +349,51 @@ DEFER: (events-units)
     "</direction>" append ;
 
 CONSTANT: dynamic-kinds { "pp" "p" "mp" "mf" "f" "ff" "sfz" }
+
+:: (direction-sound>xml) ( ctx vctx placement inner sound -- string )
+    "<direction placement=\"" placement append "\">" append
+    "<direction-type>" append inner append "</direction-type>" append
+    "voice" vctx voice>> voice-num>> (num-el) append
+    "staff" ctx vctx (current-staff) (num-el) append
+    sound append "</direction>" append ;
+
+: (bpm-text) ( bpm -- string )
+    dup integer? [ number>string ] [ >float number>string ] if ;
+
+CONSTANT: beat-units
+    H{ { 1 "whole" } { 1/2 "half" } { 1/4 "quarter" }
+       { 1/8 "eighth" } { 1/16 "16th" } { 1/32 "32nd" }
+       { 1/64 "64th" } }
+
+:: (metronome-direction) ( ctx vctx mark -- string )
+    mark value>> first2 :> bpm :> duration
+    duration beat-units at :> unit
+    duration 2/3 * beat-units at :> dotted-unit
+    unit dotted-unit or
+    [ "metronome beat value cannot be spelled" throw ]
+    unless
+    "<metronome><beat-unit>"
+    unit dotted-unit or append "</beat-unit>" append
+    dotted-unit [ "<beat-unit-dot/>" append ] when
+    "<per-minute>" append bpm (bpm-text) append
+    "</per-minute></metronome>" append :> inner
+    "<sound tempo=\"" mark value>> metronome-quarter-bpm
+    (bpm-text) append "\"/>" append :> sound
+    ctx vctx "above" inner sound (direction-sound>xml) ;
+
+:: (tempo-words-direction) ( ctx vctx words -- string )
+    ctx vctx "above" "words" words (el) (direction>xml) ;
+
+:: (tempo-end-direction) ( ctx vctx -- string )
+    ctx "tempo-target" (state-at)
+    vctx (voice-key) of :> target
+    f vctx (voice-key) ctx "tempo-target" (state-at) set-at
+    target [
+        "<sound tempo=\"" target (bpm-text) append "\"/>"
+        append
+    ] [ "" ] if :> sound
+    ctx vctx "above" "<words/>" sound
+    (direction-sound>xml) ;
 
 :: (wedge-direction) ( ctx vctx type -- string )
     "<wedge type=\"" type append "\"/>" append :> inner
@@ -400,6 +446,20 @@ CONSTANT: dynamic-kinds { "pp" "p" "mp" "mf" "f" "ff" "sfz" }
         { [ kind "text" = ]
           [ ctx vctx mark placement>> "below" = "below" "above" ?
             "words" mark value>> (escape) (el) (direction>xml) ] }
+        { [ kind "metronome" = ]
+          [ ctx vctx mark (metronome-direction) ] }
+        { [ kind { "ritardando-start" "accelerando-start" }
+            member? ]
+          [ mark value>> vctx (voice-key)
+            ctx "tempo-target" (state-at) set-at
+            ctx vctx
+            kind "ritardando-start" = "rit." "accel." ?
+            (tempo-words-direction) ] }
+        { [ kind { "ritardando-end" "accelerando-end" }
+            member? ]
+          [ ctx vctx (tempo-end-direction) ] }
+        { [ kind "a-tempo" = ]
+          [ ctx vctx "a tempo" (tempo-words-direction) ] }
         { [ kind "pedal-start" = kind "pedal-end" = or ]
           [ "<pedal type=\""
             kind "pedal-start" = "start" "stop" ? append "\"/>"

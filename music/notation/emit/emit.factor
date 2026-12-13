@@ -186,7 +186,10 @@ CONSTANT: mark-words
        { "cautionary-accidental" "cautionary-accidental" }
        { "pp" "pp" } { "p" "piano" } { "mp" "mp" }
        { "mf" "mf" } { "f" "forte" } { "ff" "ff" }
-       { "sfz" "sfz" } }
+       { "sfz" "sfz" }
+       { "ritardando-end" "ritardando-end" }
+       { "accelerando-end" "accelerando-end" }
+       { "a-tempo" "a-tempo" } }
 
 :: (check-plain-mark) ( mark -- )
     mark value>> mark placement>> or
@@ -240,6 +243,27 @@ CONSTANT: mark-words
                   [ drop "ottava level is not a number" throw ]
                   if ]
             } case ] }
+        { [ kind "metronome" = ]
+          [ mark placement>>
+            [ "metronome placement cannot be emitted" throw ]
+            when
+            mark value>> valid-metronome-value?
+            [ "metronome value cannot be emitted" throw ]
+            unless
+            mark value>> first2 :> bpm :> duration
+            duration (literal) " " append
+            bpm (literal) append " metronome" append ] }
+        { [ kind { "ritardando-start" "accelerando-start" }
+            member? ]
+          [ mark placement>>
+            [ "tempo span placement cannot be emitted" throw ]
+            when
+            mark value>> [
+                (literal) " " append kind append
+            ] [
+                kind "ritardando-start" =
+                "ritardando" "accelerando" ?
+            ] if* ] }
         [ "mark kind " kind append
           " has no authoring word; cannot emit exactly" append
           throw ]

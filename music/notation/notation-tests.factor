@@ -242,3 +242,12 @@ must-fail
   swap bars>> first events>> length ] unit-test
 [ [ c4 q , ] voice 0 2 "bass" clef-change-at-event ]
 must-fail
+
+! tempo authoring words and their validation
+{ { "metronome" "ritardando-start" "ritardando-end"
+    "a-tempo" } }
+[ [ c4 q 1/4 72 metronome , d4 60 ritardando-start ,
+    e4 ritardando-end , f4 a-tempo , ] cmn
+  [ marks>> first kind>> ] map ] unit-test
+[ c4 q 1/4 0 metronome ] must-fail
+[ c4 q 0 ritardando-start ] must-fail

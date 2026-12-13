@@ -29,10 +29,15 @@
 !   staff-group kind beyond Piano/StaffGroup are not in the
 !   file and cannot come back;
 ! - lyrics, harmony/chord symbols, figured bass, print/layout
-!   elements, credit layout, sound tempo, metronome marks,
-!   glissando/slide and transposing-instrument
+!   elements, credit layout, glissando/slide and
+!   transposing-instrument
 !   transposition are ignored (written pitch is
 !   taken as sounding pitch);
+! - tempo directions read back as tempo marks: a
+!   metronome element (or a bare sound tempo, as a
+!   quarter-note metronome), rit./accel./a tempo words,
+!   and an empty-words direction as a span end whose
+!   sound tempo, when present, becomes the span target;
 ! - beam begin/end become beam-start/beam-end marks, so an
 !   engraver's automatic beaming imports as manual beaming;
 ! - a direction attaches to the next event of its voice (or
@@ -74,10 +79,6 @@ IN: music.notation.from-musicxml
         w 0 < whole "-" head? or [ w f - ] [ w f + ] if
     ] [ string string>number ] if ;
 
-:: (attr) ( tag name -- string/f ) name swap attr ;
-
-:: (attr-number) ( tag name -- n/f )
-    tag name (attr) [ string>number ] [ f ] if* ;
 
 ! --- spelling ---
 
@@ -390,6 +391,28 @@ CONSTANT: dynamic-names
         0 0 "*:*"
     ] if ] if ] if ;
 
+
+CONSTANT: beat-unit-durations
+    H{ { "whole" 1 } { "half" 1/2 } { "quarter" 1/4 }
+       { "eighth" 1/8 } { "16th" 1/16 } { "32nd" 1/32 }
+       { "64th" 1/64 } { "breve" 2 } { "long" 4 } }
+
+:: (metronome-value) ( el -- value/f )
+    el "beat-unit" (child-text) beat-unit-durations at :> base
+    el "per-minute" (child-text) :> per-minute
+    base per-minute and [
+        el "beat-unit-dot" tags-named length :> dots
+        dots { 1 3/2 7/4 } ?nth [ base * ] [ base ] if*
+        per-minute (decimal>rational) 2array
+    ] [ f ] if ;
+
+CONSTANT: tempo-words
+    H{ { "rit." "ritardando-start" }
+       { "ritardando" "ritardando-start" }
+       { "accel." "accelerando-start" }
+       { "accelerando" "accelerando-start" }
+       { "a tempo" "a-tempo" } { "a tempo." "a-tempo" } }
+
 :: (parse-direction) ( state measure tag -- )
     tag "direction-type" (child) :> dtype
     dtype [ ] [ tag ] if* :> dtype
@@ -411,6 +434,17 @@ CONSTANT: dynamic-names
             ] [
                 state staff voice (register-voice) key!
             ] if*
+        ] when
+        tag "sound" (child) [
+            "tempo" attr [ (decimal>rational) ] [ f ] if*
+        ] [ f ] if* :> sound-tempo
+        dtype "metronome" (child) :> metronome-el
+        metronome-el [
+            metronome-el (metronome-value) [
+                "metronome" swap <mark-value>
+                state key rot (add-pending)
+                f key state "tempo-span" (state-get) set-at
+            ] when*
         ] when
         dtype children-tags [| el |
             el (tag-name) :> name
@@ -470,11 +504,47 @@ CONSTANT: dynamic-names
                 [ ]
             } cond
         ] each
-        words empty? not [
-            "text" words
-            tag "placement" attr "below" = "below" "above" ?
-            mark boa state key rot (add-pending)
-        ] when
+        words " " split [ empty? not ] filter " " join
+        :> words'
+        words' >lower tempo-words at :> tempo-kind
+        tempo-kind [
+            tempo-kind <mark> :> tempo-mark
+            tempo-kind { "ritardando-start"
+                "accelerando-start" } member? [
+                tempo-kind tempo-mark 2array key
+                state "tempo-span" (state-get) set-at
+            ] [
+                f key state "tempo-span" (state-get) set-at
+            ] if
+            state key tempo-mark (add-pending)
+        ] [
+            words' empty? [
+                key state "tempo-span" (state-get) at :> open
+                open [
+                    sound-tempo [
+                        open second swap >>value drop
+                    ] when*
+                    open first "ritardando-start" =
+                    "ritardando-end" "accelerando-end" ?
+                    <mark> state key rot (add-pending)
+                    f key state "tempo-span" (state-get) set-at
+                ] [
+                    sound-tempo metronome-el not and [
+                        "metronome" 1/4 sound-tempo 2array
+                        <mark-value> state key rot (add-pending)
+                    ] when
+                ] if
+            ] [
+                "text" words
+                tag "placement" attr "below" =
+                "below" "above" ?
+                mark boa state key rot (add-pending)
+                sound-tempo metronome-el not and [
+                    "metronome" 1/4 sound-tempo 2array
+                    <mark-value> state key rot (add-pending)
+                ] when
+            ] if
+        ] if
     ] if ;
 
 ! --- notes ---
@@ -1088,6 +1158,7 @@ DEFER: (build-bars)
     tonic "tonic" state (state-set)
     H{ } clone "ottava" state (state-set)
     H{ } clone "wedge" state (state-set)
+    H{ } clone "tempo-span" state (state-set)
     H{ } clone "pending" state (state-set)
     H{ } clone "voices" state (state-set)
     V{ } clone "voice-order" state (state-set)

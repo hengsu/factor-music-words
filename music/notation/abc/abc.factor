@@ -23,6 +23,9 @@
 ! target staff's clef the same way (ABC voices have no
 ! staff identity to move between, so the move itself is
 ! lost and only the clef follows the voice).
+! Tempo marks render as [Q:1/4=72] inline fields and
+! "^rit." / "^accel." / "^a tempo" annotations (span
+! ends print nothing).
 ! Jump signs render as !segno!/!coda! decorations and quoted
 ! annotations ("^D.C. al Fine").
 !
@@ -159,8 +162,15 @@ TUPLE: abc-unions key time jumps clefs ;
 
 ! --- marks ---
 
+:: (metronome>abc) ( mark -- string )
+    mark value>> first2 :> bpm :> duration
+    "[Q:" duration numerator number>string append
+    "/" append duration denominator number>string append
+    "=" append bpm number>string append "]" append ;
+
 :: (mark>abc) ( mark -- string )
     mark kind>> :> kind
+    kind "metronome" = [ mark (metronome>abc) ] [
     kind "fingering" = [
         "!" mark value>> number>string append "!" append
     ] [
@@ -186,9 +196,12 @@ TUPLE: abc-unions key time jumps clefs ;
                 { "pp" "!pp!" } { "p" "!p!" } { "mp" "!mp!" }
                 { "mf" "!mf!" } { "f" "!f!" } { "ff" "!ff!" }
                 { "sfz" "!sfz!" }
+                { "ritardando-start" "\"^rit.\"" }
+                { "accelerando-start" "\"^accel.\"" }
+                { "a-tempo" "\"^a tempo\"" }
             } at "" or
         ] if
-    ] if ;
+    ] if ] if ;
 
 : (decorations>abc) ( marks -- string )
     [ (mark>abc) ] map "" join ;

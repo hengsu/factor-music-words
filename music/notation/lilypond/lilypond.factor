@@ -10,6 +10,9 @@
 ! named only when a group contains a cross-staff voice,
 ! so other output is unchanged). A score header emits
 ! \header/\paper only when set.
+! Tempo marks emit as \tempo for a metronome mark
+! (prefix, like ottava) and ^\markup "rit." / "accel."
+! / "a tempo" for tempo spans; span ends print nothing.
 ! Jump signs emit once per staff where declared:
 ! \segnoMark/\codaMark at the head of their bar and
 ! \textEndMark "Fine"/"To Coda"/"D.C. al Fine" etc. at
@@ -108,6 +111,11 @@ CONSTANT: base-durations
                 { "pp" "\\pp" } { "p" "\\p" } { "mp" "\\mp" }
                 { "mf" "\\mf" } { "f" "\\f" } { "ff" "\\ff" }
                 { "sfz" "\\sfz" }
+                { "ritardando-start"
+                  "^\\markup { \"rit.\" }" }
+                { "accelerando-start"
+                  "^\\markup { \"accel.\" }" }
+                { "a-tempo" "^\\markup { \"a tempo\" }" }
             } at "" or
         ] if
     ] if ;
@@ -178,6 +186,15 @@ cents-threshold [ f ] initialize
     [ kind>> { "ottava-start" "ottava-end" } member? ] filter
     [ (ottava-mark>lilypond) ] map "" join ;
 
+! Metronome marks are prefix commands: \tempo 4 = 72,
+! dotted beat values as \tempo 4. = 72.
+:: (tempo-prefix) ( marks -- string )
+    marks "metronome" find-mark [
+        value>> first2 :> bpm :> duration
+        "\\tempo " duration (duration>lilypond) append
+        " = " append bpm number>string append " " append
+    ] [ "" ] if* ;
+
 :: (head>lilypond) ( head -- string )
     head pitch>> pitch>lilypond
     head marks>> (accidental-sign) append
@@ -206,6 +223,7 @@ staff-names [ f ] initialize
 
 :: (note>lilypond) ( event -- string )
     event marks>> (ottava-prefix)
+    event marks>> (tempo-prefix) append
     event pitch>> pitch>lilypond append
     event marks>> (accidental-sign) append
     event duration>> (duration>lilypond) append
@@ -218,7 +236,7 @@ staff-names [ f ] initialize
     kind "acciaccatura" = "\\acciaccatura" "\\grace" ? append
     " { " append
     event clone dup marks>>
-    [ kind>> { "grace" "ottava-start" "ottava-end" } member? not ]
+    [ kind>> { "grace" "ottava-start" "ottava-end" "metronome" } member? not ]
     filter >>marks (note>lilypond) append
     " }" append ;
 
@@ -242,7 +260,8 @@ staff-names [ f ] initialize
     ] if ;
 
 :: (chord>lilypond) ( event -- string )
-    event marks>> (ottava-prefix) "<" append
+    event marks>> (ottava-prefix)
+    event marks>> (tempo-prefix) append "<" append
     event heads>> [ (head>lilypond) ] map " " join append
     ">" append
     event duration>> (duration>lilypond) append
@@ -251,6 +270,7 @@ staff-names [ f ] initialize
 
 :: (rest>lilypond) ( event -- string )
     event marks>> (ottava-prefix)
+    event marks>> (tempo-prefix) append
     event spacer-event? "s" "r" ? append
     event duration>> (duration>lilypond) append
     event marks>> (marks>lilypond) append ;

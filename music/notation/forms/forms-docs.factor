@@ -124,7 +124,7 @@ HELP: rebar-events
 
 HELP: retrograde-voice
 { $values { "voice" "a voice-part" } { "voice'" "the retrograde" } }
-{ $description "Reverses a voice with re-notation: bar durations mirror (a pickup becomes a final short bar), repeat-sections expand first, ties reverse so merged sounding durations are preserved, span marks swap start and end (hairpins also flip cresc/dim, including a hairpin closed by a dynamic), dynamics move with their note, grace notes stay with the main note they precede, and ottava intervals mirror. The first bar's key/time/clef declarations are kept on the new first bar; mid-voice changes and jump signs are dropped, and a D.C./D.S. instruction is an error. The original voice is not mutated." } ;
+{ $description "Reverses a voice with re-notation: bar durations mirror (a pickup becomes a final short bar), repeat-sections expand first, ties reverse so merged sounding durations are preserved, span marks swap start and end (hairpins also flip cresc/dim, including a hairpin closed by a dynamic), dynamics move with their note, grace notes stay with the main note they precede, and ottava intervals mirror. Tempo marks move with their event unswapped, so a ritardando/accelerando span comes out reversed and validation flags it; re-author tempo marks after retrograding. The first bar's key/time/clef declarations are kept on the new first bar; mid-voice changes and jump signs are dropped, and a D.C./D.S. instruction is an error. The original voice is not mutated." } ;
 
 HELP: augment-voice
 { $values { "voice" "a voice-part" }

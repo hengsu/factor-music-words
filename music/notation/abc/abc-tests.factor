@@ -161,3 +161,12 @@ unit-test
   swap "[V:1 clef=treble]" swap subseq? ] unit-test
 [ [ c4 q , 5 staff-change , d4 q , ] voice 1array
   treble-staff 1array <score> >abc ] must-fail
+
+! tempo marks: [Q:..] inline field and annotations
+{ t t t }
+[ [ c4 q 1/4 72 metronome , d4 ritardando ,
+    e4 ritardando-end , f4 a-tempo , ] voice
+  one-voice-score >abc
+  dup "[Q:1/4=72]" swap subseq?
+  swap dup "\"^rit.\"" swap subseq?
+  swap "\"^a tempo\"" swap subseq? ] unit-test

@@ -343,3 +343,15 @@ unit-test
   swap "<staves>2</staves>" contains? ] unit-test
 [ [ c4 q , 5 staff-change , d4 q , ] voice 1array
   treble-staff 1array <score> >musicxml ] must-fail
+
+! tempo directions: metronome + sound, rit. words, span
+! end empty words with sound target, a tempo words
+{ t t t t t }
+[ [ c4 q 1/4 72 metronome , d4 60 ritardando-start ,
+    e4 ritardando-end , f4 a-tempo , ] voice
+  one-voice-score >musicxml
+  dup "<metronome><beat-unit>quarter</beat-unit><per-minute>72</per-minute></metronome>" contains?
+  swap dup "<sound tempo=\"72\"/>" contains?
+  swap dup "<words>rit.</words>" contains?
+  swap dup "<words/><" contains?
+  swap "<sound tempo=\"60\"/>" contains? ] unit-test

@@ -108,6 +108,7 @@ examples/midi-export-demo.factor  Turkish March as just-intonation MIDI
 examples/turkish-march-notation.factor  Turkish March first phrase, authored notation
 examples/turkish-march-full-notation.factor  full Turkish March converted to notation, verified
 examples/bach-invention1-notation.factor  Bach Invention No. 1 (BWV 772) converted, verified
+examples/ornament-tempo-demo.factor  ornament realization + tempo map verdicts
 js/factor.js                (branch factor-js) subset interpreter in JavaScript
 js/index.html               (branch factor-js) self-contained browser demo page
 js/README.md                (branch factor-js) plan and status of the JS experiment
@@ -441,8 +442,47 @@ sfz add 16/24/32 (clamped, sfz momentary), staccato halves the
 sounding duration, fermata doubles its event and inserts the
 extra time score-wide so all voices shift together, and
 `pedal-start`/`pedal-end` become sustain CC64 merged from all
-voices onto every used channel. The sounding projection still
-ignores expression marks.
+voices onto every used channel. Ornaments are realized in
+the same layer, on the beat (Baroque convention): with
+short = min(note/4, a sixteenth), prall is main-upper-main,
+mordent main-lower-main and turn upper-main-lower-main, the
+short segments first and the remainder on the final main;
+trill starts on the upper neighbor, alternates at a
+sixteenth rate (shorter notes divide into four), and ends
+with a lower-main termination; arpeggio strums chord heads
+bottom-to-top at 1/32 beat apart, every head ending with the
+chord. Neighbor pitches are diatonic, altered by the key
+signature in force and resolved through the tuning table
+under the score tonic, the main note's comma deviation
+carried over; chord-head ornaments realize per head, an
+ornament on a tie continuation is not rearticulated, marks
+on grace notes are ignored with them, staccato halves the
+whole realization and fermata stretches only its final
+segment. Tempo marks are score-wide (declare in one voice;
+identical declarations merge, conflicts at one onset are an
+error): `c4 q 1/4 72 metronome ,` (beat duration as a whole
+note fraction, so `3/8 72` is dotted-quarter 72),
+`d4 60 ritardando-start ,` ... `ritardando-end` and the
+accelerando pair interpolate quarter-note bpm linearly in
+written beats, sampled at every whole beat inside the span
+plus the end (no target means 3/4, resp. 4/3, of the start
+tempo), and `a-tempo` restores the last metronome tempo;
+the bpm argument is the initial/home tempo until a
+metronome mark. LilyPond prints `\tempo 4 = 72` and
+rit./accel./a tempo markups, MusicXML a metronome direction
+with `sound tempo` (a span end is an empty-words direction
+carrying the target sound tempo), ABC `[Q:1/4=72]` and
+annotations; emit and MusicXML import round-trip them, and
+the plain export ignores tempo marks and ornaments alike.
+A fermata's extra time shifts later tempo points with the
+notes, and a fermata inside a ritardando pauses its curve.
+The sounding projection still ignores expression and tempo
+marks. Transpose/inversion/augmentation carry tempo marks
+with their events (an augmented ritardando stretches with
+the durations); retrograde moves them unswapped, so a tempo
+span comes out reversed and validation flags it -- re-author
+tempo marks after retrograding. See
+`examples/ornament-tempo-demo.factor`.
 Quarter-tone spellings are a separate generated vocabulary,
 `music.notation.microtonal` (252 words, `cih4`/`ceh4`/
 `cisih4`/`ceseh4` style, alter ±1/2 and ±3/2): `semi` in
@@ -586,12 +626,14 @@ and D minor (B flat is the harmonic seventh 7/4). Marks the
 event data cannot carry are restored by position from the
 edition: prall and mordent ornaments (new mark kinds, with
 LilyPond, MusicXML ornaments, ABC decorations and emit
-support; not realized by the performance layer), forced
+support; realized by the MIDI performance layer), forced
 naturals, and the final chord's arpeggio and fermata.
 Verification: sounding MATCH against the source per voice
 (RH 240, LH 218), validate-score clean, LilyPond compiles
-with zero warnings, just-intonation MIDI readback MATCH (the
-fermata stretches the final chord), MusicXML round-trip
+with zero warnings, just-intonation MIDI readback MATCH at 470 events (the six
+prall/mordent ornaments add twelve realized segments, the
+final chord is arpeggiated and stretched by the fermata;
+the written sounding stays 458), MusicXML round-trip
 MATCH on sounding, spelling and mark kinds, and emit
 round-trip MATCH with byte-identical re-emission (4,740
 bytes, 66 lines). Two gaps showed up: voice 2 changes to

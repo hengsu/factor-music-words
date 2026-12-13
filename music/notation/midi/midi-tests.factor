@@ -369,3 +369,131 @@ unit-test
   dup B{ 135 64 255 89 2 3 0 } contains-bytes?
   swap B{ 150 64 255 89 2 3 0 } contains-bytes? ]
 unit-test
+
+! --- ornament realization ---
+! prall on a quarter: main-upper-main, short segments a
+! sixteenth (240 ticks), remainder on the main pitch
+{ { { 0 64 80 } { 240 65 80 } { 480 64 80 } }
+  { { 240 64 } { 480 65 } { 960 64 } } }
+[ [ e4 q prall , ] voice one-voice-score >midi-bytes
+  dup note-ons swap note-offs ] unit-test
+
+! mordent: main-lower-main
+{ { 64 62 64 } }
+[ [ e4 q mordent , ] voice one-voice-score >midi-bytes
+  note-ons [ second ] map ] unit-test
+
+! turn: upper-main-lower-main in sixteenths
+{ { { 0 64 } { 240 62 } { 480 60 } { 720 62 } } }
+[ [ d4 q turn , ] voice one-voice-score >midi-bytes
+  note-ons [ first2 2array ] map ] unit-test
+
+! trill on a half note: upper-main sixteenths with a
+! lower-main termination
+{ { 64 62 64 62 64 62 60 62 } }
+[ [ d4 h trill , ] voice one-voice-score >midi-bytes
+  note-ons [ second ] map ] unit-test
+
+! trill on an eighth: four segments of a 32nd
+{ { { 0 64 } { 120 62 } { 240 60 } { 360 62 } } }
+[ [ d4 e trill , ] voice one-voice-score >midi-bytes
+  note-ons [ first2 2array ] map ] unit-test
+
+! neighbor ratio through the tuning table: prall on e in
+! C major reaches f at 4/3, bend 8112 (-1.96 cents)
+{ t }
+[ [ e4 q prall , ] voice one-voice-score >midi-bytes
+  B{ 224 } contains-bytes? ] unit-test
+
+! neighbor altered by the key signature: in G major the
+! upper neighbor of e is f-sharp
+{ { 64 66 64 } }
+[ [ e4 q prall , ] voice one-voice-score
+  g4 >>tonic "major" >>mode >midi-bytes
+  note-ons [ second ] map ] unit-test
+
+! arpeggio strums bottom-to-top by 30 ticks, all heads
+! ending with the chord
+{ { { 0 60 80 } { 30 64 80 } { 60 67 80 } }
+  { { 960 60 } { 960 64 } { 960 67 } } }
+[ [ [ g4 , c4 , e4 , ] cmn-raw chord q arpeggio , ] voice
+  one-voice-score >midi-bytes dup note-ons swap note-offs ]
+unit-test
+
+! plain export and grace ornaments are not realized
+{ { 1 1 } }
+[ [ e4 q prall , ] voice one-voice-score
+  112 f score>midi-bytes-with note-ons length
+  [ d4 e grace prall , c4 q , ] voice one-voice-score
+  >midi-bytes note-ons length 2array ] unit-test
+
+! an ornament on a tie continuation is not rearticulated
+{ { { 0 60 80 } } { { 1920 60 } } }
+[ [ c4 q tie , c4 q prall , ] voice one-voice-score
+  >midi-bytes dup note-ons swap note-offs ] unit-test
+
+! fermata stretches only the final ornament segment
+{ { { 0 64 } { 240 65 } { 480 64 } { 1920 62 } }
+  { { 240 64 } { 480 65 } { 1920 64 } } }
+[ [ e4 q prall fermata , d4 q , ] voice one-voice-score
+  >midi-bytes dup note-ons [ first2 2array ] map
+  swap note-offs [ first 1920 <= ] filter ] unit-test
+
+! --- tempo map ---
+! metronome at tick 0 replaces the bpm argument (72, not
+! the default 112); dotted-quarter beat 72 is quarter 108
+{ { t t t } }
+[ [ c4 q 1/4 72 metronome , ] voice one-voice-score
+  >midi-bytes dup B{ 255 81 3 12 183 53 } contains-bytes?
+  swap B{ 255 81 3 8 44 162 } contains-bytes? not
+  [ c4 q 3/8 72 metronome , ] voice one-voice-score
+  >midi-bytes B{ 255 81 3 8 122 36 } contains-bytes?
+  3array ] unit-test
+
+! ritardando 72 -> 48 over four beats samples every beat:
+! 66, 60, 54, 48 at ticks 960..3840; a-tempo restores 72
+{ { t t t t t } }
+[ [ c4 q 1/4 72 metronome 48 ritardando-start ,
+    d4 q , e4 q , f4 q , g4 q ritardando-end ,
+    a4 q a-tempo , ] voice one-voice-score >midi-bytes
+  dup B{ 135 64 255 81 3 13 223 35 } contains-bytes?
+  swap dup B{ 135 64 255 81 3 15 66 64 } contains-bytes?
+  swap dup B{ 135 64 255 81 3 16 244 71 } contains-bytes?
+  swap dup B{ 135 64 255 81 3 19 18 208 } contains-bytes?
+  swap B{ 135 64 255 81 3 12 183 53 } contains-bytes?
+  5 narray ] unit-test
+
+! accelerando with the default 4/3 target: 96 -> 128
+! over two beats passes 112 at the middle beat
+{ { t t } }
+[ [ c4 q 1/4 96 metronome accelerando , d4 q ,
+    e4 q accelerando-end , ] voice one-voice-score
+  >midi-bytes dup B{ 135 64 255 81 3 8 44 162 }
+  contains-bytes?
+  swap B{ 135 64 255 81 3 7 39 14 } contains-bytes?
+  2array ] unit-test
+
+! identical tempo declarations in two voices merge;
+! conflicting ones at one onset throw
+{ t }
+[ [ c4 q 1/4 72 metronome , ] voice
+  [ e3 q 1/4 72 metronome , ] voice 2array treble-staff
+  1array <score> >midi-bytes
+  B{ 255 81 3 12 183 53 } contains-bytes? ] unit-test
+
+[ [ c4 q 1/4 72 metronome , ] voice
+  [ e3 q 1/4 60 metronome , ] voice 2array treble-staff
+  1array <score> >midi-bytes ] must-fail
+
+! plain export ignores tempo marks
+{ t }
+[ [ c4 q 1/4 72 metronome , ] voice one-voice-score
+  112 f score>midi-bytes-with
+  B{ 255 81 3 8 44 162 } contains-bytes? ] unit-test
+
+! an unornamented, tempo-unmarked score is byte-identical
+! with the performance layer on or off
+{ t }
+[ [ c4 q , e4 q , g4 h , ] voice one-voice-score
+  dup >midi-bytes swap 112 f score>midi-bytes-with = ]
+unit-test

@@ -231,7 +231,7 @@ IN: music.notation.from-musicxml.tests
       e4 q phrase-slur-start , f4 q phrase-slur-end pedal-end ,
       barline ,
       g4 q dim-start , a4 q , b4 q piano , barline ,
-      d5 s grace , c5 h "rit." text-below , ]
+      d5 s grace , c5 h "dolce" text-below , ]
     voice 1array treble-staff 1array <score> { 4 4 } >>time ;
 
 :: marks-check ( -- a b c d e )
@@ -287,3 +287,16 @@ IN: music.notation.from-musicxml.tests
   orig roundtrip :> back
   orig back sounding-eq?
   orig >lilypond back >lilypond = ] unit-test
+
+! tempo directions round-trip: metronome, rit. span with
+! target from the end sound tempo, a tempo
+{ t t }
+[| | [ [ c4 q 1/4 72 metronome , d4 60 ritardando-start ,
+         e4 ritardando-end , f4 a-tempo , ] voice
+       1array treble-staff 1array <score> ] call :> orig
+  orig roundtrip :> back
+  orig >lilypond back >lilypond =
+  back score-voices first bars>> first events>>
+  [ marks>> [ kind>> ] map ] map concat
+  { "metronome" "ritardando-start" "ritardando-end"
+    "a-tempo" } = ] unit-test

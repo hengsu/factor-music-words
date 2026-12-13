@@ -293,3 +293,12 @@ unit-test
   "\\new Staff = " swap subseq? ] unit-test
 [ [ c4 q , 1 staff-change , d4 q , ] voice 1array
   treble-staff 1array <score> >lilypond ] must-fail
+
+! tempo marks: \tempo prefix, rit./a tempo markup
+{ t t t }
+[ [ c4 q 1/4 72 metronome , d4 ritardando ,
+    e4 ritardando-end , f4 a-tempo , ] voice 1array
+  treble-staff 1array <score> >lilypond
+  dup "\\tempo 4 = 72 c'4" swap subseq?
+  swap dup "^\\markup { \"rit.\" }" swap subseq?
+  swap "^\\markup { \"a tempo\" }" swap subseq? ] unit-test

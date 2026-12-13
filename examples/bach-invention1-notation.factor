@@ -32,10 +32,12 @@
 ! (bar 5 RH, bar 13 LH), the forced naturals b! (bar 11
 ! RH, against the other staff's bes) and g! (bar 13 LH,
 ! after gis), and the final chord's arpeggio and fermata
-! in both staves. Ornaments are marks only; the
-! performance layer does not realize them, but the fermata
-! stretches the final chord in the MIDI export, which the
-! readback comparison accounts for.
+! in both staves. The MIDI performance layer realizes
+! the ornaments (prall/mordent segments, arpeggio
+! stagger) and the fermata stretches the final chord;
+! the readback comparison accounts for both, while the
+! notation sounding comparison above stays at the
+! written 458 events.
 !
 ! Staff assignment follows the edition: voice 1 treble,
 ! voice 2 bass, except that voice 2 rises into treble
@@ -272,15 +274,50 @@ DEFER: event-pitches
       bi append ] [ drop { } ] if ]
     map concat [ kind>> ] map sort ;
 
-! --- MIDI readback: 384 -> 960 ticks, final chord doubled
-! by the fermata performance layer ---
+! --- MIDI readback: 384 -> 960 ticks, ornaments realized
+! by the performance layer (each prall/mordent adds two
+! segments: 458 written events become 470), final chord
+! arpeggiated and doubled by the fermata ---
+
+! { start midi neighbor short } in source ticks for the
+! six realized ornaments (short = segment length).
+: ornament-specs ( -- specs )
+    { { 1152 71 72 48 } { 2688 77 79 48 }
+      { 6528 72 71 72 } { 8832 71 72 48 }
+      { 10752 66 67 48 } { 18816 62 60 72 } } ;
+
+:: expand-ornament ( event -- events )
+    event first3 :> dur :> midi :> start
+    ornament-specs
+    [ first start = ] filter [ second midi = ] filter
+    ?first :> spec
+    spec [
+        spec third :> neighbor
+        spec fourth :> short
+        start midi short 3array
+        start short + neighbor short 3array
+        start short 2 * + midi dur short 2 * - 3array
+        3array
+    ] [ event 1array ] if ;
+
+! Arpeggio stagger of the final chord heads, in 960-ppq
+! ticks by MIDI number (bottom-to-top per staff).
+: final-stagger ( midi -- ticks )
+    H{ { 36 0 } { 48 30 } { 64 0 } { 67 30 } { 72 60 } }
+    at 0 or ;
 
 :: midi-expected ( -- events )
     rh-bars expected-events lh-bars expected-events append
+    [ expand-ornament ] map concat
     [| event |
         event first3 :> dur :> midi :> start
-        start 32256 = [ dur 2 * ] [ dur ] if :> dur'
-        start 5 * 2 / midi dur' 5 * 2 / 3array
+        start 32256 = [
+            midi final-stagger :> stagger
+            start 5 * 2 / stagger + midi
+            dur 2 * 5 * 2 / stagger - 3array
+        ] [
+            start 5 * 2 / midi dur 5 * 2 / 3array
+        ] if
     ] map ;
 
 ! --- MusicXML and emit round-trips ---

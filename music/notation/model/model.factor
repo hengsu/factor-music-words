@@ -459,6 +459,32 @@ PRIVATE>
 : find-mark ( marks kind -- mark/f )
     [ mark-kind? ] curry find nip ;
 
+! Tempo marks. A metronome mark's value is
+! { beat-duration bpm }: beat-duration a fraction of a
+! whole note (1/4 quarter, 3/8 dotted quarter), bpm the
+! count of those beats per minute. ritardando-start /
+! accelerando-start carry a target quarter-note bpm, or
+! f for the performance layer's default factor (3/4 /
+! 4/3 of the tempo at the start); their -end marks and
+! a-tempo carry no value. A metronome or a-tempo mark
+! closes an open ritardando/accelerando span.
+: valid-bpm? ( bpm -- ? )
+    dup number? [ 4 1000 between? ] [ drop f ] if ;
+
+:: valid-metronome-value? ( value -- ? )
+    value sequence? [
+        value length 2 = [
+            value first2 :> bpm :> duration
+            duration dup number? [ 0 3/2 between? ] [ drop f ] if
+            bpm valid-bpm? and
+        ] [ f ] if
+    ] [ f ] if ;
+
+! Quarter-note bpm of a metronome value: a dotted-quarter
+! beat at 72 is quarter = 108.
+: metronome-quarter-bpm ( value -- bpm )
+    first2 swap 4 * * ;
+
 <PRIVATE
 
 : event-marks ( event -- marks )
@@ -484,7 +510,11 @@ PRIVATE>
 ! closes an open hairpin.
 CONSTANT: dynamic-kinds { "pp" "p" "mp" "mf" "f" "ff" "sfz" }
 CONSTANT: span-kinds
-    H{ { "slur-start" "slur" } { "slur-end" "slur" }
+    H{ { "ritardando-start" "ritardando" }
+       { "ritardando-end" "ritardando" }
+       { "accelerando-start" "accelerando" }
+       { "accelerando-end" "accelerando" }
+       { "slur-start" "slur" } { "slur-end" "slur" }
        { "phrase-slur-start" "phrase-slur" }
        { "phrase-slur-end" "phrase-slur" }
        { "cresc-start" "cresc" } { "cresc-end" "cresc" }
@@ -503,6 +533,11 @@ CONSTANT: span-kinds
         0 "cresc" counts set-at 0 "dim" counts set-at
         counts t
     ] [
+    kind { "a-tempo" "metronome" } member? [
+        0 "ritardando" counts set-at
+        0 "accelerando" counts set-at
+        counts t
+    ] [
         kind span-kinds at [
             kind span-kinds at counts at 0 or :> n
             kind start-mark? [
@@ -513,7 +548,7 @@ CONSTANT: span-kinds
                 ] [ counts f ] if
             ] if
         ] [ counts t ] if
-    ] if ;
+    ] if ] if ;
 
 ! Simulate span counts over marks. ok? is f when an end mark
 ! has no matching start; counts then floors that family at 0
@@ -697,7 +732,9 @@ CONSTANT: known-mark-kinds
       "dim-end" "beam-start" "beam-end" "pedal-start"
       "pedal-end" "ottava-start" "ottava-end" "grace"
       "forced-accidental" "cautionary-accidental" "fingering"
-      "text" "spacer" "pp" "p" "mp" "mf" "f" "ff" "sfz" }
+      "text" "spacer" "pp" "p" "mp" "mf" "f" "ff" "sfz"
+      "metronome" "ritardando-start" "ritardando-end"
+      "accelerando-start" "accelerando-end" "a-tempo" }
 
 ! Located events are { event bar } pairs, containers
 ! (tuplet/repeat) included before their contents, in
@@ -784,6 +821,10 @@ DEFER: (played-located)
         kind dynamic-kinds member? [
             { } "cresc" open set-at { } "dim" open set-at
         ] [
+        kind { "a-tempo" "metronome" } member? [
+            { } "ritardando" open set-at
+            { } "accelerando" open set-at
+        ] [
             kind span-kinds at :> family
             family [
                 family open at { } or :> stack
@@ -799,7 +840,7 @@ DEFER: (played-located)
                     ] if
                 ] if
             ] when
-        ] if
+        ] if ] if
     ] each
     open [| family stack |
         stack [| bar |
@@ -891,6 +932,21 @@ DEFER: (played-located)
         [ drop f ] if not [
             issues "warning" "invalid-fingering" voice bar
             "fingering is not an integer in 0..5"
+            (issue) suffix issues!
+        ] when
+    ] when
+    kind "metronome" = [
+        mark value>> valid-metronome-value? not [
+            issues "error" "invalid-metronome" voice bar
+            "metronome value is not { beat-duration bpm }"
+            (issue) suffix issues!
+        ] when
+    ] when
+    kind { "ritardando-start" "accelerando-start" }
+    member? [
+        mark value>> dup [ valid-bpm? ] [ drop t ] if not [
+            issues "error" "invalid-tempo-target" voice bar
+            "tempo span target is not a bpm in 4..1000"
             (issue) suffix issues!
         ] when
     ] when

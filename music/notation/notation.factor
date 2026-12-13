@@ -71,8 +71,9 @@ PRIVATE>
 : accent ( event -- event' ) "accent" <mark> (add-mark) ;
 : marcato ( event -- event' ) "marcato" <mark> (add-mark) ;
 : fermata ( event -- event' ) "fermata" <mark> (add-mark) ;
-! Ornaments are marks only: no projection realizes them
-! (the performance layer does not play pralls or trills).
+! Ornaments are marks in the model; the MIDI performance
+! layer realizes them (see music.notation.midi), the
+! sounding projection and engraving keep the written note.
 : prall ( event -- event' ) "prall" <mark> (add-mark) ;
 : mordent ( event -- event' ) "mordent" <mark> (add-mark) ;
 : turn ( event -- event' ) "turn" <mark> (add-mark) ;
@@ -137,6 +138,51 @@ PRIVATE>
 
 :: text-below ( event string -- event' )
     event string "below" (text-mark) ;
+
+! Tempo marks. metronome takes the beat value (fraction
+! of a whole note) and its bpm: c4 q 1/4 72 metronome ,
+! is quarter = 72, 3/8 72 a dotted-quarter beat.
+! ritardando-start / accelerando-start take a target
+! quarter-note bpm and span to their -end mark on a later
+! event; ritardando / accelerando alone start a span with
+! the performance layer's default target (3/4 / 4/3 of
+! the tempo at the start). a-tempo restores the last
+! metronome tempo (or the export's bpm argument). Tempo
+! is score-wide: declare it in any one voice; identical
+! declarations merge, conflicting ones are an error in
+! MIDI export. A metronome or a-tempo mark closes an
+! open ritardando/accelerando span.
+:: metronome ( event beat-duration bpm -- event' )
+    beat-duration bpm 2array dup valid-metronome-value?
+    [ "invalid metronome mark" throw ] unless
+    event "metronome" rot <mark-value> (add-mark) ;
+
+:: ritardando-start ( event target-bpm -- event' )
+    target-bpm valid-bpm?
+    [ "invalid ritardando target" throw ] unless
+    event "ritardando-start" target-bpm <mark-value>
+    (add-mark) ;
+
+: ritardando ( event -- event' )
+    "ritardando-start" <mark> (add-mark) ;
+
+: ritardando-end ( event -- event' )
+    "ritardando-end" <mark> (add-mark) ;
+
+:: accelerando-start ( event target-bpm -- event' )
+    target-bpm valid-bpm?
+    [ "invalid accelerando target" throw ] unless
+    event "accelerando-start" target-bpm <mark-value>
+    (add-mark) ;
+
+: accelerando ( event -- event' )
+    "accelerando-start" <mark> (add-mark) ;
+
+: accelerando-end ( event -- event' )
+    "accelerando-end" <mark> (add-mark) ;
+
+: a-tempo ( event -- event' )
+    "a-tempo" <mark> (add-mark) ;
 
 ! Ottava spans. The model pitch is always the sounding pitch;
 ! engraving shifts the display: level 1 is 8va (written an

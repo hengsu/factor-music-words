@@ -432,3 +432,17 @@ unit-test
   "invalid-staff-change" swap member?
   1 marker-score validate-score issue-kinds
   "invalid-staff-change" swap member? ] unit-test
+
+! tempo mark validation: bad metronome value and target
+! are errors; a-tempo closes a ritardando span
+{ t t t }
+[ "metronome" mark-note
+  dup marks>> first { 1/4 0 } >>value drop
+  1array validate-events [ kind>> ] map
+  "invalid-metronome" swap member?
+  "ritardando-start" mark-note
+  dup marks>> first 0 >>value drop
+  1array validate-events [ kind>> ] map
+  "invalid-tempo-target" swap member?
+  { "ritardando-start" "a-tempo" }
+  [ <mark> ] map marks-span-balanced? ] unit-test
