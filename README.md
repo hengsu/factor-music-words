@@ -97,6 +97,7 @@ examples/rondo-demo.factor  a five-part rondo, ABACA (music.forms)
 examples/rondo-demo.mp3     audio rendered from the rondo demo
 examples/notation-demo.factor  notation DSL demo (LilyPond + sounding)
 examples/notation-canon-demo.factor  Frere Jacques round at notation level
+examples/renotation-demo.factor  retrograde/inversion/augmentation, LilyPond file out
 examples/musicxml-roundtrip-demo.factor  MusicXML export/event-import round-trip check
 examples/musicxml-import-demo.factor    MusicXML notation import round-trip check
 examples/abc-roundtrip-demo.factor       ABC export/import round-trip check
@@ -307,9 +308,35 @@ projection is verified by round-tripping through the
 `music.musicxml` importer (Turkish March phrase, 92 events). Form formatters
 are lifted to notation level in `music.notation.forms` — strict
 canon by interval triple and diatonic canon by scale step differ
-exactly where just intonation says they should. Design notes,
-including what is deliberately not done (retrograde/augmentation
-need re-notation), are in `NOTATION-DESIGN.md`. Ottava spans
+exactly where just intonation says they should. Retrograde,
+augmentation/diminution, and inversion are re-notation transforms
+in the same vocabulary (`retrograde-voice`, `augment-voice`,
+`diminish-voice`, `invert-voice`, `diatonic-invert-voice`,
+retrograde-inversion compositions, and score wrappers): the voice
+flattens to a slot stream with repeats expanded, transforms, and
+re-bars with durations decomposed into writable values
+(`decompose-duration`, exact coin change) and ties re-split at
+barlines (`rebar-events`). Retrograde mirrors bar durations (a
+pickup becomes a final short bar), reverses ties so merged
+sounding durations survive, swaps span marks (hairpins flip
+cresc/dim, including one closed by a dynamic), and keeps grace
+notes with their main note; augmentation scales durations by a
+rational factor and re-bars to the inferred meter (score wrappers
+take meter and pickup from the header), grace durations unscaled,
+tuplets keeping scale with inner durations scaled; strict
+inversion negates the interval from an axis pitch in step, semi,
+and ratio, diatonic inversion reflects steps about an axis step
+with ratios re-resolved and comma deviation preserved, both
+preserving bars, repeats, and jump signs. Mid-voice key/time/clef
+changes and jump signs drop under re-barring (the first bar's
+declarations are kept) and a D.C./D.S. instruction is an error
+there. Verified by sounding properties (mirror, exact scaling,
+interval negation, retrograde-of-retrograde and
+augment-then-diminish identities), validation without errors, and
+`examples/renotation-demo.factor`, whose output is a complete
+LilyPond file (Frere Jacques, retrograde, inversion,
+augmentation) that compiles with zero warnings. Design notes are
+in `NOTATION-DESIGN.md`. Ottava spans
 (`ottava-up`/`ottava-down`/`n ottava-start` … `ottava-end`) keep
 the model pitch sounding and shift only the engraved display.
 Key signatures can change mid-score: `a3 "major" key-change ,`
@@ -613,6 +640,7 @@ factor examples/canon-demo.factor      # prints the voices' pitch/dur pairs
 factor examples/rondo-demo.factor
 factor examples/notation-demo.factor        # prints LilyPond + sounding events
 factor examples/notation-canon-demo.factor  # notation-level round
+factor -roots=$PWD examples/renotation-demo.factor  # LilyPond file + MATCH verdicts
 factor -roots=$PWD examples/musicxml-roundtrip-demo.factor  # MusicXML round-trip MATCH
 factor -roots=$PWD examples/musicxml-import-demo.factor    # MusicXML notation import MATCH
 factor -roots=$PWD examples/abc-roundtrip-demo.factor  # ABC round-trip MATCH

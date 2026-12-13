@@ -4,18 +4,23 @@
 ! these operate on voice-part values (bars of events) and preserve
 ! spelling, marks, and bar structure, so the result still engraves
 ! through music.notation.lilypond and sounds through
-! music.notation.sounding. Retrograde, augmentation, and inversion
-! are deliberately absent: at notation level they need
-! re-notation (duration rewriting, tie re-splitting, re-barring),
-! so they stay sounding-level operations (NOTATION-DESIGN.md s.9).
+! music.notation.sounding.
+!
+! Retrograde, augmentation/diminution, and inversion also live
+! here, as re-notation transforms (NOTATION-DESIGN.md s.9): the
+! voice is flattened to a slot stream (repeat-sections expanded),
+! transformed, then re-barred with durations decomposed into
+! writable values and ties re-split at barlines. Inversion needs
+! no re-barring (durations are untouched), so it preserves bars,
+! repeats, and jump signs exactly, like transposition.
 !
 ! Naming: formatters carry the -notation suffix so this vocabulary
 ! can be imported together with music.forms without collisions.
 ! The building blocks (seq-voices, transpose-voice, delay-voice,
-! voice-total-beats) need no suffix.
+! voice-total-beats, and the re-notation words) need no suffix.
 USING: accessors arrays assocs combinators kernel locals math
        math.functions math.order music.notation.model
-       music.notation.tuning sequences strings ;
+       music.notation.tuning sequences strings vectors ;
 IN: music.notation.forms
 
 ! --- measuring ---
@@ -198,6 +203,853 @@ PRIVATE>
         beats 4 / (delay-bars)
         voice bars>> append voice stem>> voice-part boa
     ] if ;
+
+! --- re-notation: retrograde, augmentation, inversion ---
+!
+! The transforms below flatten a voice to a stream of slots
+! (note/chord/rest/tuplet/grace events with their real
+! durations; repeat-sections expand, barline markers inside
+! repeats become bar boundaries), transform the stream, and
+! re-bar it: durations are decomposed into writable values
+! (decompose-duration) and notes/chords are tie-split at
+! barlines, rests split without ties.
+!
+! Decisions, by transform:
+! - retrograde-voice mirrors the bar structure: bar durations
+!   come back in reverse order (a pickup becomes a final short
+!   bar), events reverse, ties reverse (merged sounding
+!   durations are preserved), span marks swap start/end
+!   (hairpins also flip cresc<->dim, including a hairpin closed
+!   by a dynamic), dynamics and other marks move with their
+!   note, and grace notes stay attached to the main note they
+!   precede. Ottava intervals mirror as intervals; an ottava
+!   starting on the very first event has no event after the
+!   reversed span to carry ottava-end, so the end mark is
+!   dropped (engraving stays correct, validation flags the
+!   unclosed span).
+! - augment-voice / diminish-voice scale every duration by a
+!   positive rational factor and re-bar to the meter: the
+!   meter is inferred from the voice (a time change on the
+!   first bar, else the most common bar total), a short first
+!   bar is treated as a pickup and scaled with the music
+!   (absorbed into full bars once it reaches the meter), and
+!   a final remainder bar may be short. Grace durations are
+!   not scaled; tuplets keep their scale and label with inner
+!   durations scaled, and a tuplet that would cross a
+!   re-barred barline is an error rather than a split.
+!   Score wrappers take meter and pickup from the score
+!   header instead of inferring them.
+! - invert-voice reflects pitches strictly about an axis
+!   pitch (step, semi, and ratio all negate: the interval
+!   from the axis is negated); diatonic-invert-voice reflects
+!   steps about an axis step, the alter accompanies, and the
+!   ratio is re-resolved from the tuning table with comma
+!   deviation preserved, exactly as diatonic-transpose-voice.
+!   Bars, repeats, jump signs, and meter/clef attributes are
+!   preserved; key-signature tonics invert with the notes.
+! - Bar attributes in retrograde/augmentation: the first
+!   bar's key/time/clef declarations are kept on the new
+!   first bar; mid-voice changes are dropped (spelling and
+!   sounding are unaffected; accidental display and meter
+!   validation follow the initial context), and jump signs
+!   are dropped. A voice carrying a D.C./D.S. instruction is
+!   an error for retrograde/augmentation -- expand or remove
+!   the jump first -- while inversion preserves it.
+! - Spans crossing a tuplet boundary, and ties across a
+!   tuplet boundary in retrograde, are not supported (the
+!   latter is an error). Invalid spans (unmatched ends,
+!   unclosed hairpins) may not survive reversal.
+! The original voice is never mutated.
+
+<PRIVATE
+
+! Writable durations are base values 1..1/64 with up to two
+! dots (the LilyPond projection's set), scaled by 256 so
+! every coin is an integer: 7/4 is 448, a double-dotted
+! 64th is 7. Decomposition is exact coin change with the
+! fewest pieces, preferring larger pieces first; greedy
+! largest-first is not exact (5/128 needs 3/128 + 1/64,
+! not 1/32 + an unwritable remainder).
+CONSTANT: writable-coins
+    { 448 384 256 224 192 128 112 96 64 56 48 32
+      28 24 16 14 12 8 7 6 4 }
+
+! counts[i] is the fewest writable pieces summing to i
+! (in 1/256 units), or f when i cannot be written.
+:: (coin-counts) ( n -- counts )
+    n 1 + f <array> :> counts
+    0 0 counts set-nth
+    n <iota> [| i |
+        i counts nth [
+            :> pieces
+            writable-coins [| coin |
+                i coin + n <= [
+                    i coin + counts nth :> old
+                    old [ pieces 1 + old < ] [ t ] if [
+                        pieces 1 + i coin + counts set-nth
+                    ] when
+                ] when
+            ] each
+        ] when*
+    ] each
+    counts ;
+
+:: (decompose-coins) ( n counts -- coins )
+    n zero? [ { } ] [
+        writable-coins [| coin |
+            coin n <=
+            [ n coin - counts nth n counts nth 1 - = ]
+            [ f ] if
+        ] find nip :> coin
+        n coin - counts (decompose-coins) coin prefix
+    ] if ;
+
+PRIVATE>
+
+! decompose-duration writes a duration (fraction of a whole
+! note) as writable note values -- base 1..1/64 with up to
+! two dots -- fewest pieces first, larger pieces preferred:
+! 3/4 is { 3/4 }, 5/16 is { 1/4 1/16 }, 2 is { 7/4 1/4 }.
+! Throws when the duration is not positive, not a multiple
+! of 1/256, or not representable at all (5/256, 1/12):
+! re-notation never approximates a duration.
+:: decompose-duration ( duration -- durations )
+    duration dup number? [ 0 > ] [ drop f ] if
+    [ "duration must be positive" throw ] unless
+    duration 256 * :> scaled
+    scaled integer?
+    [ "duration is not a multiple of 1/256" throw ] unless
+    scaled (coin-counts) :> counts
+    scaled counts nth
+    [ scaled counts (decompose-coins) [ 256 / ] map ]
+    [ "duration cannot be written as note values" throw ] if ;
+
+<PRIVATE
+
+! A slot is one flattened event with its real duration
+! (whole-note fraction, tuplet scaling applied, grace 0)
+! and its tie-out flags with tie marks stripped from the
+! event: a boolean for a note, one boolean per head for a
+! chord, f for rests, tuplets, and grace notes. Re-barring
+! re-adds tie marks between split pieces and from the
+! final piece according to tie-out.
+TUPLE: renot-slot event duration tie-out ;
+
+: (strip-tie-marks) ( marks -- marks' )
+    [ kind>> "tie" = not ] filter ;
+
+:: (strip-ties) ( event -- event' )
+    event tuplet-group? [ event clone ] [
+        event clone dup marks>> (strip-tie-marks) >>marks
+        dup chord-event? [
+            dup heads>> [
+                clone dup marks>> (strip-tie-marks) >>marks
+            ] map >>heads
+        ] when
+    ] if ;
+
+:: (event-tie-out) ( event -- tie-out )
+    {
+        { [ event note-event? ]
+          [ event marks>> "tie" has-mark? ] }
+        { [ event chord-event? ]
+          [ event heads>> [
+                marks>> "tie" has-mark?
+                event marks>> "tie" has-mark? or
+            ] map ] }
+        [ f ]
+    } cond ;
+
+TUPLE: flatten-state slots boundaries time ;
+
+: <flatten-state> ( -- state )
+    V{ } clone V{ 0 } clone 0 flatten-state boa ;
+
+DEFER: (flatten-events)
+
+:: (flatten-event) ( state event -- )
+    {
+        { [ event barline-marker? ]
+          [ state time>> state boundaries>> push ] }
+        { [ event repeat-section? ]
+          [ event alternatives>> [| alt |
+                state event body>> (flatten-events)
+                state alt (flatten-events)
+            ] each ] }
+        { [ event jump-marker? ]
+          [ "jump marker inside events; re-notation needs it on a bar"
+            throw ] }
+        { [ event note-event? event chord-event? or
+            event rest-event? or event tuplet-group? or ]
+          [ event event-duration :> duration
+            event grace-event? duration 0 > or
+            [ "event duration is missing or not positive; normalize first"
+              throw ] unless
+            event (strip-ties) duration
+            event grace-event? [ f ] [ event (event-tie-out) ] if
+            renot-slot boa state slots>> push
+            state state time>> duration + >>time drop ] }
+        [ "unsupported event in re-notation" throw ]
+    } cond ;
+
+:: (flatten-events) ( state events -- )
+    events [| event | state event (flatten-event) ] each ;
+
+! Flatten a voice: slots in played order (repeats expanded)
+! and bar boundary times (0, each barline inside a repeat,
+! and each bar end), so bar durations are successive diffs.
+:: (flatten-voice) ( voice -- slots boundaries )
+    <flatten-state> :> state
+    voice bars>> [| bar |
+        state bar events>> (flatten-events)
+        state time>> state boundaries>> push
+    ] each
+    state slots>> >array state boundaries>> >array ;
+
+: (flatten-event-seq) ( events -- slots )
+    <flatten-state> [ swap (flatten-events) ] keep
+    slots>> >array ;
+
+: (boundary-durations) ( boundaries -- durations )
+    dup but-last swap rest zip [ first2 swap - ] map ;
+
+:: (check-no-jump) ( voice -- )
+    voice voice-jump-markers
+    [ first jump-instruction-kind? ] any?
+    [ "re-notation does not support D.C./D.S. jumps; expand or remove the jump first"
+      throw ] when ;
+
+! The first bar's key/time/clef declarations, cloned, or f.
+! Jump signs never carry over to a re-barred voice.
+:: (initial-attributes) ( voice -- attributes/f )
+    voice bars>> dup empty? [ drop f ] [
+        first attributes>> :> source
+        source [
+            H{ } clone :> attrs
+            { "key" "time" "clef" } [| key |
+                key source at [ clone key attrs set-at ] when*
+            ] each
+            attrs dup assoc-empty? [ drop f ] when
+        ] [ f ] if
+    ] if ;
+
+PRIVATE>
+
+<PRIVATE
+
+! --- re-barring ---
+! Walk slots filling bars of given durations (explicit list,
+! for retrograde's mirrored bars) or of a meter with a
+! possibly shorter first bar (augmentation). Notes/chords
+! split at barlines and into writable pieces, tied between
+! pieces; rests split untied (spacer marks on every piece).
+! Marks partition across pieces: span ends and fermata go
+! to the last piece, everything else (dynamics, span starts,
+! ottava/pedal ends, text) to the first, spacer to all; a
+! single piece keeps the original marks in order. Grace
+! notes wait and print in the bar of the main note they
+! precede; trailing grace notes stay in the final bar.
+! Tuplets are atomic: one crossing a barline is an error.
+
+TUPLE: rebar-state bars current remaining targets meter graces ;
+
+:: <rebar-state> ( targets meter first-bar -- state )
+    targets [
+        targets unclip :> target :> rest-targets
+        V{ } clone V{ } clone target rest-targets f
+        V{ } clone rebar-state boa
+    ] [
+        V{ } clone V{ } clone first-bar f meter
+        V{ } clone rebar-state boa
+    ] if ;
+
+:: (rebar-finish-bar) ( state -- )
+    state current>> >array f bar boa state bars>> push
+    state V{ } clone >>current drop ;
+
+:: (rebar-next-bar) ( state -- )
+    state (rebar-finish-bar)
+    state targets>> [
+        dup empty?
+        [ drop "re-barring ran out of bars" throw ]
+        [ unclip :> target :> rest-targets
+          state target >>remaining rest-targets >>targets drop ]
+        if
+    ] [
+        state state meter>> >>remaining drop
+    ] if* ;
+
+:: (rebar-ensure-space) ( state -- )
+    state remaining>> zero? [
+        state (rebar-next-bar) state (rebar-ensure-space)
+    ] when ;
+
+:: (rebar-flush-graces) ( state -- )
+    state graces>> [ state current>> push ] each
+    state V{ } clone >>graces drop ;
+
+CONSTANT: last-piece-mark-kinds
+    { "slur-end" "phrase-slur-end" "cresc-end" "dim-end"
+      "beam-end" "fermata" }
+
+:: (piece-marks) ( marks first? last? -- marks' )
+    marks [| mark |
+        mark kind>> "spacer" =
+        first? mark kind>> last-piece-mark-kinds member? not
+        and or
+        last? mark kind>> last-piece-mark-kinds member? and or
+    ] filter ;
+
+: (with-tie) ( marks -- marks' ) "tie" <mark> suffix ;
+
+:: (emit-piece) ( state slot duration first? -- event )
+    slot event>> :> event
+    event marks>> first? f (piece-marks) :> marks
+    {
+        { [ event note-event? ]
+          [ event pitch>> duration marks (with-tie)
+            note-event boa ] }
+        { [ event chord-event? ]
+          [ event heads>> [| head |
+                head clone
+                first? [ head marks>> ] [ { } ] if (with-tie)
+                >>marks
+            ] map duration marks chord-event boa ] }
+        [ duration marks rest-event boa ]
+    } cond
+    dup state current>> push ;
+
+! The final piece of a split slot: last-piece marks (all
+! marks in original order when there is only one piece)
+! and the slot's own tie-out instead of the tentative
+! internal tie every emitted piece carries.
+:: (fix-last-piece) ( slot pieces -- )
+    pieces last :> piece
+    pieces length 1 = :> single?
+    piece slot event>> marks>> single? t (piece-marks)
+    >>marks drop
+    slot event>> note-event? slot tie-out>> and [
+        piece dup marks>> (with-tie) >>marks drop
+    ] when
+    slot event>> chord-event? [
+        piece heads>> slot tie-out>> zip [| pair |
+            pair first
+            single?
+            [ pair first marks>> (strip-tie-marks) ]
+            [ { } ] if
+            pair second [ (with-tie) ] when >>marks drop
+        ] each
+    ] when ;
+
+:: (rebar-slot) ( state slot -- )
+    slot event>> grace-event? [
+        slot event>> state graces>> push
+    ] [
+        state (rebar-ensure-space)
+        state (rebar-flush-graces)
+        slot event>> tuplet-group? [
+            slot duration>> state remaining>> >
+            [ "tuplet crosses a re-barred barline" throw ] when
+            slot event>> state current>> push
+            state state remaining>> slot duration>> -
+            >>remaining drop
+        ] [
+            slot duration>> :> left!
+            V{ } clone :> pieces
+            [ left 0 > ] [
+                state (rebar-ensure-space)
+                left state remaining>> min :> chunk
+                chunk decompose-duration [| piece-duration |
+                    state slot piece-duration pieces empty?
+                    (emit-piece) pieces push
+                ] each
+                left chunk - left!
+                state state remaining>> chunk - >>remaining drop
+            ] while
+            slot pieces (fix-last-piece)
+        ] if
+    ] if ;
+
+:: (rebar-finish) ( state -- bars )
+    state (rebar-flush-graces)
+    state current>> empty? state bars>> empty? not and
+    state targets>> dup [ empty? ] [ drop t ] if and
+    [ ] [ state (rebar-finish-bar) ] if
+    state targets>> [
+        [ drop { } f bar boa state bars>> push ] each
+    ] when*
+    state bars>> >array ;
+
+:: (rebar-slots) ( slots targets meter first-bar -- bars )
+    targets meter first-bar <rebar-state> :> state
+    slots [| slot | state slot (rebar-slot) ] each
+    state (rebar-finish) ;
+
+PRIVATE>
+
+! rebar-events re-bars a flat event stream (repeat-sections
+! expand, barline markers are ignored) into bars of meter
+! duration with a first bar of first-bar duration (both
+! whole-note fractions; pass meter twice for no pickup).
+! Notes/chords tie-split at barlines and into writable
+! durations, rests split untied, grace notes stay with the
+! following main note, and a tuplet crossing a barline is
+! an error. The final bar may be short.
+:: rebar-events ( events meter first-bar -- bars )
+    meter dup number? [ 0 > ] [ drop f ] if
+    first-bar dup number? [ 0 > ] [ drop f ] if and
+    [ "meter and first bar must be positive durations" throw ]
+    unless
+    events (flatten-event-seq) f meter first-bar (rebar-slots) ;
+
+<PRIVATE
+
+! --- slot transforms ---
+
+:: (pitch-same?) ( p1 p2 -- ? )
+    p1 step>> p2 step>> =
+    p1 semi>> p2 semi>> = and
+    p1 ratio>> p2 ratio>> = and ;
+
+:: (slot-pitches) ( slot -- pitches )
+    slot event>> :> event
+    {
+        { [ event note-event? ] [ event pitch>> 1array ] }
+        { [ event chord-event? ]
+          [ event heads>> [ pitch>> ] map ] }
+        [ { } ]
+    } cond ;
+
+:: (slot-tied-pitches) ( slot -- pitches )
+    slot event>> :> event
+    {
+        { [ event note-event? ]
+          [ slot tie-out>> [ event pitch>> 1array ]
+            [ { } ] if ] }
+        { [ event chord-event? ]
+          [ event heads>> slot tie-out>> zip
+            [ second ] filter [ first pitch>> ] map ] }
+        [ { } ]
+    } cond ;
+
+! First sounding pitches and last tied pitches inside a
+! tuplet, for the boundary-tie check.
+:: (tuplet-boundary-pitches) ( event -- first-pitches tied-pitches )
+    event events>> (flatten-event-seq)
+    [ event>> grace-event? not ] filter :> inner
+    inner empty? [ { } { } ] [
+        inner first (slot-pitches)
+        inner last (slot-tied-pitches)
+    ] if ;
+
+:: (check-tuplet-boundary) ( slot prev-tied -- )
+    slot event>> tuplet-group? [
+        slot event>> (tuplet-boundary-pitches)
+        :> tied :> first-pitches
+        tied empty? not
+        prev-tied [| pitch |
+            first-pitches [ pitch (pitch-same?) ] any?
+        ] any? or
+        [ "tie across a tuplet boundary cannot be retrograded"
+          throw ] when
+    ] when ;
+
+! Span marks swap start/end under reversal; hairpins also
+! flip direction. Ottava marks are removed here and
+! re-placed as mirrored intervals (see (retro-additions)).
+CONSTANT: retro-mark-kinds
+    H{ { "slur-start" "slur-end" } { "slur-end" "slur-start" }
+       { "phrase-slur-start" "phrase-slur-end" }
+       { "phrase-slur-end" "phrase-slur-start" }
+       { "beam-start" "beam-end" } { "beam-end" "beam-start" }
+       { "pedal-start" "pedal-end" }
+       { "pedal-end" "pedal-start" }
+       { "cresc-start" "dim-end" } { "cresc-end" "dim-start" }
+       { "dim-start" "cresc-end" } { "dim-end" "cresc-start" } }
+
+:: (retro-marks) ( marks -- marks' )
+    marks [| mark |
+        mark kind>> { "ottava-start" "ottava-end" } member? not
+    ] filter
+    [ clone dup kind>> retro-mark-kinds at
+      [ >>kind ] [ ] if* ] map ;
+
+:: (add-addition) ( additions index mark -- )
+    index additions at { } or mark suffix
+    index additions set-at ;
+
+! Marks reversal must add rather than swap, keyed by the
+! original slot index that carries them after reversal:
+! a hairpin closed by a dynamic gains a reversed hairpin
+! start on the dynamic's slot (appended after its marks,
+! so the dynamic does not immediately close it), and each
+! ottava interval [start, end) gains ottava-start with its
+! level on original slot end-1 and ottava-end on original
+! slot start-1 (dropped when the span starts the voice).
+:: (retro-additions) ( slots -- additions )
+    H{ } clone :> additions
+    f :> hairpin!
+    { } :> ottava-stack!
+    slots [| slot index |
+        slot event>> tuplet-group? not [
+            slot event>> marks>> [| mark |
+                mark kind>> :> kind
+                {
+                    { [ kind "cresc-start" = ]
+                      [ "cresc" hairpin! ] }
+                    { [ kind "dim-start" = ]
+                      [ "dim" hairpin! ] }
+                    { [ kind { "cresc-end" "dim-end" } member? ]
+                      [ f hairpin! ] }
+                    { [ kind dynamic-kinds member? hairpin and ]
+                      [ additions index
+                        hairpin "cresc" =
+                        "dim-start" "cresc-start" ?
+                        <mark> (add-addition)
+                        f hairpin! ] }
+                    { [ kind "ottava-start" = ]
+                      [ ottava-stack index mark value>> 2array
+                        suffix ottava-stack! ] }
+                    { [ kind "ottava-end" = ]
+                      [ ottava-stack empty? not [
+                            ottava-stack unclip-last
+                            :> interval ottava-stack!
+                            additions index 1 -
+                            "ottava-start" interval second
+                            <mark-value> (add-addition)
+                            interval first 0 > [
+                                additions interval first 1 -
+                                "ottava-end" <mark>
+                                (add-addition)
+                            ] when
+                        ] when ] }
+                    [ ]
+                } cond
+            ] each
+        ] when
+    ] each-index
+    additions ;
+
+! The tie-out a slot carries after reversal: the pitches
+! the previous sounding slot tied into it. Grace slots are
+! transparent (prev-tied carries over them); rests and
+! tuplets break the chain.
+:: (retro-tie-out) ( slot prev-tied -- tie-out )
+    slot event>> :> event
+    {
+        { [ event note-event? ]
+          [ prev-tied [ event pitch>> (pitch-same?) ] any? ] }
+        { [ event chord-event? ]
+          [ event heads>> [| head |
+                prev-tied [ head pitch>> (pitch-same?) ] any?
+            ] map ] }
+        [ f ]
+    } cond ;
+
+DEFER: (retrograde-events)
+DEFER: (augment-events)
+
+:: (retrograde-slot) ( slot index additions prev-tied -- slot' )
+    slot event>> tuplet-group? [
+        slot clone
+        slot event>> clone
+        slot event>> events>> (retrograde-events) >>events
+        >>event f >>tie-out
+    ] [
+        slot clone
+        slot event>> clone
+        dup marks>> (retro-marks)
+        index additions at { } or append >>marks
+        >>event
+        slot prev-tied (retro-tie-out) >>tie-out
+    ] if ;
+
+! Grace slots group with the main slot they precede, so
+! reversal moves the unit and the grace still precedes its
+! main note; trailing grace notes form their own unit.
+:: (grace-units) ( slots -- units )
+    { } :> units! { } :> pending!
+    slots [| slot |
+        pending slot suffix pending!
+        slot event>> grace-event? not [
+            units pending suffix units! { } pending!
+        ] when
+    ] each
+    pending empty? [ units ] [ units pending suffix ] if ;
+
+:: (retrograde-slots) ( slots -- slots' )
+    slots (retro-additions) :> additions
+    { } :> prev-tied!
+    slots [| slot index |
+        slot prev-tied (check-tuplet-boundary)
+        slot index additions prev-tied (retrograde-slot)
+        slot event>> grace-event? not [
+            slot (slot-tied-pitches) prev-tied!
+        ] when
+    ] map-index (grace-units) reverse concat ;
+
+! Re-constitute a transformed inner event sequence (inside
+! a tuplet) as one bar's events: no barlines, pieces split
+! only into writable durations.
+:: (slots>events) ( slots -- events )
+    slots [ duration>> ] map sum :> total
+    total 0 > [ total ] [ 1 ] if :> bar-duration
+    slots f bar-duration bar-duration (rebar-slots)
+    first events>> ;
+
+: (retrograde-events) ( events -- events' )
+    (flatten-event-seq) (retrograde-slots) (slots>events) ;
+
+:: (augment-slot) ( slot factor -- slot' )
+    slot event>> grace-event? [ slot ] [
+        slot event>> tuplet-group? [
+            slot clone
+            slot event>> clone
+            slot event>> events>> factor (augment-events)
+            >>events >>event
+            dup event>> event-duration >>duration
+        ] [
+            slot clone
+            slot event>> clone
+            slot event>> duration>> factor * >>duration
+            >>event
+            slot duration>> factor * >>duration
+        ] if
+    ] if ;
+
+:: (augment-events) ( events factor -- events' )
+    events (flatten-event-seq)
+    [ factor (augment-slot) ] map (slots>events) ;
+
+:: (check-factor) ( factor -- factor )
+    factor dup number? [ 0 > ] [ drop f ] if
+    [ factor ] [ "factor must be a positive number" throw ] if ;
+
+! Assemble a re-barred voice, keeping the first bar's
+! key/time/clef declarations on the new first bar.
+:: (renotated-voice) ( voice slots targets meter first-bar -- voice' )
+    slots targets meter first-bar (rebar-slots) :> bars
+    voice (initial-attributes) [
+        bars first clone swap >>attributes 0 bars set-nth
+    ] when*
+    bars voice stem>> voice-part boa ;
+
+! Meter inference for a bare voice: a time declaration on
+! the first bar wins, else the most common positive bar
+! total (ties: the largest). A first bar shorter than the
+! meter, with some bar attaining it, is a pickup.
+:: (infer-meter) ( voice durations -- meter pickup )
+    voice bars>> first bar-time [
+        time-signature-duration
+    ] [
+        durations [ 0 > ] filter :> positive
+        positive empty?
+        [ "voice has no duration to infer a meter from" throw ]
+        when
+        positive { } [| kept duration |
+            duration kept member? [ kept ]
+            [ kept duration suffix ] if
+        ] reduce [| duration |
+            duration
+            positive [ duration = ] filter length 2array
+        ] map
+        unclip [| best pair |
+            pair second best second >
+            pair second best second =
+            pair first best first > and or
+            pair best ? ] reduce first
+    ] if* :> meter
+    durations first :> first-duration
+    meter first-duration 0 > first-duration meter < and
+    durations [ meter = ] any? and
+    [ first-duration ] [ f ] if ;
+
+:: (augment-voice/meter) ( voice factor meter first-bar -- voice' )
+    factor (check-factor) drop
+    voice bars>> empty? [ voice clone ] [
+        voice (check-no-jump)
+        voice (flatten-voice) drop :> slots
+        voice slots [ factor (augment-slot) ] map
+        f meter first-bar (renotated-voice)
+    ] if ;
+
+PRIVATE>
+
+! retrograde-voice reverses a voice with re-notation: bar
+! durations mirror (a pickup becomes a final short bar),
+! ties reverse so merged sounding durations are preserved,
+! span marks swap start/end (hairpins flip cresc<->dim),
+! dynamics move with their note, grace notes stay with the
+! main note they precede, and repeat-sections expand first.
+! Mid-voice key/time/clef changes and jump signs are
+! dropped (the first bar's declarations are kept); a
+! D.C./D.S. instruction is an error. See the re-notation
+! note at the head of this section for the full contract.
+:: retrograde-voice ( voice -- voice' )
+    voice bars>> empty? [ voice clone ] [
+        voice (check-no-jump)
+        voice (flatten-voice) :> boundaries :> slots
+        voice slots (retrograde-slots)
+        boundaries (boundary-durations) reverse f f
+        (renotated-voice)
+    ] if ;
+
+! augment-voice scales every duration by factor (a positive
+! rational) and re-bars to the meter inferred from the
+! voice, tie-splitting at barlines and decomposing into
+! writable durations. A pickup first bar scales with the
+! music; grace durations do not scale; tuplets keep scale
+! and label with inner durations scaled. The final bar may
+! be short when the scaled total is not a multiple of the
+! meter. augment-score takes meter and pickup from the
+! score header instead of inferring them.
+:: augment-voice ( voice factor -- voice' )
+    factor (check-factor) drop
+    voice bars>> empty? [ voice clone ] [
+        voice (flatten-voice) :> boundaries drop
+        voice boundaries (boundary-durations)
+        (infer-meter) :> pickup :> meter
+        pickup [
+            pickup factor * dup meter <
+            [ ] [ drop meter ] if
+        ] [ meter ] if :> first-bar
+        voice factor meter first-bar (augment-voice/meter)
+    ] if ;
+
+! diminish-voice is augment-voice with a factor below 1:
+! durations shrink and re-bar to the same meter. It throws
+! when a shrunk duration is no longer writable (a 64th
+! halved, a triplet value thirded, and so on).
+:: diminish-voice ( voice factor -- voice' )
+    factor (check-factor) 1 <
+    [ "diminish factor must be below 1" throw ] unless
+    voice factor augment-voice ;
+
+<PRIVATE
+
+! Strict inversion about an axis pitch negates the
+! interval from the axis in all three components:
+! step' = 2*axis.step - step, semi likewise, and
+! ratio' = axis.ratio^2 / ratio, so the ratio is the
+! reciprocal about the axis.
+:: (invert-pitch) ( p axis -- pitch' )
+    axis step>> 2 * p step>> -
+    axis semi>> 2 * p semi>> -
+    axis ratio>> dup * p ratio>> / pitch boa ;
+
+! Diatonic inversion reflects the step about an axis step;
+! the alter accompanies the pitch and the ratio is
+! re-resolved from the tuning table with comma deviation
+! preserved, as in (diatonic-shift).
+:: (diatonic-invert-pitch) ( p axis-step -- pitch' )
+    axis-step 2 * p step>> - :> step'
+    step' natural-semi p pitch-alter + :> semi'
+    step' semi' spelled :> resolved
+    p ratio>> p step>> p semi>> spelled ratio>> /
+    :> deviation
+    step' semi' resolved ratio>> deviation * pitch boa ;
+
+DEFER: (map-score-item)
+
+:: (map-score-item) ( item quot -- item' )
+    item staff-group? [
+        item clone
+        item staves>> [ quot (map-score-item) ] map >>staves
+    ] [
+        item clone
+        item voices>> [ quot call( v -- v' ) ] map >>voices
+    ] if ;
+
+:: (map-score-voices) ( score quot -- score' )
+    score clone
+    score staves>> [ quot (map-score-item) ] map >>staves ;
+
+PRIVATE>
+
+! invert-voice is strict inversion about an axis pitch:
+! every pitch (chord heads, tuplets, repeats, and
+! key-signature tonics included) reflects so the interval
+! from the axis negates in step, semi, and ratio. Bars,
+! durations, marks, repeats, and jump signs are preserved;
+! the original voice is not mutated.
+:: invert-voice ( voice axis -- voice' )
+    voice [ axis (invert-pitch) ] (map-voice-pitches) ;
+
+! diatonic-invert-voice is tonal inversion about an axis
+! step (C4 is step 28): steps reflect, the alter
+! accompanies each pitch, and ratios are re-resolved in
+! the current tuning context with comma deviation
+! preserved, so inversion stays in key where strict
+! inversion would leave it.
+:: diatonic-invert-voice ( voice axis-step -- voice' )
+    voice [ axis-step (diatonic-invert-pitch) ]
+    (map-voice-pitches) ;
+
+! Retrograde inversion composes the two: invert, then
+! retrograde (the operations commute; pitch reflection
+! does not interact with event order).
+:: retrograde-invert-voice ( voice axis -- voice' )
+    voice axis invert-voice retrograde-voice ;
+
+:: diatonic-retrograde-invert-voice ( voice axis-step -- voice' )
+    voice axis-step diatonic-invert-voice retrograde-voice ;
+
+! Score wrappers apply a transform to every voice of every
+! staff and staff group. retrograde-score mirrors bars and
+! re-derives the pickup: the new partial is the first
+! bar's duration when it is shorter than the meter (the
+! original final complement), else none -- so a pickup
+! whose final bar was full ends with a short final bar,
+! which validation flags. Voices are assumed bar-aligned.
+:: retrograde-score ( score -- score' )
+    score [ retrograde-voice ] (map-score-voices) :> score'
+    score' score-voices dup empty? [ drop score' ] [
+        first bars>> dup empty? [ drop score' ] [
+            first bar-total :> first-duration
+            score time>> time-signature-duration :> meter
+            score'
+            first-duration 0 > first-duration meter < and
+            [ first-duration ] [ f ] if >>partial
+        ] if
+    ] if ;
+
+! augment-score / diminish-score take the meter and pickup
+! from the score header: the pickup scales with the music
+! while it stays below the meter, then is absorbed into
+! full bars and partial clears.
+:: augment-score ( score factor -- score' )
+    factor (check-factor) drop
+    score time>> time-signature-duration :> meter
+    score partial>> dup
+    [ factor * dup meter < [ ] [ drop f ] if ]
+    [ drop f ] if :> partial'
+    partial' [ partial' ] [ meter ] if :> first-bar
+    score [ factor meter first-bar (augment-voice/meter) ]
+    (map-score-voices)
+    partial' >>partial ;
+
+:: diminish-score ( score factor -- score' )
+    factor (check-factor) 1 <
+    [ "diminish factor must be below 1" throw ] unless
+    score factor augment-score ;
+
+! invert-score also inverts the score tonic about the
+! axis; the mode name is kept (as transposition keeps it),
+! so accidental display follows the inverted tonic.
+:: invert-score ( score axis -- score' )
+    score [ axis invert-voice ] (map-score-voices)
+    score tonic>> axis (invert-pitch) >>tonic ;
+
+:: diatonic-invert-score ( score axis-step -- score' )
+    score [ axis-step diatonic-invert-voice ]
+    (map-score-voices)
+    score tonic>> axis-step (diatonic-invert-pitch) >>tonic ;
+
+:: retrograde-invert-score ( score axis -- score' )
+    score axis invert-score retrograde-score ;
+
+:: diatonic-retrograde-invert-score ( score axis-step -- score' )
+    score axis-step diatonic-invert-score retrograde-score ;
 
 ! --- canon ---
 

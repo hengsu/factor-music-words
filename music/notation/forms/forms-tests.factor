@@ -3,7 +3,7 @@ USING: accessors arrays kernel locals make math music.notation
        music.notation.microtonal music.notation.model
        music.notation.pitches
        music.notation.sounding music.notation.tuning sequences
-       tools.test ;
+       sorting tools.test ;
 IN: music.notation.forms.tests
 
 : theme ( -- voice ) [ c4 q , d4 q , e4 h , ] voice ;
@@ -325,4 +325,268 @@ unit-test
 ! E half-sharp (5/4 * 35/34)
 { "eih'4" }
 [ [ cih4 q , ] voice 2 diatonic-transpose-voice >lilypond ]
+unit-test
+
+! --- re-notation: retrograde, augmentation, inversion ---
+
+! Property helpers: the sounding a transform must produce,
+! computed from the original sounding alone.
+:: mirror-sounding ( voice -- sounding )
+    voice voice-total-beats :> total
+    voice >sounding [ first3 :> dur :> ratio :> onset
+        total onset dur + - ratio dur 3array ] map sort ;
+
+:: scaled-sounding ( voice factor -- sounding )
+    voice >sounding [ first3 :> dur :> ratio :> onset
+        onset factor * ratio dur factor * 3array ] map ;
+
+:: errors-of ( voice -- errors )
+    voice 1array treble-staff 1array <score>
+    validate-score validation-errors ;
+
+: renot-theme ( -- voice )
+    [ c4 q mf slur-start tie , c4 q , d4 q , e4 q , barline ,
+      f4 h cresc-start , g4 h forte slur-end , ] voice ;
+
+! decompose-duration: fewest writable pieces, larger first;
+! exact or an error, never an approximation
+{ { 3/4 } { 1/4 1/16 } { 7/4 1/4 } { 3/128 1/64 } { 7/8 } }
+[ 3/4 decompose-duration 5/16 decompose-duration
+  2 decompose-duration 5/128 decompose-duration
+  7/8 decompose-duration ] unit-test
+
+[ 1/12 decompose-duration ] must-fail
+[ 5/256 decompose-duration ] must-fail
+[ 0 decompose-duration ] must-fail
+
+! rebar-events: tie-split at the barline, pickup first bar
+{ "c'1~ | c'2 d'4" { 1/4 1 } }
+[ [ c4 w. , d4 q , ] cmn 1 1 rebar-events
+  f voice-part boa >lilypond
+  [ c4 q , d4 q , e4 q , f4 q , g4 q , ] cmn 1 1/4 rebar-events [ bar-total ] map ] unit-test
+
+! retrograde sounding is the mirror of the original
+! (ties merged, onsets mirrored), bars mirror, no errors
+{ t { 1 1 } { } }
+[ renot-theme retrograde-voice >sounding
+  renot-theme mirror-sounding =
+  renot-theme retrograde-voice voice-bar-totals
+  renot-theme retrograde-voice errors-of ] unit-test
+
+! ties reverse: the merged duration survives, on the
+! reversed pair; chord head ties reverse per head
+{ "d'2 c'4~ c'4" { { 0 10/9 2 } { 2 1 2 } }
+  "d'2 <c' e'~ g'>4 <c' e' g'>4" }
+[ [ c4 q tie , c4 q , d4 h , ] voice retrograde-voice
+  [ >lilypond ] [ >sounding ] bi
+  [ [ c4 , e4 tie , g4 , ] cmn-raw chord q ,
+    [ c4 , e4 , g4 , ] cmn-raw chord q , d4 h , ] voice
+  retrograde-voice >lilypond ] unit-test
+
+! span marks swap, hairpins flip (including one closed by
+! a dynamic), dynamics move with their note
+{ "e'2\\f(\\> d'4 c'4\\mf)\\!" }
+[ [ c4 q mf slur-start cresc-start , d4 q ,
+    e4 h forte slur-end , ] voice
+  retrograde-voice >lilypond ] unit-test
+
+! grace notes stay with the main note they precede
+{ "e'2 d'4 \\grace { d''8 } c'4" t }
+[ [ d5 grace e , c4 q , d4 q , e4 h , ] voice
+  dup retrograde-voice >lilypond
+  swap dup retrograde-voice >sounding
+  swap mirror-sounding = ] unit-test
+
+! tuplets reverse inside and mirror in sounding
+{ "e'2 d'4 \\tuplet 3/2 { e'8 d'8 c'8 }" t }
+[ [ [ c4 e , d4 e , e4 e , ] cmn-raw triplet ,
+    d4 q , e4 h , ] voice
+  dup retrograde-voice >lilypond
+  swap dup retrograde-voice >sounding
+  swap mirror-sounding = ] unit-test
+
+! repeat-sections expand before reversal (volta included)
+{ t t }
+[ [ [ c4 q , d4 q , ] repeat-twice , e4 h , ] voice
+  dup retrograde-voice >sounding swap mirror-sounding =
+  [ [ c4 q , d4 q , ] [ e4 h , ] [ f4 h , ] repeat-volta , ]
+  voice dup retrograde-voice >sounding
+  swap mirror-sounding = ] unit-test
+
+! a pickup mirrors to a final short bar
+{ { 1 1 1/4 } t }
+[ [ c4 q , barline , d4 q , e4 q , f4 q , g4 q , barline ,
+    a4 h , b4 h , ] voice
+  dup retrograde-voice voice-bar-totals
+  swap dup retrograde-voice >sounding
+  swap mirror-sounding = ] unit-test
+
+! ottava intervals mirror; the end mark lands on the
+! first event after the reversed span
+{ "c''4 \\ottava #1 d'''4 c'''4 \\ottava #0 c'4" { } }
+[ [ c4 q , c6 q ottava-up , d6 q , c5 q ottava-end , ] voice
+  retrograde-voice [ >lilypond ] [ errors-of ] bi ]
+unit-test
+
+! retrograde of retrograde sounds as the original;
+! rests and spacers mirror as silence
+{ t t }
+[ renot-theme dup retrograde-voice retrograde-voice
+  >sounding swap >sounding =
+  [ c4 q , r q , spacer q , d4 h , ] voice
+  dup retrograde-voice >sounding swap mirror-sounding = ]
+unit-test
+
+! jump instructions are an error for re-barring transforms
+! but inversion preserves them; mid-voice key changes drop,
+! the first bar's declaration is kept
+[ [ c4 q , fine , barline , d4 q , dc-al-fine , ] voice
+  retrograde-voice ] must-fail
+[ [ c4 q , fine , barline , d4 q , dc-al-fine , ] voice
+  2 augment-voice ] must-fail
+
+{ "c'4 \\textEndMark \"Fine\" | bes4 \\textEndMark \"D.C. al Fine\""
+  { "major" f } }
+[ [ c4 q , fine , barline , d4 q , dc-al-fine , ] voice
+  c4 invert-voice >lilypond
+  [ a3 "major" key-change , a4 q , b4 q , cis5 h , barline ,
+    a3 "minor" key-change , a4 q , b4 q , c5 h , ] voice
+  retrograde-voice bars>>
+  [ bar-key [ mode>> ] [ f ] if* ] map ] unit-test
+
+! augmentation scales sounding exactly, bars fill the
+! meter, and the result validates
+{ t { 1 1 1 1 } { } }
+[ renot-theme dup 2 augment-voice >sounding
+  swap 2 scaled-sounding =
+  renot-theme 2 augment-voice voice-bar-totals
+  renot-theme 2 augment-voice errors-of ] unit-test
+
+! augmentation tie-splits across barlines; chord heads
+! all tie between pieces
+{ "c'1~ | c'2 d'2" "<c'~ e'~ g'~>1 | <c' e' g'>2 d'2 | e'1~ | e'1" }
+[ [ c4 h. , d4 q , ] voice 2 augment-voice >lilypond
+  [ [ c4 , e4 , g4 , ] cmn-raw chord h. , d4 q , barline ,
+    e4 w , ] voice 2 augment-voice >lilypond ] unit-test
+
+! rational factors and inferred meter (3/4 by bar totals);
+! a scaled total off the meter leaves a short final bar
+{ { 3/4 3/4 3/4 } t { 1 1/2 } }
+[ [ c4 q , d4 q , e4 q , barline , f4 q , g4 q , a4 q , ]
+  voice 3/2 augment-voice voice-bar-totals
+  renot-theme dup 3/2 augment-voice >sounding
+  swap 3/2 scaled-sounding =
+  [ c4 w , ] voice 3/2 augment-voice voice-bar-totals ]
+unit-test
+
+! diminution scales sounding; bad factors are errors
+{ t "c'4 d'4 e'2" }
+[ renot-theme dup 1/2 diminish-voice >sounding
+  swap 1/2 scaled-sounding =
+  [ c4 h , d4 h , barline , e4 w , ] voice
+  1/2 diminish-voice >lilypond ] unit-test
+
+[ renot-theme 1 diminish-voice ] must-fail
+[ renot-theme 0 augment-voice ] must-fail
+[ renot-theme -2 augment-voice ] must-fail
+[ [ c4 s , d4 s , e4 s , f4 s , ] voice
+  1/16 diminish-voice ] must-fail
+
+! tuplets keep scale with inner durations scaled; one
+! crossing a re-barred barline is an error; grace
+! durations do not scale
+{ "\\tuplet 3/2 { c'4 d'4 e'4 } d'2 | e'1" }
+[ [ [ c4 e , d4 e , e4 e , ] cmn-raw triplet ,
+    d4 q , e4 h , ] voice
+  2 augment-voice >lilypond ] unit-test
+
+{ t }
+[ [ [ c4 e , d4 e , e4 e , ] cmn-raw triplet ,
+    d4 q , e4 h , ] voice
+  dup 2 augment-voice >sounding
+  swap 2 scaled-sounding = ] unit-test
+
+{ "\\grace { d''8 } c'2 d'2 | e'1" }
+[ [ d5 grace e , c4 q , d4 q , e4 h , ] voice
+  2 augment-voice >lilypond ] unit-test
+
+[ [ d4 q. , [ c4 e , d4 e , e4 e , ] cmn-raw triplet ,
+    e4 q. , ] voice
+  2 augment-voice ] must-fail
+
+! a pickup scales with the music; augment then diminish
+! sounds as the original
+{ { 1/2 1 1 1 1 } t }
+[ [ c4 q , barline , d4 q , e4 q , f4 q , g4 q , barline ,
+    a4 h , b4 h , ] voice
+  2 augment-voice voice-bar-totals
+  renot-theme dup 2 augment-voice 1/2 diminish-voice
+  >sounding swap >sounding = ] unit-test
+
+! strict inversion negates the interval from the axis in
+! step, semi, and ratio (reciprocal about the axis)
+{ -2 -4 4/5 { { 0 4/5 1 } } }
+[ [ e4 q , ] voice c4 invert-voice
+  bars>> first events>> first pitch>> c4 pitch-interval
+  [ dstep>> ] [ dsemi>> ] [ ratio>> ] tri
+  [ e4 q , ] voice c4 invert-voice >sounding ] unit-test
+
+! diatonic inversion reflects steps, alter accompanies,
+! comma deviation is preserved (d comma-up about C lands
+! on B at 15/16 x 81/80)
+{ { { 0 5/6 2 } } { { 0 243/256 1 } } "c'4 b4 a2" }
+[ [ e4 h , ] voice 28 diatonic-invert-voice >sounding
+  [ d4 comma-up q , ] voice 28 diatonic-invert-voice
+  >sounding
+  [ c4 q , d4 q , e4 h , ] voice
+  28 diatonic-invert-voice >lilypond ] unit-test
+
+! inversion preserves bars, repeats, and meter/clef
+! attributes; key tonics invert with the notes
+{ t "e" "major" { } }
+[ [ [ c4 q , d4 q , ] repeat-twice , e4 h , ] voice
+  dup c4 invert-voice bars>> length
+  swap bars>> length =
+  [ a3 "major" key-change , a4 q , b4 q , cis5 h , ] voice
+  c4 invert-voice bars>> first bar-key
+  [ tonic>> pitch-letter ] [ mode>> ] bi
+  renot-theme c4 invert-voice errors-of ] unit-test
+
+! retrograde inversion composes, and the two operations
+! commute in sounding
+{ t t }
+[ renot-theme dup c4 retrograde-invert-voice >sounding
+  swap c4 invert-voice mirror-sounding =
+  renot-theme dup c4 retrograde-invert-voice >sounding
+  swap retrograde-voice c4 invert-voice >sounding = ]
+unit-test
+
+! score wrappers: pickup/complement mirror re-derives
+! partial, augmentation scales it, inversion inverts the
+! tonic; all validate without errors
+{ 3/4 { } 1/2 { } "g" "g" }
+[ [ c4 q , barline , d4 q , e4 q , f4 q , g4 q , barline ,
+    a4 h. , ] voice 1array treble-staff 1array <score>
+  1/4 pickup retrograde-score
+  [ partial>> ] [ validate-score validation-errors ] bi
+  [ c4 q , barline , d4 q , e4 q , f4 q , g4 q , barline ,
+    a4 q , b4 q , c5 q , d5 q , ] voice
+  1array treble-staff 1array <score> 1/4 pickup
+  2 augment-score
+  [ partial>> ] [ validate-score validation-errors ] bi
+  theme 1array treble-staff 1array <score>
+  e4 invert-score tonic>> pitch-letter
+  theme 1array treble-staff 1array <score>
+  30 diatonic-invert-score tonic>> pitch-letter ] unit-test
+
+! originals are not mutated by any transform; the empty
+! voice is its own transform
+{ t t t 0 }
+[ renot-theme dup >lilypond
+  swap dup retrograde-voice drop >lilypond =
+  renot-theme dup >lilypond
+  swap dup 2 augment-voice drop >lilypond =
+  renot-theme dup >lilypond
+  swap dup c4 invert-voice drop >lilypond =
+  { } f voice-part boa retrograde-voice bars>> length ]
 unit-test

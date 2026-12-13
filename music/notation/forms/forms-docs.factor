@@ -98,13 +98,108 @@ HELP: fold-repeats-score
 { $values { "score" "a score" } { "score'" "the folded score" } }
 { $description "Applies fold-repeats to every voice of every staff and staff group in a score." } ;
 
+HELP: decompose-duration
+{ $values { "duration" "a whole-note fraction" }
+    { "durations" "writable note values" } }
+{ $description "Writes a duration as writable note values (base 1 to 1/64 with up to two dots, the LilyPond projection's set), fewest pieces first and larger pieces preferred: 3/4 is { 3/4 }, 5/16 is { 1/4 1/16 }, 2 is { 7/4 1/4 }. Exact coin change, not greedy. Throws when the duration is not positive, not a multiple of 1/256, or not representable at all (5/256, 1/12); re-notation never approximates a duration." } ;
+
+HELP: rebar-events
+{ $values { "events" "a flat event sequence" }
+    { "meter" "bar duration, whole-note fraction" }
+    { "first-bar" "first bar duration" }
+    { "bars" "a sequence of bars" } }
+{ $description "Re-bars a flat event stream (repeat-sections expand, barline markers are ignored) into bars of meter duration with a first bar of first-bar duration; pass meter twice for no pickup. Notes and chords tie-split at barlines and into writable durations, rests split untied, grace notes stay with the following main note, span-end marks and fermata land on the last piece of a split event, and a tuplet crossing a barline is an error. The final bar may be short." } ;
+
+HELP: retrograde-voice
+{ $values { "voice" "a voice-part" } { "voice'" "the retrograde" } }
+{ $description "Reverses a voice with re-notation: bar durations mirror (a pickup becomes a final short bar), repeat-sections expand first, ties reverse so merged sounding durations are preserved, span marks swap start and end (hairpins also flip cresc/dim, including a hairpin closed by a dynamic), dynamics move with their note, grace notes stay with the main note they precede, and ottava intervals mirror. The first bar's key/time/clef declarations are kept on the new first bar; mid-voice changes and jump signs are dropped, and a D.C./D.S. instruction is an error. The original voice is not mutated." } ;
+
+HELP: augment-voice
+{ $values { "voice" "a voice-part" }
+    { "factor" "a positive rational" }
+    { "voice'" "the augmented voice" } }
+{ $description "Scales every duration by factor and re-bars to the meter inferred from the voice (a time declaration on the first bar, else the most common bar total), tie-splitting at barlines and decomposing into writable durations. A pickup first bar scales with the music and is absorbed into full bars once it reaches the meter; grace durations do not scale; tuplets keep scale and label with inner durations scaled, and a tuplet crossing a re-barred barline is an error. The final bar may be short when the scaled total is not a multiple of the meter. Mid-voice key/time/clef changes and jump signs are dropped; a D.C./D.S. instruction is an error. augment-score takes meter and pickup from the score header instead of inferring them." } ;
+
+HELP: diminish-voice
+{ $values { "voice" "a voice-part" }
+    { "factor" "a positive rational below 1" }
+    { "voice'" "the diminished voice" } }
+{ $description "augment-voice with a factor below 1: durations shrink and re-bar to the same meter. Throws when a shrunk duration is no longer writable." } ;
+
+HELP: invert-voice
+{ $values { "voice" "a voice-part" } { "axis" "an axis pitch" }
+    { "voice'" "the inverted voice" } }
+{ $description "Strict inversion about an axis pitch: every pitch (chord heads, tuplets, repeats, and key-signature tonics included) reflects so the interval from the axis negates in step, semi, and ratio (the ratio is the reciprocal about the axis). Bars, durations, marks, repeats, and jump signs are preserved; the original voice is not mutated." } ;
+
+HELP: diatonic-invert-voice
+{ $values { "voice" "a voice-part" }
+    { "axis-step" "an axis diatonic step (C4 is 28)" }
+    { "voice'" "the inverted voice" } }
+{ $description "Tonal inversion about an axis step: steps reflect, the alter accompanies each pitch, and ratios are re-resolved from the tuning table in the current tonic/tuning context with comma deviation preserved, as in diatonic-transpose-voice, so inversion stays in key where strict inversion would leave it." } ;
+
+HELP: retrograde-invert-voice
+{ $values { "voice" "a voice-part" } { "axis" "an axis pitch" }
+    { "voice'" "the retrograde inversion" } }
+{ $description "Strict inversion about the axis composed with retrograde; the two operations commute in sounding." } ;
+
+HELP: diatonic-retrograde-invert-voice
+{ $values { "voice" "a voice-part" }
+    { "axis-step" "an axis diatonic step" }
+    { "voice'" "the retrograde inversion" } }
+{ $description "Diatonic inversion about the axis step composed with retrograde." } ;
+
+HELP: retrograde-score
+{ $values { "score" "a score" } { "score'" "the retrograde" } }
+{ $description "Applies retrograde-voice to every voice of every staff and staff group, and re-derives the pickup: the new partial is the first bar's duration when it is shorter than the meter (the original final complement), else none, so a pickup whose final bar was full ends with a short final bar, which validation flags. Voices are assumed bar-aligned." } ;
+
+HELP: augment-score
+{ $values { "score" "a score" }
+    { "factor" "a positive rational" }
+    { "score'" "the augmented score" } }
+{ $description "Applies augmentation to every voice with meter and pickup taken from the score header: the pickup scales with the music while it stays below the meter, then is absorbed into full bars and partial clears." } ;
+
+HELP: diminish-score
+{ $values { "score" "a score" }
+    { "factor" "a positive rational below 1" }
+    { "score'" "the diminished score" } }
+{ $description "augment-score with a factor below 1." } ;
+
+HELP: invert-score
+{ $values { "score" "a score" } { "axis" "an axis pitch" }
+    { "score'" "the inverted score" } }
+{ $description "Applies invert-voice to every voice and inverts the score tonic about the axis; the mode name is kept, as transposition keeps it." } ;
+
+HELP: diatonic-invert-score
+{ $values { "score" "a score" }
+    { "axis-step" "an axis diatonic step" }
+    { "score'" "the inverted score" } }
+{ $description "Applies diatonic-invert-voice to every voice and inverts the score tonic about the axis step; the mode name is kept." } ;
+
+HELP: retrograde-invert-score
+{ $values { "score" "a score" } { "axis" "an axis pitch" }
+    { "score'" "the retrograde inversion" } }
+{ $description "Strict inversion about the axis composed with retrograde, at score level." } ;
+
+HELP: diatonic-retrograde-invert-score
+{ $values { "score" "a score" }
+    { "axis-step" "an axis diatonic step" }
+    { "score'" "the retrograde inversion" } }
+{ $description "Diatonic inversion about the axis step composed with retrograde, at score level." } ;
+
 ARTICLE: "music.notation.forms" "Factor Music Words: notation-level forms"
-"The " { $vocab-link "music.notation.forms" } " vocabulary lifts the fixed-form formatters of music.forms from phrases to notation: they operate on voice-part values and preserve spelling, marks, and bar structure, so results still engrave and sound through the two projections. Formatters carry the -notation suffix so both vocabularies can be imported together. Retrograde, augmentation, and inversion are absent by design: at notation level they need re-notation and stay sounding-level operations."
+"The " { $vocab-link "music.notation.forms" } " vocabulary lifts the fixed-form formatters of music.forms from phrases to notation: they operate on voice-part values and preserve spelling, marks, and bar structure, so results still engrave and sound through the two projections. Formatters carry the -notation suffix so both vocabularies can be imported together. Retrograde, augmentation/diminution, and inversion are re-notation transforms: the voice flattens to a slot stream (repeats expanded), transforms, and re-bars with durations decomposed into writable values and ties re-split at barlines; inversion preserves bars exactly."
 { $subsections canon-notation canon-diatonic rondo-notation
     ternary-notation binary-notation variations-notation
     ostinato-notation steps-notation steps-diatonic-notation
     transpose-voice diatonic-transpose-voice delay-voice
     seq-voices voice-append voice-total-beats fold-repeats
-    fold-repeats-score event= bar= } ;
+    fold-repeats-score event= bar= retrograde-voice
+    augment-voice diminish-voice invert-voice
+    diatonic-invert-voice retrograde-invert-voice
+    diatonic-retrograde-invert-voice retrograde-score
+    augment-score diminish-score invert-score
+    diatonic-invert-score retrograde-invert-score
+    diatonic-retrograde-invert-score decompose-duration
+    rebar-events } ;
 
 ABOUT: "music.notation.forms"
