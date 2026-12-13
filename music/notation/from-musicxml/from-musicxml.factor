@@ -27,8 +27,8 @@
 !   file and cannot come back;
 ! - lyrics, harmony/chord symbols, figured bass, print/layout
 !   elements, credit layout, sound tempo, metronome marks,
-!   ornaments, glissando/slide, arpeggiate, and transposing
-!   instrument transposition are ignored (written pitch is
+!   glissando/slide and transposing-instrument
+!   transposition are ignored (written pitch is
 !   taken as sounding pitch);
 ! - beam begin/end become beam-start/beam-end marks, so an
 !   engraver's automatic beaming imports as manual beaming;
@@ -409,6 +409,12 @@ CONSTANT: articulation-names
     H{ { "accent" "accent" } { "strong-accent" "marcato" }
        { "staccato" "staccato" } { "tenuto" "tenuto" } }
 
+! Ornament element names to mark kinds (prall is the
+! MusicXML inverted-mordent).
+CONSTANT: ornament-names
+    H{ { "inverted-mordent" "prall" } { "mordent" "mordent" }
+       { "turn" "turn" } { "trill-mark" "trill" } }
+
 ! Marks from one note's notations element, plus tuplet
 ! start/stop flags. Tie stop is not a model mark (the tie
 ! mark sits on the first note); tied start is.
@@ -436,6 +442,14 @@ CONSTANT: articulation-names
                     ] each ] }
                 { [ name "fermata" = ]
                   [ "fermata" <mark> marks push ] }
+                { [ name "ornaments" = ]
+                  [ el children-tags [| orn |
+                        orn (tag-name) ornament-names at [
+                            <mark> marks push
+                        ] when*
+                    ] each ] }
+                { [ name "arpeggiate" = ]
+                  [ "arpeggio" <mark> marks push ] }
                 { [ name "technical" = ]
                   [ el "fingering" (child-text) [
                         string>number [

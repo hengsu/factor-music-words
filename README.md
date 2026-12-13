@@ -106,6 +106,7 @@ examples/emit-demo.factor        score-to-program emission, Turkish March sizes
 examples/midi-export-demo.factor  Turkish March as just-intonation MIDI
 examples/turkish-march-notation.factor  Turkish March first phrase, authored notation
 examples/turkish-march-full-notation.factor  full Turkish March converted to notation, verified
+examples/bach-invention1-notation.factor  Bach Invention No. 1 (BWV 772) converted, verified
 js/factor.js                (branch factor-js) subset interpreter in JavaScript
 js/index.html               (branch factor-js) self-contained browser demo page
 js/README.md                (branch factor-js) plan and status of the JS experiment
@@ -480,8 +481,7 @@ default-x, credit words) parses with harmony/lyric/print and
 unknown elements ignored. Losses: exact ratios, tuning
 choice, reference pitch, paper and staff-group kind beyond
 PianoStaff/StaffGroup; lyrics, harmony, figured bass,
-layout, metronome, ornaments, glissando, arpeggiate and
-transposition are ignored (unknown elements never crash);
+layout, metronome, glissando and transposition are ignored (unknown elements never crash);
 beams import as manual marks; a direction attaches to the
 next event of its voice; repeat barlines are part-wide, so
 every voice gains the repeat-section; nested tuplets become
@@ -520,6 +520,35 @@ re-emission; after `fold-repeats-score` it is 29,733 bytes,
 collapses the bar count (128 bars per voice to 26/3/3) but
 its endings still carry most of the music, so the program
 shrinks only slightly.
+
+A second real piece validates the model on different ground:
+Bach's Invention No. 1 in C major, BWV 772
+(`examples/bach-invention1-notation.factor`), two-voice
+counterpoint from the Mutopia edition (jeff covey, CC BY-SA
+3.0 typesetting of a public-domain work). The MIDI events
+(458 notes) convert through `music.notation.from-events` with
+sharp-spelling -- the edition's chromatics are exactly fis,
+cis, gis, bes -- under a single C tonic, triadic tuning and
+the edition's one C-major key signature, so comma placement
+comes from C even where the music touches G major, A minor
+and D minor (B flat is the harmonic seventh 7/4). Marks the
+event data cannot carry are restored by position from the
+edition: prall and mordent ornaments (new mark kinds, with
+LilyPond, MusicXML ornaments, ABC decorations and emit
+support; not realized by the performance layer), forced
+naturals, and the final chord's arpeggio and fermata.
+Verification: sounding MATCH against the source per voice
+(RH 240, LH 218), validate-score clean, LilyPond compiles
+with zero warnings, just-intonation MIDI readback MATCH (the
+fermata stretches the final chord), MusicXML round-trip
+MATCH on sounding, spelling and mark kinds, and emit
+round-trip MATCH with byte-identical re-emission (4,740
+bytes, 66 lines). Two gaps showed up: voice 2 changes to
+treble clef mid-bar in bar 9, where this model only heads a
+bar with a clef change (the change is placed at the bar head;
+there is no cross-staff voice), and `from-events` could not
+write a whole note or dotted half (its standard lengths now
+include both).
 
 The interval algebra itself (compose/transpose/pitch-interval as
 componentwise operations on the triple) is also stated and proved
@@ -807,8 +836,15 @@ MusicXML は記譜モデルへの逆向き入力
 持ち、評価すると等しい楽譜を再構成し、再出力はバイト単位で
 一致します。トルコ行進曲全曲では30,621バイト・406行、
 繰り返しを畳んだ後では29,733バイト・375行で、発音・綴り・
-LilyPond の一致をデモで検証済みです。設計は NOTATION-DESIGN.md に
-まとめています。
+LilyPond の一致をデモで検証済みです。2曲目の実証として
+バッハ「インヴェンション第1番」BWV 772（Mutopia 版、CC BY-SA
+3.0）も変換し、発音（右手240・左手218）・MusicXML 往復・
+emit 往復・純正律 MIDI 読み戻しが一致し、LilyPond は警告ゼロで
+コンパイルできます。装飾記号 prall／mordent／turn／trill と
+arpeggio を記号として追加しました（演奏実現はしません）。
+左手声部が9小節目の途中でト音記号へ変わる箇所は、小節頭の
+音部記号変更しか持たない現モデルの不足として記録しています。
+設計は NOTATION-DESIGN.md にまとめています。
 Meta社のMuseが作成しました。
 発想の元は Reasonably Polymorphic の記事「An Overview of an Ambitious
 Music Project」です（リンクは上の Credits and references を参照）。

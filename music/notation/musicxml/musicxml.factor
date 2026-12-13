@@ -487,6 +487,14 @@ CONSTANT: accidental-names
         out
     ] map-index concat ;
 
+! Ornament marks: prall is MusicXML inverted-mordent.
+:: (ornaments>xml) ( marks -- string )
+    { { "prall" "inverted-mordent" } { "mordent" "mordent" }
+      { "turn" "turn" } { "trill" "trill-mark" } }
+    [ first marks swap has-mark? ] filter
+    [ second "<" swap append "/>" append ] map concat :> inner
+    inner empty? [ "" ] [ "ornaments" inner (el) ] if ;
+
 :: (articulations>xml) ( marks -- string )
     { { "accent" "accent" } { "marcato" "strong-accent" }
       { "staccato" "staccato" } { "tenuto" "tenuto" } }
@@ -500,6 +508,7 @@ CONSTANT: accidental-names
     start? [ out "<tied type=\"start\"/>" append out! ] when
     out marks (slur>xml) append out!
     out tuplets (tuplet-notations>xml) append out!
+    out marks (ornaments>xml) append out!
     marks "fingering" find-mark [
         out "<technical><fingering>" append
         swap value>> number>string append
@@ -508,6 +517,8 @@ CONSTANT: accidental-names
     out marks (articulations>xml) append out!
     marks "fermata" has-mark?
     [ out "<fermata/>" append out! ] when
+    marks "arpeggio" has-mark?
+    [ out "<arpeggiate/>" append out! ] when
     out empty? [ "" ] [ "notations" out (el) ] if ;
 
 :: (gcd2) ( a b -- g ) b 0 = [ a ] [ b a b mod (gcd2) ] if ;

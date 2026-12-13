@@ -257,3 +257,18 @@ IN: music.notation.from-musicxml.tests
     [ drop t ] recover ;
 
 { t t t t t } [ marks-check ] unit-test
+
+! ornament and arpeggio marks round-trip (prall via
+! inverted-mordent)
+: ornament-score ( -- score )
+    [ b4 e prall , c5 e. mordent , d4 q turn , e4 q trill ,
+      [ c4 , e4 , g4 , ] cmn-raw chord w arpeggio fermata , ]
+    voice 1array treble-staff 1array <score> { 4 4 } >>time ;
+
+:: ornament-check ( -- a b )
+    ornament-score :> orig
+    orig roundtrip :> back
+    orig back sounding-eq?
+    orig mark-kinds back mark-kinds = ;
+
+{ t t } [ ornament-check ] unit-test

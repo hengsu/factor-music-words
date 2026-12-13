@@ -674,6 +674,7 @@ PRIVATE>
 
 CONSTANT: known-mark-kinds
     { "tie" "tenuto" "staccato" "accent" "marcato" "fermata"
+      "prall" "mordent" "turn" "trill" "arpeggio"
       "slur-start" "slur-end" "phrase-slur-start"
       "phrase-slur-end" "cresc-start" "cresc-end" "dim-start"
       "dim-end" "beam-start" "beam-end" "pedal-start"

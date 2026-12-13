@@ -71,6 +71,13 @@ PRIVATE>
 : accent ( event -- event' ) "accent" <mark> (add-mark) ;
 : marcato ( event -- event' ) "marcato" <mark> (add-mark) ;
 : fermata ( event -- event' ) "fermata" <mark> (add-mark) ;
+! Ornaments are marks only: no projection realizes them
+! (the performance layer does not play pralls or trills).
+: prall ( event -- event' ) "prall" <mark> (add-mark) ;
+: mordent ( event -- event' ) "mordent" <mark> (add-mark) ;
+: turn ( event -- event' ) "turn" <mark> (add-mark) ;
+: trill ( event -- event' ) "trill" <mark> (add-mark) ;
+: arpeggio ( event -- event' ) "arpeggio" <mark> (add-mark) ;
 : tie ( event -- event' ) "tie" <mark> (add-mark) ;
 : slur-start ( event -- event' ) "slur-start" <mark> (add-mark) ;
 : slur-end ( event -- event' ) "slur-end" <mark> (add-mark) ;

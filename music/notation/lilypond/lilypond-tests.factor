@@ -260,3 +260,9 @@ unit-test
   >lilypond-cents ] unit-test
 
 [ [ e4 q , ] cmn -1 >lilypond-cents-with ] must-fail
+
+! ornament and arpeggio marks
+{ "b'8\\prall c''8.\\mordent d'4\\turn e'4\\trill <c' e' g'>1\\arpeggio\\fermata" }
+[ [ b4 e prall , c5 e. mordent , d4 q turn , e4 q trill ,
+    [ c4 , e4 , g4 , ] cmn-raw chord w arpeggio fermata , ]
+  cmn >lilypond ] unit-test

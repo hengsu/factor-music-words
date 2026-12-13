@@ -150,11 +150,13 @@ TUPLE: note-group start end midis bar lane ;
     midi alter - letter natural-semis nth - 12 /i 1 - :> octave
     octave 7 * letter + midi 60 - spelled ;
 
-! Standard lengths in ticks, longest first: half, dotted
-! quarter, quarter, dotted eighth, eighth, dotted 16th, 16th,
-! dotted 32nd, 32nd (scaled by ticks-per-quarter).
+! Standard lengths in ticks, longest first: whole, dotted
+! half, half, dotted quarter, quarter, dotted eighth,
+! eighth, dotted 16th, 16th, dotted 32nd, 32nd (scaled by
+! ticks-per-quarter). Segments are clipped to their bar, so
+! a whole note only appears in a bar at least that long.
 :: standard-lengths ( config -- lengths )
-    { 2 3/2 1 3/4 1/2 3/8 1/4 3/16 1/8 }
+    { 4 3 2 3/2 1 3/4 1/2 3/8 1/4 3/16 1/8 }
     [ config ticks-per-quarter>> * ] map ;
 
 :: decompose ( config ticks -- pieces )

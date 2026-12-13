@@ -157,6 +157,9 @@ CONSTANT: mark-words
     H{ { "tie" "tie" } { "tenuto" "tenuto" }
        { "staccato" "staccato" } { "accent" "accent" }
        { "marcato" "marcato" } { "fermata" "fermata" }
+       { "prall" "prall" } { "mordent" "mordent" }
+       { "turn" "turn" } { "trill" "trill" }
+       { "arpeggio" "arpeggio" }
        { "slur-start" "slur-start" } { "slur-end" "slur-end" }
        { "phrase-slur-start" "phrase-slur-start" }
        { "phrase-slur-end" "phrase-slur-end" }

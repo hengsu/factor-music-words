@@ -1,4 +1,4 @@
-USING: kernel music.notation.from-events music.notation.lilypond
+USING: accessors kernel music.notation.from-events music.notation.lilypond
        music.notation.model music.notation.sounding sequences
        tools.test ;
 IN: music.notation.from-events.tests
@@ -54,3 +54,17 @@ unit-test
   [ drop dup 12 mod 3 = [ drop 2 -1 ] [ 0 sharp-spelling ] if ]
   f <event-config> event-bars>voices first >lilypond ]
 unit-test
+
+! a full-bar note in 4/4 is a whole note, not tied halves;
+! a dotted half is one piece too
+{ "c''1" }
+[ { { { 0 72 1536 } } }
+  [ sharp-spelling ] f <event-config>
+  1536 >>bar-ticks 1536 >>pickup-ticks
+  event-bars>voices first >lilypond ] unit-test
+
+{ "c''2. r4" }
+[ { { { 0 72 1152 } } }
+  [ sharp-spelling ] f <event-config>
+  1536 >>bar-ticks 1536 >>pickup-ticks
+  event-bars>voices first bars>> first >lilypond ] unit-test

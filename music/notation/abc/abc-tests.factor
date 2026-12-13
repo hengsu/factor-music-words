@@ -142,3 +142,9 @@ unit-test
 ! a quarter-tone alter cannot be spelled in ABC: throw,
 ! do not round to a semitone
 [ [ cih4 q , ] voice one-voice-score >abc ] must-fail
+
+! ornament decorations
+{ t }
+[ [ b4 e prall , c5 e. mordent , d4 q turn , e4 q trill , ]
+  voice one-voice-score >abc
+  "!prall!" swap subseq? ] unit-test

@@ -89,6 +89,9 @@ CONSTANT: base-durations
                 { "tenuto" "--" } { "staccato" "-." }
                 { "accent" "->" } { "marcato" "-^" }
                 { "fermata" "\\fermata" }
+                { "prall" "\\prall" } { "mordent" "\\mordent" }
+                { "turn" "\\turn" } { "trill" "\\trill" }
+                { "arpeggio" "\\arpeggio" }
                 { "slur-start" "(" } { "slur-end" ")" }
                 { "phrase-slur-start" "\\(" }
                 { "phrase-slur-end" "\\)" }

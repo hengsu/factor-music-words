@@ -141,3 +141,13 @@ DEFER: event-pitches
   program "fifth-chain-tuning" contains?
   program run-emitted >sounding original >sounding = ]
 unit-test
+
+! Ornament and arpeggio marks emit as modifier words.
+{ t t }
+[| | [ b4 e prall , c5 e. mordent ,
+       [ c4 , e4 , g4 , ] cmn-raw chord w arpeggio fermata , ]
+  voice 1array treble-staff 1array <score> :> original
+  original score>factor-program :> program
+  program "prall" contains?
+  program run-emitted >lilypond original >lilypond = ]
+unit-test

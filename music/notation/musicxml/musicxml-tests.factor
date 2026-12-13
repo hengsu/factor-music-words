@@ -318,3 +318,14 @@ unit-test
   swap dup "<accidental>three-quarters-flat</accidental>"
   contains?
   swap "<alter>1</alter>" contains? ] unit-test
+
+! ornament marks: prall is inverted-mordent; arpeggiate
+{ t t t t t }
+[ [ b4 e prall , c5 e. mordent , d4 q turn , e4 q trill ,
+    [ c4 , e4 , g4 , ] cmn-raw chord w arpeggio fermata , ]
+  xml-of
+  dup "<ornaments><inverted-mordent/></ornaments>" contains?
+  swap dup "<ornaments><mordent/></ornaments>" contains?
+  swap dup "<ornaments><turn/></ornaments>" contains?
+  swap dup "<ornaments><trill-mark/></ornaments>" contains?
+  swap "<arpeggiate/>" contains? ] unit-test
