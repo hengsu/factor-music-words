@@ -204,3 +204,17 @@ unit-test
     [ c3 q , barline , c3 q , ] voice 1array bass-staff
     2array piano-staff 1array <score> ]
   call fold-repeats-score >lilypond ] unit-test
+
+! key signatures transpose with the voice (strict: A major up
+! a fifth is E major; diatonic shift keeps the mode)
+{ "e" "major" }
+[ [ a3 "major" key-change , a4 q , ] voice
+  fifth-interval transpose-voice bars>> first bar-key
+  [ tonic>> pitch-letter ] [ mode>> ] bi ]
+unit-test
+
+! bars differing only in key signature do not fold together
+{ 2 }
+[ [ a4 q , barline , a3 "major" key-change , a4 q , ] voice
+  fold-repeats bars>> length ]
+unit-test

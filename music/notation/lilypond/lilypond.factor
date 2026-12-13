@@ -185,16 +185,73 @@ DEFER: (event>lilypond)
         [ drop "" ]
     } cond ;
 
-: (bar>lilypond) ( bar -- string )
-    events>> (events>lilypond) ;
+: (key-signature>lilypond) ( key -- string )
+    "\\key " swap [ tonic>> (pitch-name) ] [ mode>> ] bi
+    " \\" glue append " " append ;
+
+! A bar renders its key change (from the bar's own attributes
+! or the staff key-map override) before its events, unless it
+! repeats the signature already in force.
+:: (bar>lilypond) ( bar effective current -- string key' )
+    "" :> prefix! current :> current'!
+    effective [
+        current [ effective current key=? ] [ f ] if not [
+            effective (key-signature>lilypond) prefix!
+            effective current'!
+        ] when
+    ] when
+    prefix bar events>> (events>lilypond) append
+    dup " " tail? [ but-last ] when current' ;
+
+! key-map is an assoc of bar index to key change this voice
+! must emit (staff rendering), or f to emit each bar's own key
+! change (standalone voice). The distinction matters: in a
+! staff, a voice whose key change another voice emits must
+! stay silent, not fall back to its own bar attribute.
+:: (voice-bars>lilypond) ( voice key-map initial-key -- string )
+    initial-key :> current!
+    voice bars>> [| bar index |
+        key-map [ index key-map at ] [ bar bar-key ] if :> key
+        bar key current (bar>lilypond) current!
+    ] map-index " | " join ;
 
 : (voice>lilypond) ( voice -- string )
-    bars>> [ (bar>lilypond) ] map " | " join ;
+    f f (voice-bars>lilypond) ;
 
-:: (staff>lilypond) ( staff context -- string )
+! Key changes are staff-wide in LilyPond: collect them from
+! every voice by bar index (conflicting signatures at one bar
+! are an error), and let the earliest voice that reaches each
+! bar emit it, so a multi-voice staff prints it once.
+:: (staff-key-maps) ( staff -- maps )
+    H{ } clone :> union
+    staff voices>> [| voice |
+        voice bars>> [| bar index |
+            bar bar-key :> key
+            key [
+                index union at :> existing
+                existing [
+                    existing key key=?
+                    [ "conflicting key changes in staff" throw ]
+                    unless
+                ] [ key index union set-at ] if
+            ] when
+        ] each-index
+    ] each
+    staff voices>> [| voice vindex |
+        H{ } clone :> own
+        union [| index key |
+            staff voices>> [ bars>> length index > ] find drop
+            vindex = [ key index own set-at ] when
+        ] assoc-each
+        own
+    ] map-index ;
+
+:: (staff>lilypond) ( staff context initial-key -- string )
     "\\new Staff { \\clef " staff clef>> append " " append
     context append :> prefix
-    staff voices>> [ (voice>lilypond) ] map :> voices
+    staff (staff-key-maps) :> key-maps
+    staff voices>> key-maps zip
+    [ first2 initial-key (voice-bars>lilypond) ] map :> voices
     voices length 1 = [
         "{ " voices first append " }" append
     ] [
@@ -204,8 +261,7 @@ DEFER: (event>lilypond)
     ] if " }" append prefix swap append ;
 
 :: (key>lilypond) ( score -- string )
-    "\\key " score tonic>> (pitch-name) append
-    " \\" append score mode>> append " " append ;
+    score score-key (key-signature>lilypond) ;
 
 :: (time>lilypond) ( score -- string )
     score time>> [
@@ -222,14 +278,24 @@ DEFER: (event>lilypond)
 
 DEFER: (score-item>lilypond)
 
-:: (staff-group>lilypond) ( group context -- string )
+:: (staff-group>lilypond) ( group context initial-key -- string )
     "\\new " group kind>> append " << " append
-    group staves>> [ context (score-item>lilypond) ] map
-    " " join append " >>" append ;
+    group staves>> [| item |
+        item context initial-key (score-item>lilypond)
+    ] map " " join append " >>" append ;
 
-: (score-item>lilypond) ( item context -- string )
-    over staff-group?
-    [ (staff-group>lilypond) ] [ (staff>lilypond) ] if ;
+:: (score-item>lilypond) ( item context initial-key -- string )
+    item staff-group?
+    [ item context initial-key (staff-group>lilypond) ]
+    [ item context initial-key (staff>lilypond) ] if ;
+
+:: (score>lilypond) ( score -- string )
+    score [ (key>lilypond) ] [ (time>lilypond) ]
+    [ (partial>lilypond) ] tri append append :> context
+    score score-key :> initial-key
+    score staves>> [| item |
+        item context initial-key (score-item>lilypond)
+    ] map "\n" join ;
 
 PRIVATE>
 
@@ -237,15 +303,11 @@ PRIVATE>
 ! sequence of events.
 : >lilypond ( x -- string )
     {
-        { [ dup score? ]
-          [ [ staves>> ]
-            [ [ (key>lilypond) ] [ (time>lilypond) ]
-              [ (partial>lilypond) ] tri append append ] bi
-            [ (score-item>lilypond) ] curry map "\n" join ] }
-        { [ dup staff-group? ] [ "" (staff-group>lilypond) ] }
-        { [ dup staff? ] [ "" (staff>lilypond) ] }
+        { [ dup score? ] [ (score>lilypond) ] }
+        { [ dup staff-group? ] [ "" f (staff-group>lilypond) ] }
+        { [ dup staff? ] [ "" f (staff>lilypond) ] }
         { [ dup voice-part? ] [ (voice>lilypond) ] }
-        { [ dup bar? ] [ (bar>lilypond) ] }
+        { [ dup bar? ] [ dup bar-key f (bar>lilypond) drop ] }
         { [ dup sequence? ] [ (events>lilypond) ] }
         [ (event>lilypond) ]
     } cond ;

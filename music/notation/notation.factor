@@ -142,6 +142,16 @@ PRIVATE>
 
 : barline ( -- barline-marker ) barline-marker new ;
 
+! key-change declares a new key signature from the bar it
+! stands at the head of: [ ... , barline , a3 "major"
+! key-change , cis5 q , ... ] voice. It must sit at a bar
+! boundary (start of the stream or right after barline).
+! Engraving and accidental display follow the new signature
+! from that bar on; pitch ratios and the tonic/tuning context
+! are untouched -- a key-signature change is a notation event,
+! not a tonic shift. Only the tonic spelling matters.
+: key-change ( tonic mode -- marker ) key-change-marker boa ;
+
 ! --- normalization ---
 ! Duration inheritance: an event with no explicit duration takes
 ! the most recent explicit one. Nested groups inherit at entry;
@@ -194,23 +204,49 @@ PRIVATE>
 
 <PRIVATE
 
+! Fold state is { bars current key }: a key-change marker at a
+! bar boundary sets the pending key, which the next bar
+! carries in its attributes. A second marker at the same
+! boundary replaces the first.
+:: (make-bar) ( events key -- bar )
+    events f bar boa key [ bar-with-key ] when* ;
+
 :: (fold-step) ( state event -- state' )
-    state first2 :> bars :> current
-    event barline-marker? [
-        { } bars current f bar boa suffix 2array
-    ] [
-        current event suffix bars 2array
-    ] if ;
+    state first3 :> key :> current :> bars
+    {
+        { [ event barline-marker? ]
+          [ bars current key (make-bar) suffix { } f 3array ] }
+        { [ event key-change-marker? ]
+          [ current empty?
+            [ "key-change must be at a bar boundary" throw ]
+            unless
+            bars current
+            event tonic>> event mode>> key-signature boa 3array ] }
+        [ bars current event suffix key 3array ]
+    } cond ;
 
 :: (finish-bars) ( state -- bars )
-    state first2 :> bars :> current
-    current empty? bars empty? not and
-    [ bars ] [ bars current f bar boa suffix ] if ;
+    state first3 :> key :> current :> bars
+    current empty? bars empty? not and [
+        key [ "key-change with no following bar" throw ] when
+        bars
+    ] [ bars current key (make-bar) suffix ] if ;
 
 PRIVATE>
 
 : fold-bars ( events -- bars )
-    { { } { } } [ (fold-step) ] reduce (finish-bars) ;
+    { { } { } f } [ (fold-step) ] reduce (finish-bars) ;
+
+! key-change-at sets the key signature taking effect at bar
+! index of an already-built voice (programmatic counterpart of
+! the key-change authoring marker, for converted scores).
+:: key-change-at ( voice index tonic mode -- voice' )
+    voice clone
+    voice bars>> clone :> bars
+    index bars nth
+    tonic mode key-signature boa bar-with-key
+    index bars set-nth
+    bars >>bars ;
 
 : voice ( quot: ( -- ) -- voice-part )
     cmn fold-bars f voice-part boa ; inline

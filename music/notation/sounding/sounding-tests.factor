@@ -55,3 +55,11 @@ unit-test
 ! one per playing, matching the LilyPond volta count)
 { { { 0 1 1 } { 1 1 1 } } }
 [ [ [ c4 q , ] repeat-twice , ] voice >sounding ] unit-test
+
+! key change does not change sounding: ratios are already
+! resolved, the signature is engraving state only
+{ t }
+[ [ a4 q , barline , a3 "major" key-change , cis5 q , ] voice
+  >sounding
+  [ a4 q , barline , cis5 q , ] voice >sounding = ]
+unit-test

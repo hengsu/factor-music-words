@@ -93,3 +93,26 @@ unit-test
 ! (repeat-twice is two empty alternatives)
 { "\\repeat volta 2 { c'4 }" }
 [ [ [ c4 q , ] repeat-twice , ] voice >lilypond ] unit-test
+
+! key change at a bar boundary; diatonic notes need no
+! accidental marks (LilyPond decides display from \\key)
+{ "a'4 | \\key a \\major cis''4 fis''4 | \\key a \\minor c''4" }
+[ [ a4 q , barline , a3 "major" key-change , cis5 q , fis5 ,
+    barline , a3 "minor" key-change , c5 q , ] voice
+  >lilypond ]
+unit-test
+
+! multi-voice staff prints the change once, in the first
+! voice, even when both voices declare it; a change equal to
+! the score header signature is suppressed
+{ "\\new Staff { \\clef treble \\key a \\minor \\time 4/4 << { a'4 | \\key a \\major cis''4 } \\\\ { a2 | a2 } >> }" }
+[ [ a4 q , barline , a3 "major" key-change , cis5 q , ] voice
+  [ a3 h , barline , a3 "major" key-change , a3 h , ] voice
+  2array treble-staff 1array <score>
+  a3 >>tonic "minor" >>mode >lilypond ]
+unit-test
+
+{ "\\new Staff { \\clef treble \\key a \\minor \\time 4/4 { a'4 } }" }
+[ [ a3 "minor" key-change , a4 q , ] voice 1array treble-staff
+  1array <score> a3 >>tonic "minor" >>mode >lilypond ]
+unit-test

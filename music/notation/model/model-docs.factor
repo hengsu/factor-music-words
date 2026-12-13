@@ -39,6 +39,13 @@ HELP: bar-total
 { $values { "bar" "a bar" } { "duration" "real time in whole-note units" } }
 { $description "Total real duration of a bar: tuplet scaling applied, grace notes excluded. Compare against the time signature to validate." } ;
 
+HELP: key-signature
+{ $class-description "A key signature: tonic spelling (a pitch, letter and alter only) plus mode name. The score carries the initial one; a mid-score change sits in the attributes of the bar where it takes effect under the \"key\" key (bar-key reads it, bar-with-key sets it). key-fifths derives the sharps/flats count. It does not move the tonic or re-resolve ratios." } ;
+
+HELP: bar-key
+{ $values { "bar" "a bar" } { "key/f" "key change at this bar, or f" } }
+{ $description "The key-signature change taking effect at this bar, or f." } ;
+
 HELP: staff-group
 { $class-description "A bundle of staves engraving as one unit, e.g. kind PianoStaff for a grand staff. A score's staves sequence may mix staff and staff-group values; its partial slot holds the pickup duration or f." } ;
 
@@ -52,6 +59,6 @@ HELP: voice-events
 
 ARTICLE: "music.notation.model" "Factor Music Words: notation model"
 "The " { $vocab-link "music.notation.model" } " vocabulary is the canonical score model for the notation DSL: score, staff, staff-group, voice-part, bar, events (note-event, chord-event, rest-event, tuplet-group, repeat-section), note-head, mark, pitch, and interval. Authoring quotations execute into these tuples; " { $vocab-link "music.notation.lilypond" } " and " { $vocab-link "music.notation.sounding" } " are projections out of them. Nothing here knows about a rendering target."
-{ $subsections pitch interval transpose compose pitch-interval pitch-alter pitch-cents-deviation spans-valid? bar-total staff-group spacer-event? voice-events } ;
+{ $subsections pitch interval transpose compose pitch-interval pitch-alter pitch-cents-deviation spans-valid? bar-total key-signature bar-key staff-group spacer-event? voice-events } ;
 
 ABOUT: "music.notation.model"

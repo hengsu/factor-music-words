@@ -83,3 +83,28 @@ unit-test
   [ c6 q ottava-up , c5 ottava-end , ] cmn spans-valid?
   [ c6 q ottava-up , c5 , ] cmn spans-valid? ]
 unit-test
+
+! key-change folds into the attributes of the bar it heads;
+! a second marker at the same boundary replaces the first
+{ f "a" "major" 3 }
+[ [ a4 q , barline , a3 "major" key-change , cis5 q , ] voice
+  bars>> [ bar-key ] map
+  dup first swap second
+  [ tonic>> pitch-letter ] [ mode>> ] [ key-fifths ] tri ]
+unit-test
+
+{ "minor" }
+[ [ a3 "major" key-change , a3 "minor" key-change , a4 q , ]
+  voice bars>> first bar-key mode>> ]
+unit-test
+
+! key-change mid-bar is rejected
+[ [ a4 q , a3 "major" key-change , cis5 q , ] voice ] must-fail
+
+! key-change-at sets a bar key on a built voice, original intact
+{ f "major" }
+[ [ a4 q , barline , cis5 q , ] voice
+  dup 1 a3 "major" key-change-at
+  [ bars>> second bar-key ]
+  [ bars>> second bar-key mode>> ] bi* ]
+unit-test

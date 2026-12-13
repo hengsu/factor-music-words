@@ -8,10 +8,13 @@
 ! the right hand. In the left hand pitch class 3 is E flat
 ! (F-major episode and the chromatic Eb in the A-major octave
 ! episode), except in bars 32-39 (the A-major Alberti phrase)
-! where it is D sharp. The score keeps one key signature
-! (A minor, no sharps or flats): the model has no mid-piece
-! key-signature changes, so A-major sections print accidentals
-! instead of a three-sharp signature. Ratios resolve under a
+! where it is D sharp. Key signature follows the standard
+! edition: A minor (no sharps or flats) for the refrain and
+! the C-major/F-major episodes, three sharps for the A-major
+! sections. In bar-container indices (0 is the pickup) the
+! changes fall at 24 (A major octave episode), 64 (A-minor
+! refrain returns) and 88 (A major to the end) -- exactly
+! where C sharp enters, leaves, and re-enters the data.
 ! single A tonic (triadic tuning), which anchors A4 = 440 in
 ! the MIDI export; C-major and F-major passages take their
 ! comma placement from A, e.g. F is 4/3 and Eb is 32/27 while
@@ -48,11 +51,21 @@ USE: turkish-march
         bar 32 >= bar 40 < and [ 1 1 ] [ 2 -1 ] if
     ] [ midi bar sharp-spelling ] if ;
 
+! Key-signature changes at the A-major sections and the
+! A-minor return (see header). Every voice carries them;
+! engraving prints each once per staff.
+: with-key-changes ( voices -- voices' )
+    [ 24 a3 "major" key-change-at
+      64 a3 "minor" key-change-at
+      88 a3 "major" key-change-at ] map ;
+
 : rh-voices ( -- voices )
-    rh [ rh-spelling ] a3 <event-config> event-bars>voices ;
+    rh [ rh-spelling ] a3 <event-config> event-bars>voices
+    with-key-changes ;
 
 : lh-voices ( -- voices )
-    lh [ lh-spelling ] a3 <event-config> event-bars>voices ;
+    lh [ lh-spelling ] a3 <event-config> event-bars>voices
+    with-key-changes ;
 
 : piece ( -- score )
     rh-voices treble-staff

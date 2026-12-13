@@ -157,3 +157,29 @@ unit-test
 [ [ [ a4 q , b4 q , ] [ c5 h , ] [ d5 h , ] repeat-volta , ]
   xml-of musicxml>score ]
 unit-test
+
+! key change mid-score: attributes/key in the measure, and
+! accidental display follows the new signature (cis/fis print
+! no accidental in A major, c/f naturals do)
+{ t t t t }
+[ [ a4 q , cis5 q , barline , a3 "major" key-change ,
+    cis5 q , fis5 q , c5 q , f5 q , ] voice one-voice-score
+  a3 >>tonic "minor" >>mode >musicxml
+  dup "<attributes><key><fifths>3</fifths><mode>major</mode></key></attributes>"
+  contains?
+  swap dup "<step>C</step><alter>1</alter><octave>5</octave></pitch><duration>1920</duration><voice>1</voice><type>quarter</type><staff>1</staff>"
+  contains?
+  swap dup "<accidental>natural</accidental>" contains?
+  swap "<accidental>sharp</accidental>" contains? ]
+unit-test
+
+! forced and cautionary accidentals still print after a
+! key change that makes them diatonic
+{ t t }
+[ [ a3 "major" key-change , cis5 q forced-accidental ,
+    fis5 q cautionary-accidental , ] voice one-voice-score
+  a3 >>tonic "minor" >>mode >musicxml
+  dup "<accidental>sharp</accidental>" contains?
+  swap "<accidental cautionary=\"yes\" parentheses=\"yes\">sharp</accidental>"
+  contains? ]
+unit-test

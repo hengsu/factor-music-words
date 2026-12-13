@@ -69,3 +69,15 @@ IN: music.notation.midi.tests
 ! grace notes are excluded
 { 1 } [ [ d4 e grace , c4 q , ] voice one-voice-score
         >midi-bytes note-on-channels length ] unit-test
+
+: contains-bytes? ( bytes fragment -- ? ) swap subseq? ;
+
+! key signature meta events: initial A minor (0, minor) at
+! tick 0, A major (3, major) after one quarter (960 ticks,
+! VLQ 135 64) in the conductor track
+{ t t }
+[ [ a4 q , barline , a3 "major" key-change , cis5 h , ] voice
+  one-voice-score a3 >>tonic "minor" >>mode >midi-bytes
+  dup B{ 255 89 2 0 1 } contains-bytes?
+  swap B{ 135 64 255 89 2 3 0 } contains-bytes? ]
+unit-test

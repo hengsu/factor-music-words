@@ -302,6 +302,13 @@ including what is deliberately not done (retrograde/augmentation
 need re-notation), are in `NOTATION-DESIGN.md`. Ottava spans
 (`ottava-up`/`ottava-down`/`n ottava-start` … `ottava-end`) keep
 the model pitch sounding and shift only the engraved display.
+Key signatures can change mid-score: `a3 "major" key-change ,`
+at a bar boundary folds into that bar's attributes and drives
+the LilyPond `\key`, the MusicXML attributes/key and accidental
+display, and the MIDI key-signature meta event, without
+touching resolved ratios or the tonic context. The full
+Turkish March example uses it for the A-major sections
+(three sharps) against the A-minor refrain.
 Where MusicXML can carry only the spelling, `>midi-bytes`
 (`music.notation.midi`) makes the sounding projection audible:
 a format 1 Standard MIDI File whose per-channel pitch bends

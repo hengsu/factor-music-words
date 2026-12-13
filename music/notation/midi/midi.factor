@@ -247,22 +247,52 @@ PRIVATE>
     first2 { 1 2 4 8 16 32 64 } index 24 8 4array
     B{ 255 88 4 } swap >byte-array append ;
 
-CONSTANT: letter-fifths { 0 2 4 -1 1 3 5 }
-CONSTANT: mode-fifths
-    H{ { "major" 0 } { "ionian" 0 } { "lydian" 1 }
-       { "mixolydian" -1 } { "dorian" -2 } { "minor" -3 }
-       { "aeolian" -3 } { "phrygian" -4 } { "locrian" -5 } }
-
-:: (key-fifths) ( score -- n )
-    score tonic>> :> tonic
-    tonic step>> 7 floored-mod letter-fifths nth
-    tonic pitch-alter 7 * +
-    score mode>> mode-fifths at 0 or + -7 7 clamp ;
-
-:: (key-sig-bytes) ( score -- bytes )
-    score (key-fifths) dup 0 < [ 256 + ] when
-    score mode>> { "minor" "aeolian" } member? 1 0 ?
+:: (key-sig-bytes) ( key -- bytes )
+    key key-fifths -7 7 clamp dup 0 < [ 256 + ] when
+    key mode>> { "minor" "aeolian" } member? 1 0 ?
     2array B{ 255 89 2 } swap >byte-array append ;
+
+! Expanded bar duration in beats (repeats play every
+! alternative), for key-change tick positions.
+DEFER: (expanded-beats)
+
+:: (event-beats) ( event -- beats )
+    {
+        { [ event grace-event? ] [ 0 ] }
+        { [ event tuplet-group? ]
+          [ event events>> [ (event-beats) ] map sum
+            event scale>> * ] }
+        { [ event repeat-section? ]
+          [ event body>> [ (event-beats) ] map sum :> body
+            event alternatives>>
+            [ [ (event-beats) ] map sum body + ] map sum ] }
+        { [ event note-event? event chord-event? or
+            event rest-event? or ]
+          [ event duration>> 4 * ] }
+        [ 0 ]
+    } cond ;
+
+! Key changes from every voice as { tick key } pairs,
+! deduplicated by tick; voices must agree at a tick.
+:: (key-changes) ( score -- pairs )
+    H{ } clone :> table
+    score (score-voices) [| voice |
+        0 :> onset!
+        voice bars>> [| bar |
+            bar bar-key :> key
+            key [
+                onset (ticks) :> tick
+                tick table at :> existing
+                existing [
+                    existing key key=?
+                    [ "conflicting key changes" throw ] unless
+                ] [ key tick table set-at ] if
+            ] when
+            onset bar events>> [ (event-beats) ] map sum +
+            onset!
+        ] each
+    ] each
+    table >alist [ first ] sort-by ;
 
 ! RPN pitch-bend range (+-2 semitones, 0 cents) and program 0,
 ! so playback does not depend on synth defaults.
@@ -281,8 +311,12 @@ CONSTANT: mode-fifths
 :: (conductor-events) ( score bpm channels -- events )
     0 0 bpm (tempo-bytes) track-event boa
     0 1 score time>> (time-sig-bytes) track-event boa
-    0 2 score (key-sig-bytes) track-event boa
+    0 2 score score-key (key-sig-bytes) track-event boa
     3array
+    score (key-changes) [| pair |
+        pair first 3 pair second (key-sig-bytes)
+        track-event boa
+    ] map append
     channels [ (channel-setup) ] map concat append ;
 
 : (header) ( ntracks -- bytes )

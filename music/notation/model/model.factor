@@ -26,6 +26,17 @@ TUPLE: rest-event duration marks ;
 TUPLE: tuplet-group events scale label ;
 TUPLE: repeat-section body alternatives ;
 TUPLE: barline-marker ;
+! A key signature: tonic spelling (a pitch; only letter and
+! alter matter) plus mode name. The score tuple carries the
+! initial one as its tonic/mode slots; a mid-score change is
+! stored in the attributes of the bar where it takes effect,
+! under the "key" key. Engraving and accidental display follow
+! it from that bar on. It is not a tonic shift: pitches already
+! resolved keep their ratios (NOTATION-DESIGN.md s.3-4).
+TUPLE: key-signature tonic mode ;
+! Authoring marker, folded into bar attributes by voice
+! normalization, like barline-marker folds into bars.
+TUPLE: key-change-marker tonic mode ;
 TUPLE: bar events attributes ;
 TUPLE: voice-part bars stem ;
 TUPLE: staff clef voices ;
@@ -62,6 +73,41 @@ CONSTANT: letter-names "cdefgab"
     step>> 7 floored-mod letter-names nth 1string ;
 
 : pitch-octave ( pitch -- n ) step>> step-octave ;
+
+! --- key signatures ---
+
+CONSTANT: letter-fifths { 0 2 4 -1 1 3 5 }
+CONSTANT: mode-fifths-offsets
+    H{ { "major" 0 } { "ionian" 0 } { "lydian" 1 }
+       { "mixolydian" -1 } { "dorian" -2 } { "minor" -3 }
+       { "aeolian" -3 } { "phrygian" -4 } { "locrian" -5 } }
+
+! Fifths count of a key signature: sharps positive, flats
+! negative. A major is 3, A minor is 0, F major is -1.
+:: key-fifths ( key -- n )
+    key mode>> mode-fifths-offsets at [
+        key tonic>> step>> 7 floored-mod letter-fifths nth
+        key tonic>> pitch-alter 7 * + +
+    ] [ "unknown mode" throw ] if* ;
+
+! Same signature, spelling-wise: tonic letter and alter and
+! mode. Octave and ratio of the tonic pitch do not matter.
+:: key=? ( key1 key2 -- ? )
+    key1 tonic>> pitch-letter key2 tonic>> pitch-letter =
+    key1 tonic>> pitch-alter key2 tonic>> pitch-alter = and
+    key1 mode>> key2 mode>> = and ;
+
+: score-key ( score -- key )
+    [ tonic>> ] [ mode>> ] bi key-signature boa ;
+
+! The key change taking effect at this bar, or f.
+: bar-key ( bar -- key/f )
+    attributes>> dup [ "key" swap at ] when ;
+
+:: bar-with-key ( bar key -- bar' )
+    bar clone
+    bar attributes>> [ clone ] [ H{ } clone ] if*
+    dup key "key" rot set-at >>attributes ;
 
 ! --- interval algebra ---
 ! transpose/compose/pitch-interval are componentwise

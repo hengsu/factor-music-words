@@ -34,7 +34,7 @@ CONSTANT: divisions 1920
 
 TUPLE: barline-spec style repeat-direction repeat-times
        ending-number ending-type ;
-TUPLE: segment events left right ;
+TUPLE: segment events left right key ;
 TUPLE: part-spec name staves ;
 TUPLE: voice-spec voice staff-num voice-num stem ;
 TUPLE: tuplet-info actual normal first? last? ;
@@ -60,29 +60,20 @@ TUPLE: export-ctx score state ;
 
 ! --- pitch, key, clef ---
 
-CONSTANT: letter-fifths
-    H{ { "c" 0 } { "d" 2 } { "e" 4 } { "f" -1 }
-       { "g" 1 } { "a" 3 } { "b" 5 } }
-CONSTANT: mode-offsets
-    H{ { "major" 0 } { "ionian" 0 } { "lydian" 1 }
-       { "mixolydian" -1 } { "dorian" -2 } { "minor" -3 }
-       { "aeolian" -3 } { "phrygian" -4 } { "locrian" -5 } }
-
-:: (key-fifths) ( score -- n )
-    score tonic>> :> tonic
-    score mode>> mode-offsets at [
-        tonic pitch-letter letter-fifths at
-        tonic pitch-alter 7 * + +
-    ] [ "unknown mode" throw ] if* ;
+:: (key>xml) ( key -- string )
+    "<key>"
+    "fifths" key key-fifths (num-el) append
+    "mode" key mode>> (escape) (el) append
+    "</key>" append ;
 
 ! Alter the key signature gives each letter.
 :: (key-alters) ( fifths -- assoc )
     H{ } clone :> alters
     fifths 0 > [
-        "fcgdaeb" fifths head [ 1string 1 alters set-at ] each
+        "fcgdaeb" fifths head [ 1string 1 swap alters set-at ] each
     ] when
     fifths 0 < [
-        "beadgcf" fifths neg head [ 1string -1 alters set-at ] each
+        "beadgcf" fifths neg head [ 1string -1 swap alters set-at ] each
     ] when
     alters ;
 
@@ -159,7 +150,7 @@ DEFER: (events-units)
         ] if
     ] reduce ;
 
-: (plain-segment) ( events -- segment ) f f segment boa ;
+: (plain-segment) ( events -- segment ) f f f segment boa ;
 
 :: (forward-spec) ( -- spec )
     "heavy-light" "forward" f f f barline-spec boa ;
@@ -231,8 +222,16 @@ DEFER: (events-units)
         ] if
     ] if ;
 
+! The bar's key change rides on the first segment the bar
+! produces (a repeat bar: the first body measure).
 :: (add-bar) ( segs bar -- )
-    segs bar events>> { } f (add-bar-events) ;
+    segs length :> before
+    segs bar events>> { } f (add-bar-events)
+    bar bar-key :> key
+    key segs length before > and [
+        before segs nth clone key >>key
+        before segs set-nth
+    ] when ;
 
 :: (voice>segments) ( voice -- segments )
     V{ } clone :> segs
@@ -276,7 +275,8 @@ DEFER: (events-units)
     H{ } clone "ties" state set-at
     H{ } clone "ottava" state set-at
     H{ } clone "wedge" state set-at
-    score (key-fifths) (key-alters) "key-alters" state set-at
+    score score-key key-fifths (key-alters) "key-alters" state set-at
+    score score-key "key" state set-at
     state ;
 
 : (state-at) ( ctx key -- value ) swap state>> at ;
@@ -651,10 +651,7 @@ DEFER: (events>xml)
     ctx score>> :> score
     "<attributes>"
     "divisions" divisions (num-el) append
-    "<key>" append
-    "fifths" score (key-fifths) (num-el) append
-    "mode" score mode>> (escape) (el) append
-    "</key>" append
+    score score-key (key>xml) append
     score time>> [
         first2 :> beat-type :> beats
         "<time>" append
@@ -691,9 +688,19 @@ DEFER: (events>xml)
         "</forward>" append append
     ] [ drop ] if ;
 
+! The key change at this measure, from any voice's segment.
+! Voices of a part must agree; the change is part-wide.
+:: (measure-key) ( segments -- key/f )
+    segments [ key>> ] map sift :> keys
+    keys empty? [ f ] [
+        keys [ keys first key=? ] all?
+        [ "conflicting key changes in part" throw ] unless
+        keys first
+    ] if ;
+
 :: (measure>xml) ( ctx part voices segment-seqs index -- string )
     segment-seqs [ index swap ?nth ] map
-    [ f { } f segment boa or ] map :> segments
+    [ f { } f f segment boa or ] map :> segments
     ctx segments (measure-units) :> units
     H{ } clone "accidentals" ctx state>> set-at
     "<measure number=\"" :> out!
@@ -705,6 +712,17 @@ DEFER: (events>xml)
     ] if
     index 0 = [
         out ctx part (attributes>xml) append out!
+    ] when
+    segments (measure-key) :> new-key
+    new-key [
+        new-key ctx "key" (state-at) key=? not [
+            out "<attributes>" append
+            new-key (key>xml) append
+            "</attributes>" append out!
+            new-key key-fifths (key-alters)
+            "key-alters" ctx state>> set-at
+            new-key "key" ctx state>> set-at
+        ] when
     ] when
     segments [ left>> ] map sift ?first [
         out swap "left" (barline>xml) append out!

@@ -97,10 +97,18 @@ DEFER: (map-event-pitches)
         [ event clone ]
     } cond ;
 
+! Bar key signatures transpose with the voice: the tonic
+! pitch goes through the same quotation as note pitches.
+:: (map-bar-pitches) ( bar quot -- bar' )
+    bar clone dup events>> quot (map-events) >>events :> bar'
+    bar bar-key [
+        clone dup tonic>> quot call( p -- p' ) >>tonic
+        bar' swap bar-with-key
+    ] [ bar' ] if* ;
+
 :: (map-voice-pitches) ( voice quot -- voice' )
-    voice bars>> [
-        clone dup events>> quot (map-events) >>events
-    ] map voice stem>> voice-part boa ;
+    voice bars>> [ quot (map-bar-pitches) ] map
+    voice stem>> voice-part boa ;
 
 ! Diatonic shift of one pitch: step moves by dstep, the alter
 ! (chromatic quality) travels with it, and the ratio is
@@ -330,6 +338,12 @@ DEFER: (deep=?)
           [ a body>> b body>> (seq-deep=?)
             a alternatives>> b alternatives>> (seq-deep=?) and ] }
         { [ a barline-marker? b barline-marker? and ] [ t ] }
+        { [ a key-signature? b key-signature? and ]
+          [ a tonic>> b tonic>> (deep=?)
+            a mode>> b mode>> = and ] }
+        { [ a key-change-marker? b key-change-marker? and ]
+          [ a tonic>> b tonic>> (deep=?)
+            a mode>> b mode>> = and ] }
         { [ a bar? b bar? and ]
           [ a events>> b events>> (seq-deep=?)
             a attributes>> b attributes>> (deep=?) and ] }
