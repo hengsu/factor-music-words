@@ -96,6 +96,20 @@ CONSTANT: base-durations
 : (marks>lilypond) ( marks -- string )
     [ (mark>lilypond) ] map concat ;
 
+! Ottava is a prefix command, not a suffix: \ottava #n before
+! the event carrying the start mark (notes are entered at
+! sounding pitch; LilyPond shifts the display), \ottava #0
+! before the end event, which is outside the span. Marks keep
+! authoring order, so an end+start pair changes level cleanly.
+:: (ottava-mark>lilypond) ( mark -- string )
+    mark kind>> "ottava-start" =
+    [ "\\ottava #" mark value>> number>string append " " append ]
+    [ "\\ottava #0 " ] if ;
+
+: (ottava-prefix) ( marks -- string )
+    [ kind>> { "ottava-start" "ottava-end" } member? ] filter
+    [ (ottava-mark>lilypond) ] map concat ;
+
 :: (head>lilypond) ( head -- string )
     head pitch>> pitch>lilypond
     head marks>> (accidental-sign) append
@@ -107,17 +121,20 @@ DEFER: (event>lilypond)
     [ (event>lilypond) ] map " " join ;
 
 :: (note>lilypond) ( event -- string )
-    event pitch>> pitch>lilypond
+    event marks>> (ottava-prefix)
+    event pitch>> pitch>lilypond append
     event marks>> (accidental-sign) append
     event duration>> (duration>lilypond) append
     event marks>> (marks>lilypond) append ;
 
 :: (grace>lilypond) ( event -- string )
     event marks>> "grace" find-mark value>> :> kind
-    kind "acciaccatura" = "\\acciaccatura" "\\grace" ?
+    event marks>> (ottava-prefix)
+    kind "acciaccatura" = "\\acciaccatura" "\\grace" ? append
     " { " append
     event clone dup marks>>
-    [ kind>> "grace" = not ] filter >>marks (note>lilypond) append
+    [ kind>> { "grace" "ottava-start" "ottava-end" } member? not ]
+    filter >>marks (note>lilypond) append
     " }" append ;
 
 :: (repeat>lilypond) ( event -- string )
@@ -134,13 +151,15 @@ DEFER: (event>lilypond)
     ] if ;
 
 :: (chord>lilypond) ( event -- string )
-    "<" event heads>> [ (head>lilypond) ] map " " join append
+    event marks>> (ottava-prefix) "<" append
+    event heads>> [ (head>lilypond) ] map " " join append
     ">" append
     event duration>> (duration>lilypond) append
     event marks>> (marks>lilypond) append ;
 
 :: (rest>lilypond) ( event -- string )
-    event spacer-event? "s" "r" ?
+    event marks>> (ottava-prefix)
+    event spacer-event? "s" "r" ? append
     event duration>> (duration>lilypond) append
     event marks>> (marks>lilypond) append ;
 

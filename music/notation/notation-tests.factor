@@ -74,3 +74,12 @@ unit-test
     [ kind>> ] [ staves>> length ] bi
     { } <score> 1/4 pickup partial>> ] ]
 unit-test
+
+! ottava marks carry the level; spans must balance
+{ 1 -1 2 t f }
+[ [ c6 q ottava-up , ] cmn first marks>> first value>>
+  [ c3 q ottava-down , ] cmn first marks>> first value>>
+  [ c7 q 2 ottava-start , ] cmn first marks>> first value>>
+  [ c6 q ottava-up , c5 ottava-end , ] cmn spans-valid?
+  [ c6 q ottava-up , c5 , ] cmn spans-valid? ]
+unit-test

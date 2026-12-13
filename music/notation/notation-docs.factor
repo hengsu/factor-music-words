@@ -58,12 +58,21 @@ HELP: pickup
     { "score'" "the score with an anacrusis" } }
 { $description "Declares a pickup (anacrusis): the first bar lasts duration instead of a full bar. Engraving emits \\partial in every staff, so bar numbering starts at the first full bar." } ;
 
+HELP: ottava-start
+{ $values { "event" "an event" } { "n" "ottava level: 1 = 8va, -1 = 8vb, 2 = 15ma" }
+    { "event'" "the marked event" } }
+{ $description "Starts an ottava span on this event. The model pitch stays the sounding pitch; engraving shifts the display (8va is written an octave lower). ottava-up and ottava-down are levels 1 and -1. A second ottava-start inside an open span changes the level; each start needs its own ottava-end." } ;
+
+HELP: ottava-end
+{ $values { "event" "an event" } { "event'" "the marked event" } }
+{ $description "Ends an ottava span: this event is outside the span, engraved at pitch. Sounding is unaffected by ottava marks either way." } ;
+
 HELP: <score>
 { $values { "staves" "a sequence of staves and staff-groups" } { "score" "a score" } }
 { $description "A score with defaults: C major, triadic tuning, A4 = 440, 4/4, no pickup. Adjust with the score slot writers >>tonic, >>mode, >>tuning-name, >>reference, >>time, >>partial, or declare a pickup with pickup." } ;
 
 ARTICLE: "music.notation" "Factor Music Words: notation authoring"
-"The " { $vocab-link "music.notation" } " vocabulary is the CMN-style authoring DSL. Pitch words from " { $vocab-link "music.notation.pitches" } " return pitches; modifier words promote them to events; commas collect events in a quotation. Durations are w h q e s with dotted forms w. h. q. e. s.; r is a rest and spacer an invisible rest. Expression modifiers include tenuto, staccato, accent, marcato, fermata, tie, slur-start/slur-end, cresc-start, dim-start, grace, forced-accidental, cautionary-accidental, and dynamics pp, piano, mp, mf, forte, ff. Modifier order is free."
-{ $subsections cmn cmn-raw normalize voice chord triplet repeat-volta barline fingering spacer piano-staff pickup <score> } ;
+"The " { $vocab-link "music.notation" } " vocabulary is the CMN-style authoring DSL. Pitch words from " { $vocab-link "music.notation.pitches" } " return pitches; modifier words promote them to events; commas collect events in a quotation. Durations are w h q e s with dotted forms w. h. q. e. s.; r is a rest and spacer an invisible rest. Expression modifiers include tenuto, staccato, accent, marcato, fermata, tie, slur-start/slur-end, cresc-start, dim-start, ottava-up/ottava-down/ottava-start/ottava-end, grace, forced-accidental, cautionary-accidental, and dynamics pp, piano, mp, mf, forte, ff. Modifier order is free."
+{ $subsections cmn cmn-raw normalize voice chord triplet repeat-volta barline fingering ottava-start ottava-end spacer piano-staff pickup <score> } ;
 
 ABOUT: "music.notation"

@@ -46,3 +46,7 @@ unit-test
 [ [ c4 q , d4 s grace , spacer s , r q , e4 h , ] cmn
   >sounding ]
 unit-test
+
+! ottava does not change sounding: pitch is already sounding
+{ { { 0 4 1 } { 1 2 1 } } }
+[ [ c6 q ottava-up , c5 ottava-end , ] cmn >sounding ] unit-test

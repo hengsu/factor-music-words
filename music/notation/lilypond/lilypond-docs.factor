@@ -5,7 +5,7 @@ IN: music.notation.lilypond
 HELP: >lilypond
 { $values { "x" "score, staff-group, staff, voice, bar, event, or events" }
     { "string" "LilyPond text" } }
-{ $description "Renders the notation model as LilyPond text with absolute Dutch pitch names. Accidental display is LilyPond's job via \\key; forced and cautionary marks emit ! and ?. Staff groups emit \\new PianoStaff << ... >>, a score pickup emits \\partial in every staff, and spacer rests emit s. Exact ratios stay in the model and the sounding projection." } ;
+{ $description "Renders the notation model as LilyPond text with absolute Dutch pitch names. Accidental display is LilyPond's job via \\key; forced and cautionary marks emit ! and ?. Staff groups emit \\new PianoStaff << ... >>, a score pickup emits \\partial in every staff, and spacer rests emit s, and ottava marks emit \\ottava #n before the start event and \\ottava #0 before the end event (which is outside the span), notes entered at sounding pitch. Exact ratios stay in the model and the sounding projection." } ;
 
 HELP: pitch>lilypond
 { $values { "pitch" "a pitch" } { "string" "absolute LilyPond name" } }

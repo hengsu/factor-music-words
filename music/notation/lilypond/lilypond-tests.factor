@@ -61,3 +61,29 @@ unit-test
 [ [ c4 q , d4 s grace , spacer , barline , e4 h , ] voice
   >lilypond ]
 unit-test
+
+! ottava: prefix command, sounding pitch entered, end note outside
+{ "c''4 \\ottava #1 c'''4 d'''4 \\ottava #0 c''4" }
+[ [ c5 q , c6 ottava-up , d6 , c5 ottava-end , ] cmn >lilypond ]
+unit-test
+
+{ "\\ottava #-1 c4 d4 \\ottava #0 e4 \\ottava #2 c''''4 \\ottava #0 c''4" }
+[ [ c3 q ottava-down , d3 , e3 ottava-end ,
+    c7 2 ottava-start , c5 ottava-end , ] cmn >lilypond ]
+unit-test
+
+! ottava on chord, rest, and grace; nested start changes level
+{ "\\ottava #1 <c''' e''' g'''>4 \\ottava #0 r4" }
+[ [ [ c6 , e6 , g6 , ] cmn-raw chord q ottava-up ,
+    r ottava-end , ] cmn >lilypond ]
+unit-test
+
+{ "\\ottava #1 \\grace { d'''8 } e'''4 \\ottava #0 c''4" }
+[ [ d6 e grace ottava-up , e6 q , c5 ottava-end , ]
+  cmn >lilypond ]
+unit-test
+
+{ "\\ottava #1 c'''4 \\ottava #2 c''''4 \\ottava #0 \\ottava #0 c''4" }
+[ [ c6 q ottava-up , c7 2 ottava-start ,
+    c5 ottava-end ottava-end , ] cmn >lilypond ]
+unit-test

@@ -287,7 +287,9 @@ are lifted to notation level in `music.notation.forms` — strict
 canon by interval triple and diatonic canon by scale step differ
 exactly where just intonation says they should. Design notes,
 including what is deliberately not done (retrograde/augmentation
-need re-notation; ottava rendering), are in `NOTATION-DESIGN.md`.
+need re-notation), are in `NOTATION-DESIGN.md`. Ottava spans
+(`ottava-up`/`ottava-down`/`n ottava-start` … `ottava-end`) keep
+the model pitch sounding and shift only the engraved display.
 
 ## Lean translation (`factor.lean` vocabulary)
 

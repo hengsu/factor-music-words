@@ -96,6 +96,18 @@ PRIVATE>
 :: fingering ( event n -- event' )
     event "fingering" n <mark-value> (add-mark) ;
 
+! Ottava spans. The model pitch is always the sounding pitch;
+! engraving shifts the display: level 1 is 8va (written an
+! octave lower), -1 is 8vb, 2 is 15ma. The event carrying
+! ottava-end is outside the span. A second ottava-start inside
+! an open span changes the level; each start still needs its
+! own ottava-end (spans-valid? counts them).
+:: ottava-start ( event n -- event' )
+    event "ottava-start" n <mark-value> (add-mark) ;
+: ottava-up ( event -- event' ) 1 ottava-start ;
+: ottava-down ( event -- event' ) -1 ottava-start ;
+: ottava-end ( event -- event' ) "ottava-end" <mark> (add-mark) ;
+
 ! --- containers ---
 
 <PRIVATE
