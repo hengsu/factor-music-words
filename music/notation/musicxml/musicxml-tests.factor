@@ -355,3 +355,63 @@ unit-test
   swap dup "<words>rit.</words>" contains?
   swap dup "<words/><" contains?
   swap "<sound tempo=\"60\"/>" contains? ] unit-test
+
+! lyrics: lyric elements in verse order with syllabic and
+! extend; a chord's syllable rides on the first head only
+{ t t t t }
+[ [ c4 q "a-" lyric 2 "b" lyric-verse , d4 "-men_" lyric ,
+    [ e4 , g4 , ] cmn-raw chord h "chord" lyric , ] voice
+  one-voice-score >musicxml
+  dup "<lyric number=\"1\"><syllabic>begin</syllabic><text>a</text></lyric><lyric number=\"2\"><syllabic>single</syllabic><text>b</text></lyric>"
+  contains?
+  swap dup "<syllabic>end</syllabic><text>men</text><extend/>"
+  contains?
+  swap dup "<text>chord</text></lyric></note><note><chord/>"
+  contains?
+  swap "</lyric></note><barline" contains? not ]
+unit-test
+
+! transposing staff: written pitch/key, transpose element
+! in first-measure attributes after the clef
+{ t t t }
+[ [ d5 q , ] voice 1array treble-staff
+  b-flat-transposition transposing 1array <score>
+  d4 >>tonic >musicxml
+  dup "<fifths>2</fifths>" contains?
+  swap dup "<step>D</step>" contains?
+  swap "<transpose><diatonic>-1</diatonic><chromatic>-2</chromatic></transpose>"
+  contains? ] unit-test
+
+! octave-spanning interval splits out octave-change
+{ t }
+[ [ c4 q , ] voice 1array treble-staff
+  b-flat-tenor-transposition transposing 1array <score>
+  >musicxml
+  "<transpose><diatonic>-1</diatonic><chromatic>-2</chromatic><octave-change>-1</octave-change></transpose>"
+  contains? ] unit-test
+
+! staves of one part transposing differently are numbered
+{ t t }
+[ [ c5 q , ] voice 1array treble-staff
+  b-flat-transposition transposing
+  [ c3 q , ] voice 1array bass-staff
+  f-transposition transposing
+  2array piano-staff 1array <score> >musicxml
+  dup "<transpose number=\"1\"><diatonic>-1</diatonic>"
+  contains?
+  swap "<transpose number=\"2\"><diatonic>-4</diatonic><chromatic>-7</chromatic></transpose>"
+  contains? ] unit-test
+
+! group declaration reaches every staff of the part
+{ t }
+[ [ c5 q , ] voice 1array treble-staff
+  [ c3 q , ] voice 1array bass-staff
+  2array piano-staff e-flat-alto-transposition transposing
+  1array <score> >musicxml
+  "<transpose number=\"2\"><diatonic>-5</diatonic><chromatic>-9</chromatic></transpose>"
+  contains? ] unit-test
+
+! half-integer chromatic interval cannot be spelled
+[ [ c4 q , ] voice 1array treble-staff
+  0 1/2 35/34 interval boa transposing 1array <score>
+  >musicxml ] must-fail

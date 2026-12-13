@@ -627,3 +627,43 @@ unit-test
   1 staff-change-marker boa 1 staff-change-marker boa event=
   1 staff-change-marker boa 0 staff-change-marker boa event= ]
 unit-test
+
+! lyrics travel with their notes: transpose and augment
+! keep them, retrograde reverses hyphenation and drops
+! the extender, fold-repeats compares syllables
+{ t t t t }
+[ [ c4 q "a-" lyric , d4 "-men_" lyric , ] voice
+  fifth-interval transpose-voice >lilypond
+  "a -- men __" swap subseq?
+  [ c4 q "a-" lyric , d4 "-men_" lyric , ] voice
+  2 augment-voice >lilypond "a -- men __" swap subseq?
+  [ c4 q "a-" lyric , d4 "-men_" lyric , ] voice
+  retrograde-voice >lilypond "men -- a" swap subseq?
+  [ c4 q "la" lyric , barline , c4 q "la" lyric , barline ,
+    c4 q "la" lyric , barline , ] voice fold-repeats
+  bars>> first events>> first repeat-section? ]
+unit-test
+
+! transpose-voice on a transposing staff moves the written
+! pitch; the staff interval is unchanged, so concert
+! pitch moves by the same interval (written D -> E sounds
+! C -> D at 9/8 under the B-flat staff)
+{ t t { { 0 9/8 1 } } }
+[| | [ d4 q , ] voice 1array treble-staff
+  b-flat-transposition transposing :> staff
+  staff voices>> first fifth-interval transpose-voice
+  1array staff clone swap >>voices :> moved
+  moved transposition>> b-flat-transposition
+  transposition=?
+  moved voices>> first bars>> first events>> first
+  pitch>> pitch-letter "a" =
+  [ d4 q , ] voice major-tone-interval transpose-voice
+  1array treble-staff b-flat-transposition transposing
+  >sounding ] unit-test
+
+! score wrappers preserve staff transpositions
+{ t }
+[ [ d4 q , ] voice 1array treble-staff
+  b-flat-transposition transposing 1array <score>
+  d4 invert-score staves>> first transposition>>
+  b-flat-transposition transposition=? ] unit-test

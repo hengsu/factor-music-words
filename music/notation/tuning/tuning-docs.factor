@@ -43,8 +43,15 @@ HELP: comma-down
 { $values { "p" "a pitch" } { "pitch'" "the pitch lowered by 80/81" } }
 { $description "Multiplies only the ratio by 80/81; spelling is unchanged." } ;
 
+
+HELP: transposition-interval
+{ $values { "dstep" "diatonic difference" }
+    { "dsemi" "chromatic difference" }
+    { "interval" "the transposition interval" } }
+{ $description "Re-derives a transposition interval's ratio from its spelling, as an importer must: the concert spelling of written C4 under a C tonic in the triadic table, with the harmonic-seventh B-flat replaced by the minor seventh 9/5 so B-flat is the minor tone down 9/10 the notation presets use. Throws on a spelling the table does not cover." } ;
+
 ARTICLE: "music.notation.tuning" "Factor Music Words: tuning and tonic"
 "The " { $vocab-link "music.notation.tuning" } " vocabulary resolves spelling to exact ratios. Reference pitch, tonic, and tuning table are separate concepts: model ratios are fixed at C4 = 1, the table is keyed by scale degree relative to the tonic, and the dynamic context (current-tonic, current-tuning) defaults to C major triadic."
-{ $subsections triadic-tuning fifth-chain-tuning spelled quarter-tone-factor with-tonic with-tuning sharp flat comma-up comma-down } ;
+{ $subsections triadic-tuning fifth-chain-tuning spelled quarter-tone-factor with-tonic with-tuning sharp flat comma-up comma-down transposition-interval } ;
 
 ABOUT: "music.notation.tuning"

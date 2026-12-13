@@ -23,11 +23,30 @@
 ! target staff's clef the same way (ABC voices have no
 ! staff identity to move between, so the move itself is
 ! lost and only the clef follows the voice).
+! A transposing staff writes written pitch and written
+! key, with transpose=<semitones> on each of its voices'
+! V: header lines (the ABC 2.1 voice property: playback
+! transposes by that many semitones, print is unchanged).
+! Only the chromatic interval survives -- the diatonic
+! spelling and exact ratio are lost, and a half-integer
+! chromatic interval throws. The music.abc importer does
+! not read transpose= back.
 ! Tempo marks render as [Q:1/4=72] inline fields and
 ! "^rit." / "^accel." / "^a tempo" annotations (span
 ! ends print nothing).
 ! Jump signs render as !segno!/!coda! decorations and quoted
 ! annotations ("^D.C. al Fine").
+! Lyrics render as one w: line per verse after the
+! voice's music line, aligned syllable by syllable as the
+! ABC standard counts: grace notes, rests and spacers take
+! no syllable, tied notes count separately. A syllable
+! hyphenates to the next with begin/middle syllabic, a
+! note without a syllable in that verse is * (or _ while
+! an extender runs), spaces inside a syllable become ~,
+! and a hyphen inside the text is escaped \-. The token
+! walk mirrors the music walk, including textual repeat
+! expansion, so tokens count the written ABC notes. The
+! music.abc importer does not read w: lines back.
 !
 ! Documented losses. ABC has no just-intonation ratio,
 ! tuning table, reference pitch, opus, paper block, pickup
@@ -453,7 +472,8 @@ PRIVATE>
     map ;
 
 ! Flatten staves/groups to entries in staff order:
-! { voice clef staff-index group-indices group-clefs },
+! { voice clef staff-index group-indices group-clefs
+! transposition },
 ! staff-index the global flattened index (clef declarations
 ! group by it), group-indices/group-clefs the global
 ! indices and initial clefs of the voice's staff group
@@ -465,14 +485,18 @@ DEFER: (collect-item)
     dup staff-group?
     [ staves>> [ (item-staves) ] map concat ] [ 1array ] if ;
 
-:: (collect-item) ( item index0 group-indices group-clefs entries -- staff-index' )
+:: (collect-item)
+    ( item index0 group-indices group-clefs entries inherited
+      -- staff-index' )
+    item transposition>> inherited effective-transposition
+    :> effective
     item staff-group? [
         item (item-staves) :> flat
         flat length <iota> [ index0 + ] map :> indices
         flat [ clef>> ] map :> clefs
         index0 :> staff-index!
         item staves>> [| sub |
-            sub staff-index indices clefs entries
+            sub staff-index indices clefs entries effective
             (collect-item) staff-index!
         ] each
         staff-index
@@ -480,8 +504,8 @@ DEFER: (collect-item)
         group-indices [ ] [ index0 1array ] if* :> indices
         group-clefs [ ] [ item clef>> 1array ] if* :> clefs
         item voices>> [| voice |
-            voice item clef>> index0 indices clefs
-            5 narray entries push
+            voice item clef>> index0 indices clefs effective
+            6 narray entries push
         ] each
         index0 1 +
     ] if ;
@@ -490,7 +514,7 @@ DEFER: (collect-item)
     V{ } clone :> entries
     0 :> staff-index!
     score staves>> [| item |
-        item staff-index f f entries (collect-item)
+        item staff-index f f entries f (collect-item)
         staff-index!
     ] each
     entries >array ;
@@ -576,6 +600,97 @@ DEFER: (collect-item)
     [ (jump-annotation) parts push ] each
     parts >array [ empty? not ] filter " " join ;
 
+! --- lyric lines (w:) ---
+! Tokens are { text join-next? } pairs: a begin/middle
+! syllable joins the next token with its hyphen and no
+! space (a-men), everything else space-joins. extend?
+! threads the extender state: a note without a syllable
+! in this verse is _ while an extender runs, else *.
+! The repeat walk mirrors (repeat>abc) exactly, textual
+! expansion included, so tokens align with the written
+! ABC notes.
+
+:: (lyric-text>abc) ( text -- string )
+    text "\\" "\\\\" replace
+    "-" "\\-" replace
+    " " "~" replace
+    "\n" "~" replace ;
+
+:: (lyric-token>abc) ( syllable -- token )
+    syllable text>> (lyric-text>abc)
+    syllable syllabic>> { "begin" "middle" } member? :> hyphen?
+    hyphen? [ "-" append ] when hyphen? 2array ;
+
+DEFER: (lyric-events>abc)
+
+:: (lyric-event>abc) ( event verse depth extend? -- tokens extend?' )
+    {
+        { [ event tuplet-group? ]
+          [ event events>> verse depth extend?
+            (lyric-events>abc) ] }
+        { [ event repeat-section? ]
+          [ event alternatives>> :> alts
+            alts [ empty? ] all? :> plain?
+            depth 0 > alts length 2 > or
+            plain? not alts [ empty? ] any? and or [
+                alts empty? [
+                    event body>> verse depth extend?
+                    (lyric-events>abc)
+                ] [
+                    extend? :> extend1!
+                    alts [| alt |
+                        event body>> alt append verse depth
+                        extend1 (lyric-events>abc) extend1!
+                    ] map concat extend1
+                ] if
+            ] [
+                plain? [
+                    ! written once, however many playings
+                    event body>> verse depth 1 + extend?
+                    (lyric-events>abc)
+                ] [
+                    event body>> verse depth 1 + extend?
+                    (lyric-events>abc) :> extend1 :> body
+                    alts first verse depth 1 + extend1
+                    (lyric-events>abc) :> extend2 :> alt1
+                    alts second verse depth 1 + extend1
+                    (lyric-events>abc) :> extend3 :> alt2
+                    body alt1 append alt2 append extend3
+                ] if
+            ] if ] }
+        { [ event note-event? event chord-event? or
+            event grace-event? not and ]
+          [ event event-lyric-marks
+            [ lyric-mark-verse verse = ] find nip [
+                value>> dup (lyric-token>abc) 1array
+                swap extend>>
+            ] [
+                extend? "_" "*" ? f 2array 1array extend?
+            ] if* ] }
+        { [ event rest-event? ] [ { } f ] }
+        [ { } extend? ]
+    } cond ;
+
+:: (lyric-events>abc) ( events verse depth extend? -- tokens extend?' )
+    extend? :> extend1!
+    events [| event |
+        event verse depth extend1 (lyric-event>abc) extend1!
+    ] map concat extend1 ;
+
+:: (voice-lyric-line>abc) ( voice verse -- string )
+    voice bars>> [ events>> ] map concat verse 0 f
+    (lyric-events>abc) drop :> tokens!
+    [ tokens empty? not
+      tokens last first { "*" "_" } member? and ]
+    [ tokens but-last tokens! ] while
+    "" :> out! f :> join!
+    tokens [| token |
+        out empty? join or [ out token first append out! ]
+        [ out " " append token first append out! ] if
+        token second join!
+    ] each
+    "w: " out append ;
+
 :: (voice>abc) ( entry id score unions -- string )
     entry first :> voice
     entry second :> clef
@@ -590,7 +705,20 @@ DEFER: (collect-item)
     bars empty? [ ] [
         "\n" append bars " | " join append
         dup ":|" tail? [ "]" append ] [ " |]" append ] if
-    ] if ;
+    ] if
+    voice voice-lyric-verses [| verse |
+        "\n" voice verse (voice-lyric-line>abc) append
+    ] map concat append ;
+
+:: (transpose>abc) ( interval -- string )
+    interval [
+        interval check-transposition drop
+        interval dsemi>> integer?
+        [ "transposition chromatic interval is not an "
+          "integer; ABC cannot spell it" append throw ]
+        unless
+        " transpose=" interval dsemi>> number>string append
+    ] [ "" ] if ;
 
 :: (header>abc) ( score entries -- lines )
     V{ } clone :> lines
@@ -604,7 +732,8 @@ DEFER: (collect-item)
     "L:1/8" lines push
     entries [| entry index |
         "V:" index 1 + number>string append " clef=" append
-        entry second append lines push
+        entry second append
+        5 entry nth (transpose>abc) append lines push
     ] each-index
     "K:" score score-key (key>abc) append lines push
     lines >array ;

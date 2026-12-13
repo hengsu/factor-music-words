@@ -117,6 +117,22 @@ unit-test
   1array <score> a3 >>tonic "minor" >>mode >lilypond ]
 unit-test
 
+! a bar-0 key differing from the score key becomes the
+! staff's initial key signature, not a second \key at the
+! same moment (LilyPond discards the conflicting event);
+! this is how a concert staff declares its own key in a
+! written-key score, lyrics or not
+{ "\\new Staff { \\clef treble \\key c \\major \\time 4/4 { f'4 } }" }
+[ [ c4 "major" key-change , f4 q , ] voice 1array treble-staff
+  1array <score> d4 >>tonic >lilypond ]
+unit-test
+{ t }
+[ [ c4 "major" key-change , f4 q "la" lyric , ] voice
+  1array treble-staff 1array <score> d4 >>tonic >lilypond
+  dup "\\key c \\major" swap subseq?
+  swap "\\key d" swap subseq? not and ]
+unit-test
+
 ! meter and clef changes at bar boundaries, standalone voice
 { "c'4 | \\clef bass \\time 3/4 c4 | \\clef treble \\time 4/4 c'4" }
 [ [ c4 q , barline , 3 4 time-change , "bass" clef-change ,
@@ -302,3 +318,101 @@ unit-test
   dup "\\tempo 4 = 72 c'4" swap subseq?
   swap dup "^\\markup { \"rit.\" }" swap subseq?
   swap "^\\markup { \"a tempo\" }" swap subseq? ] unit-test
+
+! lyrics: named voice, one Lyrics line per verse, hyphen,
+! extender, melisma skip under the extender, blank skip
+{ "\\new Staff { \\clef treble \\key c \\major \\time 4/4 << \\new Voice = \"voice-0-0\" { \\set melismaBusyProperties = #'() c'4 d'4 e'4 f'4 } \\new Lyrics \\lyricsto \"voice-0-0\" { \\lyricmode { a -- men la __ _ } } \\new Lyrics \\lyricsto \"voice-0-0\" { \\lyricmode { b -- } } >> }" }
+[ [ c4 q "a-" lyric 2 "b-" lyric-verse , d4 "-men" lyric ,
+    e4 "la_" lyric , f4 , ] voice 1array treble-staff
+  1array <score> >lilypond ]
+unit-test
+
+! standalone voice: \addlyrics per verse; tied
+! continuation is a melisma skip, rest takes no token
+{ "{ \\set melismaBusyProperties = #'() c'4~ c'4 r4 d'4 } \\addlyrics { \\lyricmode { one _ two } }" }
+[ [ c4 q "one" lyric tie , c4 , r , d4 "two" lyric , ]
+  voice >lilypond ]
+unit-test
+
+! repeat mirrors into the lyric line with its endings
+{ t }
+[ [ [ c4 q , d4 , ] [ e4 h "first" lyric , ]
+    [ f4 h "sec-" lyric , ] repeat-volta ,
+    g4 q "-ond" lyric , ] voice >lilypond
+  "\\repeat volta 2 { \\skip 1 \\skip 1 } \\alternative { { first } { sec -- } } ond"
+  swap subseq? ]
+unit-test
+
+! multi-voice staff: explicit voices keep stem order,
+! only the lyric voice is named
+{ t t }
+[ [ c4 q "a" lyric , d4 , ] voice
+  [ c3 h , ] voice 2array treble-staff 1array <score>
+  >lilypond
+  dup "\\new Voice = \"voice-0-0\" { \\set melismaBusyProperties = #'() \\voiceOne"
+  swap subseq?
+  swap "\\new Voice { \\voiceTwo" swap subseq? ]
+unit-test
+
+! transposing staff: written pitch and written key with
+! \transposition (concert pitch of written middle C);
+! concert rendering transposes notes and key, no
+! \transposition
+{ "\\new Staff { \\clef treble \\transposition bes \\key c \\major \\time 4/4 { d''4 } }"
+  "\\new Staff { \\clef treble \\key bes \\major \\time 4/4 { c''4 } }" }
+[ [ d5 q , ] voice 1array treble-staff
+  b-flat-transposition transposing 1array <score>
+  dup >lilypond swap >lilypond-concert ]
+unit-test
+
+! transposition pitch names: F horn, E-flat alto,
+! B-flat tenor (octave below)
+{ "\\new Staff { \\clef treble \\transposition f { c'4 } }"
+  "\\new Staff { \\clef treble \\transposition ees { c'4 } }"
+  "\\new Staff { \\clef treble \\transposition bes, { c''4 } }" }
+[ [ c4 q , ] voice 1array treble-staff
+  f-transposition transposing >lilypond
+  [ c4 q , ] voice 1array treble-staff
+  e-flat-alto-transposition transposing >lilypond
+  [ c5 q , ] voice 1array treble-staff
+  b-flat-tenor-transposition transposing >lilypond ]
+unit-test
+
+! group declaration inherited by both staves, written
+! and concert
+{ "\\new PianoStaff << \\new Staff { \\clef treble \\transposition bes \\key c \\major \\time 4/4 { d''4 } } \\new Staff { \\clef treble \\transposition bes \\key c \\major \\time 4/4 { c'4 } } >>"
+  "\\new PianoStaff << \\new Staff { \\clef treble \\key bes \\major \\time 4/4 { c''4 } } \\new Staff { \\clef treble \\key bes \\major \\time 4/4 { bes4 } } >>" }
+[ [ d5 q , ] voice 1array treble-staff
+  [ c4 q , ] voice 1array treble-staff 2array piano-staff
+  b-flat-transposition transposing 1array <score>
+  dup >lilypond swap >lilypond-concert ]
+unit-test
+
+! non-transposing score: concert rendering identical
+{ t }
+[ [ d5 q , ] voice 1array treble-staff 1array <score>
+  dup >lilypond swap >lilypond-concert = ]
+unit-test
+
+! concert rendering transposes a mid-score key change
+{ t }
+[ [ d5 q , barline , a4 "major" key-change , cis5 q , ] voice
+  1array treble-staff b-flat-transposition transposing
+  1array <score> >lilypond-concert
+  "\\key g \\major" swap subseq? ]
+unit-test
+
+! conflicting group/staff transpositions throw
+[ [ c4 q , ] voice 1array treble-staff
+  f-transposition transposing 1array piano-staff
+  b-flat-transposition transposing 1array <score> >lilypond ]
+[ "conflicting transposition" swap subseq? ] must-fail-with
+
+! cents annotation reads the rendered pitch: written
+! D5 deviates, its concert C5 is the exact octave
+{ "\\new Staff { \\clef treble \\transposition bes \\key c \\major \\time 4/4 { d''4^\\markup { \"-18¢\" } } }"
+  "\\new Staff { \\clef treble \\key bes \\major \\time 4/4 { c''4 } }" }
+[ [ d5 q , ] voice 1array treble-staff
+  b-flat-transposition transposing 1array <score>
+  dup >lilypond-cents swap >lilypond-concert-cents ]
+unit-test

@@ -3,7 +3,7 @@ USING: accessors arrays assocs combinators continuations kernel
        music.notation music.notation.from-musicxml
        music.notation.lilypond music.notation.model
        music.notation.musicxml music.notation.pitches
-       music.notation.sounding sequences sorting splitting
+       music.notation.sounding music.notation.tuning sequences sorting splitting
        tools.test ;
 IN: music.notation.from-musicxml.tests
 
@@ -98,7 +98,7 @@ IN: music.notation.from-musicxml.tests
 { t 3 } [ repeat3-check ] unit-test
 
 ! --- external-style file: divisions 480, default-x, credit
-! words, harmony/lyric/print/unknown elements ignored,
+! words, harmony/print/unknown elements ignored, lyric read,
 ! quarter-tone alter, forced accidental, beam, measure
 ! rest, forward gap spacer, piano staff-group
 : external-xml ( -- string )
@@ -300,3 +300,55 @@ IN: music.notation.from-musicxml.tests
   [ marks>> [ kind>> ] map ] map concat
   { "metronome" "ritardando-start" "ritardando-end"
     "a-tempo" } = ] unit-test
+
+! lyrics round-trip: verses, hyphenation, extender and a
+! chord syllable (first head in the file, chord event in
+! the model) reproduce the same LilyPond
+{ t t }
+[| | [ [ c4 q "a-" lyric 2 "b-" lyric-verse ,
+         d4 "-men" lyric , e4 "la_" lyric , f4 ,
+         barline ,
+         [ g4 , b4 , ] cmn-raw chord h "chord" lyric ,
+         r h , ] voice
+       1array treble-staff 1array <score> ] call :> orig
+  orig roundtrip :> back
+  orig >lilypond back >lilypond =
+  back score-voices first bars>> second events>> first
+  event-lyric-marks first value>> text>> "chord" = ]
+unit-test
+
+! transposition round-trip: written pitch/key in the file,
+! transpose element back as the staff interval with the
+! preset ratio re-derived; concert sounding and LilyPond
+! (written, with \transposition) both reproduce
+{ t t t }
+[| | d4 [ [ d5 q , fis5 , a5 h , ] voice ] with-tonic
+  1array treble-staff
+  b-flat-transposition transposing 1array <score>
+  d4 >>tonic :> orig
+  orig roundtrip :> back
+  back staves>> first transposition>>
+  b-flat-transposition transposition=?
+  orig >sounding back >sounding =
+  orig >lilypond back >lilypond = ] unit-test
+
+! octave-change form round-trips to the tenor interval
+{ t }
+[| | [ c4 q , ] voice 1array treble-staff
+  b-flat-tenor-transposition transposing 1array <score>
+  roundtrip staves>> first transposition>>
+  b-flat-tenor-transposition transposition=? ] unit-test
+
+! numbered transpose elements in one part read back per
+! staff
+{ t t }
+[| | [ c5 q , ] voice 1array treble-staff
+  b-flat-transposition transposing
+  [ c3 q , ] voice 1array bass-staff
+  f-transposition transposing
+  2array piano-staff 1array <score> roundtrip
+  staves>> first staves>> :> staves
+  staves first transposition>>
+  b-flat-transposition transposition=?
+  staves second transposition>>
+  f-transposition transposition=? ] unit-test

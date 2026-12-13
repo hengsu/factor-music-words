@@ -149,6 +149,24 @@ PRIVATE>
 : sharp ( pitch -- pitch' ) 1 (alter-by) ;
 : flat ( pitch -- pitch' ) -1 (alter-by) ;
 
+! The transposition interval for a spelling difference
+! (dstep, dsemi), with the ratio re-derived as an importer
+! must: the concert spelling of written C4 resolved under
+! a C tonic in the triadic table, except that the table's
+! harmonic-seventh B-flat (7/4) is replaced by the minor
+! seventh 9/5, so B-flat transposition is the minor tone
+! down 9/10 the notation presets use (see
+! music.notation b-flat-transposition) and a written
+! tonic's table ratio maps to the concert tonic's. Throws
+! on a spelling the table does not cover.
+:: transposition-interval ( dstep dsemi -- interval )
+    triadic-tuning clone :> table
+    9/5 { 6 10 } table set-at
+    28 0 1 pitch boa [
+        table [ 28 dstep + dsemi spelled ratio>> ] with-tuning
+    ] with-tonic :> ratio
+    dstep dsemi ratio interval boa ;
+
 ! Comma adjustments change only the ratio, not the spelling.
 :: comma-up ( p -- pitch' )
     p step>> p semi>> p ratio>> 81/80 * pitch boa ;

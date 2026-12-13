@@ -100,6 +100,23 @@
 !   curve is sampled in written beats, so a fermata
 !   inside a rit. pauses the curve.
 !
+! A transposing staff sounds at concert pitch: written
+! ratios are multiplied by the staff's transposition
+! interval ratio (group declarations inherited) before
+! note/bend conversion, ornament neighbors included --
+! neighbors are spelled in written space (written key
+! signature, tuning table) and then shifted by the same
+! interval, so the realization is concert-consistent.
+! The A4 anchor is unchanged: ratio(A4) resolves under
+! the score's authored (written) tonic, which is what
+! makes a B-flat clarinet's written D-major tonic sound
+! at the concert C the anchor implies. The conductor
+! key-signature meta event is the concert key when every
+! staff shares one transposition; with mixed
+! transpositions no single concert key exists and the
+! written key is written instead (the meta event is
+! advisory; notes are concert either way).
+!
 ! Marks on grace notes are ignored with the grace notes,
 ! ornament and tempo marks included.
 ! Dynamics, hairpins, pedal and fermata may sit on a note,
@@ -157,7 +174,7 @@ TUPLE: hairpin-span
 TUPLE: perf-state
     onset notes pending velocity hairpin hairpins pedals
     fermatas voice performance? repeats? tempos key keys
-    score ;
+    score factor ;
 
 CONSTANT: channel-pool
     { 0 1 2 3 4 5 6 7 8 10 11 12 13 14 15 }
@@ -261,11 +278,11 @@ PRIVATE>
         bar bar-key [ current! ] when* current
     ] map ;
 
-:: <perf-state> ( score voice index performance? -- state )
+:: <perf-state> ( score voice index performance? factor -- state )
     0 V{ } clone H{ } clone default-velocity f
     V{ } clone V{ } clone V{ } clone index performance? t
     V{ } clone score score-key score voice (voice-keys)
-    score perf-state boa ;
+    score factor perf-state boa ;
 
 : (clamp-velocity) ( velocity -- velocity' ) 1 127 clamp ;
 
@@ -474,7 +491,7 @@ PRIVATE>
     ( state main marks beats boost staccato? tied? offset -- )
     marks (ornament-kind) :> kind
     state performance?>> kind and
-    main ratio>> state pending>> key? not and [
+    main ratio>> state factor>> * state pending>> key? not and [
         beats offset - :> total
         total staccato? [ staccato-factor * ] when :> sounding
         state main sounding kind (ornament-segments)
@@ -482,7 +499,8 @@ PRIVATE>
         segments [| segment index |
             state
             state onset>> offset + segment second +
-            segment first ratio>> segment third
+            segment first ratio>> state factor>> *
+            segment third
             boost f
             tied? index segments length 1 - = and
             index segments length 1 - = f
@@ -490,7 +508,7 @@ PRIVATE>
         ] each-index
     ] [
         state state onset>> offset +
-        main ratio>> beats offset -
+        main ratio>> state factor>> * beats offset -
         boost staccato? tied? t offset 0 =
         (sound-pitch-at)
     ] if ;
@@ -600,9 +618,10 @@ DEFER: (perf-events)
     ] each ;
 
 :: (voice-performance)
-    ( score voice index performance? plan
+    ( score voice index performance? plan factor
       -- notes pedals fermatas tempos )
-    score voice index performance? <perf-state> :> state
+    score voice index performance? factor <perf-state>
+    :> state
     plan [| entry |
         entry first voice bars>> ?nth [
             :> bar
@@ -619,8 +638,9 @@ DEFER: (perf-events)
 :: (score-performance)
     ( score performance? -- notes pedals fermatas tempos )
     score score-performance-plan :> plan
-    score (score-voices) [| voice index |
-        score voice index performance? plan
+    score score-voice-transpositions [| pair index |
+        score pair first index performance? plan
+        pair second [ ratio>> ] [ 1 ] if*
         (voice-performance) 4array
     ] map-index :> results
     results [ first ] map concat
@@ -1004,15 +1024,19 @@ TUPLE: tempo-state current home open points ;
       -- events )
     tempos bpm end-beats (tempo-points) fermatas
     (tempo-events)
+    score uniform-transposition :> uniform? :> interval!
+    uniform? not [ f interval! ] when
     0 1 score time>> (time-sig-bytes) track-event boa suffix
-    0 2 score score-key (key-sig-bytes) track-event boa suffix
+    0 2 score score-key interval concert-key
+    (key-sig-bytes) track-event boa suffix
     score (time-changes) [| pair |
         pair first dup fermatas swap (onset-shift) + (ticks)
         3 pair second (time-sig-bytes) track-event boa
     ] map append
     score (key-changes) [| pair |
         pair first dup fermatas swap (onset-shift) + (ticks)
-        4 pair second (key-sig-bytes) track-event boa
+        4 pair second interval concert-key
+        (key-sig-bytes) track-event boa
     ] map append
     channels [ (channel-setup) ] map concat append
     pedals fermatas channels (pedal-events) append ;

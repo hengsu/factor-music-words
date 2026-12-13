@@ -105,7 +105,7 @@ HELP: validation-issue
 
 HELP: validate-score
 { $values { "score" "a score" } { "issues" "validation-issue sequence" } }
-{ $description "Structured validation report for a score: per-voice checks with voice indices filled in, plus header checks and conflicting declarations (meter score-wide, key and clef per staff). Errors are what cannot engrave or sound as written: unbalanced spans, bar totals against the meter (pickup first bar and a final bar completing the pickup excepted, repeat-containing bars unchecked), conflicting key/meter/clef declarations at one bar, ties to a different pitch or to nothing, empty repeat body or alternatives, invalid key/meter/clef/partial/duration/ratio values, a staff-change target outside the voice\u0027s staff group, and a jump structure that cannot be performed (duplicated sign, several D.C./D.S. instructions, missing or misplaced segno/fine/to-coda/coda target, jump marker inside events). Warnings engrave and sound but are probably unintended: a ratio more than 50 cents from its spelling, a nonstandard duration, an alter outside -2..2 or not a multiple of 1/2, an unknown mark kind, an empty volta ending among non-empty ones, a degenerate repeat, an enharmonically respelled tie, a jump sign no instruction uses, and bars that never play under a jump instruction. Spans are checked in authored order, ties in played order with repeats expanded and D.C./D.S. jumps followed (internal repeats not re-taken on the jumped-back pass). Jump declarations merge across voices, so a sign declared in one voice satisfies an instruction in another. Issues are deduplicated and sorted by voice and bar. validation-errors, validation-warnings and validation-ok? filter the report. The strict boolean predicates spans-valid?, voice-bars-valid? and score-bars-valid? remain, without the report's final-bar and repeat-bar exceptions." } ;
+{ $description "Structured validation report for a score: per-voice checks with voice indices filled in, plus header checks and conflicting declarations (meter score-wide, key and clef per staff). Errors are what cannot engrave or sound as written: unbalanced spans, bar totals against the meter (pickup first bar and a final bar completing the pickup excepted, repeat-containing bars unchecked), conflicting key/meter/clef declarations at one bar, ties to a different pitch or to nothing, empty repeat body or alternatives, invalid key/meter/clef/partial/duration/ratio values, a staff-change target outside the voice\u0027s staff group, an invalid transposition interval or one conflicting with an enclosing staff-group, an invalid lyric syllable, a lyric on a rest or chord head, two syllables of one verse on one event, and a jump structure that cannot be performed (duplicated sign, several D.C./D.S. instructions, missing or misplaced segno/fine/to-coda/coda target, jump marker inside events). Warnings engrave and sound but are probably unintended: a ratio more than 50 cents from its spelling, a nonstandard duration, an alter outside -2..2 or not a multiple of 1/2, an unknown mark kind, an empty volta ending among non-empty ones, a degenerate repeat, an enharmonically respelled tie, a jump sign no instruction uses, bars that never play under a jump instruction, and a lyric on a grace note (LilyPond and ABC lyric lines drop it). Spans are checked in authored order, ties in played order with repeats expanded and D.C./D.S. jumps followed (internal repeats not re-taken on the jumped-back pass). Jump declarations merge across voices, so a sign declared in one voice satisfies an instruction in another. Issues are deduplicated and sorted by voice and bar. validation-errors, validation-warnings and validation-ok? filter the report. The strict boolean predicates spans-valid?, voice-bars-valid? and score-bars-valid? remain, without the report's final-bar and repeat-bar exceptions." } ;
 
 HELP: validate-voice
 { $values { "voice" "a voice-part" }
@@ -127,8 +127,42 @@ HELP: marks-span-balanced?
 { $values { "marks" "a sequence of marks" } { "?" "a boolean" } }
 { $description "True when span marks balance relative to this sequence alone: no end without a start and nothing left open, a dynamic closing an open hairpin. A span opened before the sequence and closed inside it is not balanced here, which is the check fold-repeats applies to a candidate block. span-open-counts gives the per-family open counts after a mark sequence, stray ends flooring at zero." } ;
 
+HELP: lyric-syllable
+{ $class-description "One lyric syllable, carried as the value of a mark of kind \"lyric\" on a note-event or chord-event (never a chord head or rest): verse (positive integer), text (plain syllable string), syllabic (\"single\", \"begin\", \"middle\" or \"end\", the MusicXML values), and extend (boolean melisma extender). Lyrics are a mark kind rather than a dedicated event slot so transforms that carry marks carry syllables with their notes, and several verses are several marks on one event. make-lyric-mark builds a validated mark; valid-lyric-syllable? checks a value; lyric-marks and event-lyric-marks select them." } ;
+
+HELP: parse-lyric-text
+{ $values { "string" "authoring syllable string" }
+    { "text" "plain syllable text" }
+    { "syllabic" "single, begin, middle or end" }
+    { "extend" "extender boolean" } }
+{ $description "Parses the authoring conventions: a trailing - is begin, a leading - end, both middle, and a trailing _ after any hyphen the melisma extender (\"a-\", \"-men\", \"-a-_\", \"la_\"). lyric-syllable>text is the exact inverse. An empty text part throws." } ;
+
+HELP: voice-lyric-verses
+{ $values { "voice" "a voice-part" }
+    { "verses" "ascending verse numbers, each once" } }
+{ $description "Verses present in a voice, from valid lyric syllables on note and chord events (tuplets and repeat bodies/alternatives included). Projections emit one lyric line per verse in this order." } ;
+
+
+HELP: staff
+{ $class-description "A staff: clef name, voices, and transposition (f for a concert staff, or an interval triple taking written pitch to concert pitch). Pitches and the score key are stored as written; sounding projections apply the interval, engraving declares it. A staff-group transposition is inherited by staves inside it that declare none; a different declaration inside is a conflict (validate-score error, projections throw), redeclaring the same interval is harmless. A cross-staff voice keeps its home staff's transposition." } ;
+
+HELP: valid-transposition?
+{ $values { "interval" "an interval" } { "?" "a boolean" } }
+{ $description "True when interval can be a transposition: integer dstep, dsemi a multiple of 1/2, the alter of written C transposed by it within -2..2, and a positive ratio within 50 cents of the spelling. check-transposition throws otherwise; transposition=? compares componentwise, f equalling only f." } ;
+
+HELP: concert-pitch
+{ $values { "pitch" "a written pitch" }
+    { "interval" "a transposition interval, or f" }
+    { "pitch'" "the concert pitch" } }
+{ $description "Written pitch to concert pitch under a transposition interval (f is the identity). Spelling and ratio move together, so comma deviation from the tuning table is preserved, not re-resolved. concert-key does the same for a key signature: tonic spelling transposes, mode is unchanged, fifths follow (written D major on a B-flat staff is concert C major). The authored score key is the written key." } ;
+
+HELP: score-staff-transpositions
+{ $values { "score" "a score" }
+    { "pairs" "{ { staff interval/f } ... }" } }
+{ $description "Effective transposition of every staff, flattened in score order with group declarations inherited inward; throws on a conflicting declaration. score-voice-transpositions is the same per voice in score-voices order, and uniform-transposition returns { interval/f uniform? } for the one interval every staff shares (all f counts as uniform f)." } ;
+
 ARTICLE: "music.notation.model" "Factor Music Words: notation model"
 "The " { $vocab-link "music.notation.model" } " vocabulary is the canonical score model for the notation DSL: score, staff, staff-group, voice-part, bar, events (note-event, chord-event, rest-event, tuplet-group, repeat-section), note-head, mark, pitch, and interval. Authoring quotations execute into these tuples; " { $vocab-link "music.notation.lilypond" } " and " { $vocab-link "music.notation.sounding" } " are projections out of them. Nothing here knows about a rendering target."
-{ $subsections pitch interval transpose compose pitch-interval pitch-alter pitch-cents-deviation spans-valid? bar-total key-signature bar-key bar-time bar-clef bar-jump-markers jump-performance-plan valid-time-signature? effective-bar-times voice-bars-valid? score-bars-valid? score-voices staff-group spacer-event? voice-events validation-issue validate-score validate-voice validate-events validation-ok? marks-span-balanced? } ;
+{ $subsections pitch interval transpose compose pitch-interval pitch-alter pitch-cents-deviation spans-valid? bar-total key-signature bar-key bar-time bar-clef bar-jump-markers jump-performance-plan valid-time-signature? effective-bar-times voice-bars-valid? score-bars-valid? score-voices staff-group spacer-event? voice-events validation-issue validate-score validate-voice validate-events validation-ok? marks-span-balanced? lyric-syllable parse-lyric-text voice-lyric-verses staff valid-transposition? concert-pitch score-staff-transpositions } ;
 
 ABOUT: "music.notation.model"

@@ -19,7 +19,7 @@ HELP: seq-voices
 HELP: transpose-voice
 { $values { "voice" "a voice-part" } { "interval" "an interval triple" }
     { "voice'" "the transposed voice" } }
-{ $description "Strict transposition by an interval triple: every pitch, including chord heads and pitches inside tuplets and repeats, moves in spelling and ratio together, so a fifth above B is F sharp. Marks and durations are preserved, bar meter/clef attributes carry over unchanged (only the key tonic transposes), and the original voice is not mutated." } ;
+{ $description "Strict transposition by an interval triple: every pitch, including chord heads and pitches inside tuplets and repeats, moves in spelling and ratio together, so a fifth above B is F sharp. Marks and durations are preserved, bar meter/clef attributes carry over unchanged (only the key tonic transposes), and the original voice is not mutated. On a transposing staff this moves the written pitch and written key; the staff transposition interval is unchanged when the voice goes back into its staff, so concert pitch moves by the same interval. Score wrappers clone staves and groups, preserving their transpositions." } ;
 
 HELP: diatonic-transpose-voice
 { $values { "voice" "a voice-part" } { "dstep" "diatonic steps" }
@@ -124,7 +124,7 @@ HELP: rebar-events
 
 HELP: retrograde-voice
 { $values { "voice" "a voice-part" } { "voice'" "the retrograde" } }
-{ $description "Reverses a voice with re-notation: bar durations mirror (a pickup becomes a final short bar), repeat-sections expand first, ties reverse so merged sounding durations are preserved, span marks swap start and end (hairpins also flip cresc/dim, including a hairpin closed by a dynamic), dynamics move with their note, grace notes stay with the main note they precede, and ottava intervals mirror. Tempo marks move with their event unswapped, so a ritardando/accelerando span comes out reversed and validation flags it; re-author tempo marks after retrograding. The first bar's key/time/clef declarations are kept on the new first bar; mid-voice changes and jump signs are dropped, and a D.C./D.S. instruction is an error. The original voice is not mutated." } ;
+{ $description "Reverses a voice with re-notation: bar durations mirror (a pickup becomes a final short bar), repeat-sections expand first, ties reverse so merged sounding durations are preserved, span marks swap start and end (hairpins also flip cresc/dim, including a hairpin closed by a dynamic), dynamics move with their note, grace notes stay with the main note they precede, ottava intervals mirror, and lyric syllables travel with their notes with hyphenation reversed (begin and end swap) and the extender flag dropped. Tempo marks move with their event unswapped, so a ritardando/accelerando span comes out reversed and validation flags it; re-author tempo marks after retrograding. The first bar's key/time/clef declarations are kept on the new first bar; mid-voice changes and jump signs are dropped, and a D.C./D.S. instruction is an error. The original voice is not mutated." } ;
 
 HELP: augment-voice
 { $values { "voice" "a voice-part" }

@@ -13,7 +13,7 @@
 !    kinds and LilyPond must all match after the round-trip.
 ! 3. Hand-written external-style MusicXML (MuseScore-like:
 !    divisions 480, default-x attributes, credit words,
-!    harmony/lyric/print and an unknown element, all ignored;
+!    harmony/print and an unknown element ignored, lyric read;
 !    quarter-tone alter, forced accidental, beams, measure
 !    rest, forward gap): parses to a PianoStaff score whose
 !    LilyPond shows the preserved spelling and marks.

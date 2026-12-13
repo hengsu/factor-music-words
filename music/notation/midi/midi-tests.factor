@@ -497,3 +497,37 @@ unit-test
 [ [ c4 q , e4 q , g4 h , ] voice one-voice-score
   dup >midi-bytes swap 112 f score>midi-bytes-with = ]
 unit-test
+
+! --- transposing instruments ---
+! written D5 on a B-flat staff (written key D major)
+! sounds concert C5: note 72, bend +16 cents (the A4
+! anchor under the written D tonic), key meta concert
+! C major (0 fifths), not written D major (2)
+{ { { 0 72 80 } } t }
+[| | [ d5 q , ] voice 1array treble-staff
+  b-flat-transposition transposing 1array <score>
+  d4 >>tonic >midi-bytes :> bytes
+  bytes note-ons
+  bytes B{ 224 1 69 } contains-bytes?
+  bytes B{ 255 89 2 0 0 } contains-bytes? and
+  bytes B{ 255 89 2 2 0 } contains-bytes? not and ]
+unit-test
+
+! ornament neighbor spelled in written space, then
+! shifted: written F# prall in D major has upper neighbor
+! G, sounding concert E-F-E (64 65 64), not E-F#-E
+{ { 64 65 64 } }
+[ [ fis4 q prall , ] voice 1array treble-staff
+  b-flat-transposition transposing 1array <score>
+  d4 >>tonic >midi-bytes note-ons [ second ] map ]
+unit-test
+
+! mixed transpositions: notes concert per staff, key
+! meta stays the written key (no single concert key)
+{ { { 0 60 80 } { 0 62 80 } } t }
+[ [ d4 q , ] voice 1array treble-staff
+  b-flat-transposition transposing
+  [ d4 q , ] voice 1array treble-staff 2array <score>
+  d4 >>tonic >midi-bytes
+  dup note-ons swap B{ 255 89 2 2 0 } contains-bytes? ]
+unit-test

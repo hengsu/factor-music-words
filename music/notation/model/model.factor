@@ -32,6 +32,22 @@ IN: music.notation.model
 TUPLE: pitch step semi ratio ;
 TUPLE: interval dstep dsemi ratio ;
 TUPLE: mark kind value placement ;
+! One lyric syllable, carried as the value of a mark of
+! kind "lyric" on a note-event or chord-event (never on a
+! chord head or a rest; validate-score reports those).
+! Lyrics are a mark kind, not a dedicated event slot, so
+! every transform that carries marks (transpose, inversion,
+! augmentation, fold-repeats, emit's factored definitions)
+! carries syllables with their notes for free, and several
+! verses are several marks on one event. verse is a
+! positive integer (1 is the first verse), text the plain
+! syllable string, syllabic one of "single", "begin",
+! "middle", "end" (the MusicXML syllabic values: begin and
+! middle take a hyphen after them, middle and end had one
+! before), and extend a boolean: a melisma extender line
+! follows the syllable. The mark placement slot is unused
+! (f). See parse-lyric-text for the authoring conventions.
+TUPLE: lyric-syllable verse text syllabic extend ;
 TUPLE: note-head pitch marks ;
 TUPLE: note-event pitch duration marks ;
 TUPLE: chord-event heads duration marks ;
@@ -81,11 +97,30 @@ TUPLE: staff-change-marker staff ;
 TUPLE: jump-marker kind ;
 TUPLE: bar events attributes ;
 TUPLE: voice-part bars stem ;
-TUPLE: staff clef voices ;
+! transposition is f (a concert-pitch staff) or an interval
+! triple taking written pitch to concert pitch: a B-flat
+! clarinet staff stores written pitches and key signature
+! exactly as authored, and its transposition {-1,-2,9/10}
+! says written C sounds B-flat below. Sounding projections
+! (sounding, MIDI) apply the interval; engraving projections
+! show the written pitch and declare the transposition
+! (LilyPond \transposition, MusicXML transpose, ABC
+! transpose=), with an opt-in concert-pitch rendering where
+! the target supports one. The authored score key is the
+! written key; a concert rendering transposes the tonic
+! spelling (mode unchanged, fifths derived). A staff-group
+! transposition is inherited by every staff inside it that
+! does not declare its own; declaring a different interval
+! on a staff inside a transposing group is a conflict
+! (validate-score reports it, projections throw), while
+! redeclaring the same interval is harmless. A cross-staff
+! voice keeps its home staff's transposition: staff-change
+! is engraving only, the instrument does not change.
+TUPLE: staff clef voices transposition ;
 ! A staff-group bundles staves that engrave as one unit, e.g.
 ! kind "PianoStaff" for a piano grand staff. A score's staves
 ! sequence may mix staff and staff-group values.
-TUPLE: staff-group kind staves ;
+TUPLE: staff-group kind staves transposition ;
 ! partial is the pickup (anacrusis) duration as a fraction of a
 ! whole note, or f for none; the first bar is then that long.
 ! title/composer/opus are header strings or f; paper is f
@@ -446,6 +481,64 @@ PRIVATE>
 :: pitch-cents-deviation ( p -- cents )
     p ratio>> ratio-cents p semi>> 100 * - ;
 
+! --- transposing instruments ---
+! A transposition interval is valid when its spelling is a
+! real interval spelling (integer dstep, dsemi a multiple
+! of 1/2, the alter of written C transposed by it within
+! -2..2) and its ratio is a positive number within 50
+! cents of the spelling, the same tolerance pitch
+! validation warns past. The ratio is the exact factor
+! concert = written * ratio; it is not re-resolved through
+! a tuning table, so a written pitch's comma deviation
+! from the table carries into concert pitch unchanged
+! (deviation is preserved, as in transpose generally).
+:: valid-transposition? ( interval -- ? )
+    interval interval? [
+        interval dstep>> integer?
+        interval dsemi>> dup number?
+        [ 2 * integer? ] [ drop f ] if and
+        interval ratio>> dup number?
+        [ 0 > ] [ drop f ] if and [
+            interval dsemi>>
+            28 interval dstep>> + natural-semi - abs 2 <=
+            interval ratio>> ratio-cents
+            interval dsemi>> 100 * - abs 50 <= and
+        ] [ f ] if
+    ] [ f ] if ;
+
+:: check-transposition ( interval -- interval )
+    interval valid-transposition?
+    [ interval ] [ "invalid transposition interval" throw ] if ;
+
+! Same transposition, componentwise; f (no transposition)
+! equals only f.
+:: transposition=? ( iv1 iv2 -- ? )
+    iv1 iv2 and [
+        iv1 dstep>> iv2 dstep>> =
+        iv1 dsemi>> iv2 dsemi>> = and
+        iv1 ratio>> iv2 ratio>> = and
+    ] [ iv1 iv2 = ] if ;
+
+! Written pitch to concert pitch under a transposition
+! interval (f is the identity, returning the pitch
+! itself). Spelling and ratio move together, so the
+! concert cents deviation is the written deviation plus
+! the interval's own deviation from its spelling.
+:: concert-pitch ( pitch interval -- pitch' )
+    interval [ pitch interval transpose ] [ pitch ] if ;
+
+! Written key signature to concert key signature: the
+! tonic spelling transposes, the mode is unchanged, and
+! the fifths count follows from the new tonic (a B-flat
+! clarinet's written D major is concert C major). The
+! tonic ratio moves with the spelling; only letter and
+! alter are read by engraving.
+:: concert-key ( key interval -- key' )
+    interval [
+        key tonic>> interval concert-pitch key mode>>
+        key-signature boa
+    ] [ key ] if ;
+
 ! --- marks ---
 
 : <mark> ( kind -- mark ) f f mark boa ;
@@ -458,6 +551,117 @@ PRIVATE>
 
 : find-mark ( marks kind -- mark/f )
     [ mark-kind? ] curry find nip ;
+
+! --- lyrics ---
+! A lyric mark's value is a lyric-syllable (see the tuple
+! comment). Authoring writes a syllable as one string with
+! conventions borrowed from ABC w: lines: a trailing "-"
+! is syllabic begin, a leading "-" end, both middle, and
+! a trailing "_" (after any hyphen) the melisma extender:
+! "a-" begin, "-men" end, "-a-_" middle with extender,
+! "la_" single with extender. parse-lyric-text and
+! lyric-syllable>text are exact inverses on strings whose
+! text part is non-empty; a text that itself ends in "-"
+! or "_" round-trips through one more convention character
+! ("a--" is the text "a-" with a hyphen after it).
+
+CONSTANT: lyric-syllabic-kinds
+    { "single" "begin" "middle" "end" }
+
+:: valid-lyric-syllable? ( value -- ? )
+    value lyric-syllable? [
+        value verse>> dup integer? [ 0 > ] [ drop f ] if
+        value text>> dup string? [ empty? not ] [ drop f ] if
+        and
+        value syllabic>> lyric-syllabic-kinds member? and
+        value extend>> { t f } member? and
+    ] [ f ] if ;
+
+:: check-lyric-syllable ( value -- value )
+    value valid-lyric-syllable?
+    [ value ] [ "invalid lyric syllable" throw ] if ;
+
+:: make-lyric-mark ( verse text syllabic extend -- mark )
+    "lyric" verse text syllabic extend lyric-syllable boa
+    check-lyric-syllable f mark boa ;
+
+: lyric-mark? ( mark -- ? ) "lyric" mark-kind? ;
+
+: lyric-marks ( marks -- marks ) [ lyric-mark? ] filter ;
+
+! The lyric marks of one event: a note's or chord's own
+! marks (chord heads never carry lyrics), a rest's marks
+! (invalid, but reported by validation), else none.
+:: event-lyric-marks ( event -- marks )
+    event note-event? event chord-event? or
+    event rest-event? or
+    [ event marks>> lyric-marks ] [ { } ] if ;
+
+! Verse of a lyric mark, or f when the mark is not a
+! lyric or its value is not a valid syllable.
+:: lyric-mark-verse ( mark -- verse/f )
+    mark lyric-mark? mark value>> valid-lyric-syllable?
+    and [ mark value>> verse>> ] [ f ] if ;
+
+:: parse-lyric-text ( string -- text syllabic extend )
+    string string?
+    [ "lyric text is not a string" throw ] unless
+    string :> text! f :> extend!
+    text "_" tail? text length 1 > and [
+        text but-last text! t extend!
+    ] when
+    text "-" head? :> leading?
+    leading? [ text rest text! ] when
+    text "-" tail? :> trailing?
+    trailing? [ text but-last text! ] when
+    text empty?
+    [ "lyric text is empty" throw ] when
+    text
+    leading? trailing? and [ "middle" ] [
+        leading? [ "end" ] [
+            trailing? [ "begin" ] [ "single" ] if
+        ] if
+    ] if
+    extend ;
+
+:: lyric-syllable>text ( syllable -- string )
+    syllable syllabic>> { "middle" "end" } member?
+    "-" "" ? :> prefix
+    syllable syllabic>> { "begin" "middle" } member?
+    "-" "" ? :> suffix
+    prefix syllable text>> append suffix append
+    syllable extend>> [ "_" append ] when ;
+
+<PRIVATE
+
+DEFER: (event-lyric-verses)
+
+:: (event-lyric-verses) ( event -- verses )
+    {
+        { [ event tuplet-group? ]
+          [ event events>> [ (event-lyric-verses) ] map concat ] }
+        { [ event repeat-section? ]
+          [ event body>> [ (event-lyric-verses) ] map concat
+            event alternatives>>
+            [ [ (event-lyric-verses) ] map concat ] map concat
+            append ] }
+        { [ event rest-event? ] [ { } ] }
+        [ event event-lyric-marks [ lyric-mark-verse ] map sift ]
+    } cond ;
+
+PRIVATE>
+
+! Verses present in a voice, ascending, each once. Only
+! valid syllables on note/chord events count (a lyric on
+! a rest or chord head is a validation error and creates
+! no lyric line). Projections emit one lyric line per
+! verse in this order.
+:: voice-lyric-verses ( voice -- verses )
+    voice bars>> [ events>> ] map concat
+    [ (event-lyric-verses) ] map concat
+    { } [| kept verse |
+        verse kept member? [ kept ] [ kept verse suffix ] if
+    ] reduce sort ;
 
 ! Tempo marks. A metronome mark's value is
 ! { beat-duration bpm }: beat-duration a fraction of a
@@ -658,6 +862,60 @@ PRIVATE>
 : score-performance-plan ( score -- entries )
     score-voices voices-performance-plan ;
 
+! Effective transpositions, staff-group declarations
+! inherited inward. A staff (or inner group) redeclaring
+! the inherited interval keeps it; declaring a different
+! one is a conflict and throws here -- validate-score
+! reports the same conflict as an issue instead.
+:: effective-transposition ( declared inherited -- interval/f )
+    declared [
+        inherited [
+            declared inherited transposition=?
+            [ declared ]
+            [ "conflicting transposition declarations" throw ]
+            if
+        ] [ declared ] if
+    ] [ inherited ] if ;
+
+<PRIVATE
+
+DEFER: (item-staff-transpositions)
+
+:: (item-staff-transpositions) ( item inherited -- pairs )
+    item transposition>> inherited
+    effective-transposition :> effective
+    item staff-group? [
+        item staves>>
+        [ effective (item-staff-transpositions) ] map concat
+    ] [ item effective 2array 1array ] if ;
+
+PRIVATE>
+
+! { { staff interval/f } ... } for every staff of a score,
+! flattened in score order, group declarations resolved.
+: score-staff-transpositions ( score -- pairs )
+    staves>> [ f (item-staff-transpositions) ] map concat ;
+
+! { { voice interval/f } ... } in score-voices order: the
+! transposition each voice sounds under (its home staff's,
+! however far a staff-change marker moves its engraving).
+: score-voice-transpositions ( score -- pairs )
+    score-staff-transpositions [| pair |
+        pair first voices>>
+        [ pair second 2array ] map
+    ] map concat ;
+
+! The one transposition every staff of the score shares,
+! as { interval/f uniform? }: uniform? is t when all
+! staves agree (all f counts, interval f), f when staves
+! transpose differently and no single concert key exists.
+:: uniform-transposition ( score -- interval/f uniform? )
+    score score-staff-transpositions [ second ] map :> ivs
+    ivs empty? [ f t ] [
+        ivs first
+        ivs [ ivs first transposition=? ] all?
+    ] if ;
+
 ! Bar validation against the meter: each bar's total must
 ! equal the meter in force at that bar, except a pickup
 ! first bar, which must equal partial. Bars before any
@@ -693,7 +951,10 @@ PRIVATE>
 !              a jump structure that cannot be performed
 !              (duplicate sign, several instructions,
 !              missing or misplaced segno/fine/to-coda/coda
-!              target, jump marker inside events).
+!              target, jump marker inside events), an
+!              invalid lyric syllable, a lyric on a rest or
+!              chord head, two syllables of one verse on
+!              one event.
 !   warning -- it engraves and sounds, but is probably not
 !              what was meant: ratio more than 50 cents from
 !              the spelling (12-TET, or 24-TET for a
@@ -703,7 +964,8 @@ PRIVATE>
 !              volta ending among non-empty ones, degenerate
 !              repeat, respelled (enharmonic) tie, a jump
 !              sign no instruction uses, bars that never
-!              play under a jump instruction.
+!              play under a jump instruction, a lyric on a
+!              grace note (LilyPond/ABC lyric lines drop it).
 ! Bar totals are errors because the meter is a declared
 ! contract, with the musical exceptions: a pickup first bar
 ! must equal partial, a final bar may complete the pickup
@@ -732,7 +994,7 @@ CONSTANT: known-mark-kinds
       "dim-end" "beam-start" "beam-end" "pedal-start"
       "pedal-end" "ottava-start" "ottava-end" "grace"
       "forced-accidental" "cautionary-accidental" "fingering"
-      "text" "spacer" "pp" "p" "mp" "mf" "f" "ff" "sfz"
+      "text" "lyric" "spacer" "pp" "p" "mp" "mf" "f" "ff" "sfz"
       "metronome" "ritardando-start" "ritardando-end"
       "accelerando-start" "accelerando-end" "a-tempo" }
 
@@ -920,6 +1182,18 @@ DEFER: (played-located)
             (issue) suffix issues!
         ] when
     ] when
+    kind "lyric" = [
+        mark value>> valid-lyric-syllable? not [
+            issues "error" "invalid-lyric" voice bar
+            "lyric value is not a valid lyric-syllable"
+            (issue) suffix issues!
+        ] when
+        mark placement>> [
+            issues "warning" "invalid-placement" voice bar
+            "lyric placement is unused; it should be f"
+            (issue) suffix issues!
+        ] when
+    ] when
     kind "ottava-start" = [
         mark value>> { -2 -1 1 2 } member? not [
             issues "warning" "invalid-ottava" voice bar
@@ -994,12 +1268,52 @@ DEFER: (played-located)
     ] when
     issues ;
 
+! Lyric placement checks for one event. A lyric on a rest
+! or a chord head cannot engrave where it sits (lyrics
+! belong on the note or chord event), and two syllables
+! of one verse on one event have no defined order in a
+! lyric line: errors. A lyric on a grace note is a
+! warning: MusicXML carries it, but LilyPond and ABC
+! lyric lines do not align syllables on grace notes, so
+! those projections drop it.
+:: (lyric-event-issues) ( event voice bar -- issues )
+    { } :> issues!
+    event event-lyric-marks :> lyrics
+    event rest-event? lyrics empty? not and [
+        issues "error" "lyric-on-rest" voice bar
+        "lyric syllable on a rest" (issue) suffix issues!
+    ] when
+    event chord-event? [
+        event heads>> [| head |
+            head marks>> lyric-marks empty? not [
+                issues "error" "lyric-on-chord-head" voice bar
+                "lyric syllable on a chord head; it belongs on the chord event"
+                (issue) suffix issues!
+            ] when
+        ] each
+    ] when
+    lyrics [ lyric-mark-verse ] map sift :> verses
+    verses length verses { } [| kept verse |
+        verse kept member? [ kept ] [ kept verse suffix ] if
+    ] reduce length > [
+        issues "error" "duplicate-lyric-verse" voice bar
+        "two lyric syllables of one verse on one event"
+        (issue) suffix issues!
+    ] when
+    event grace-event? lyrics empty? not and [
+        issues "warning" "lyric-on-grace" voice bar
+        "lyric syllable on a grace note; LilyPond and ABC lyric lines drop it"
+        (issue) suffix issues!
+    ] when
+    issues ;
+
 :: (event-issues) ( event voice bar -- issues )
     {
         { [ event note-event? ]
           [ event pitch>> voice bar (pitch-issues)
             event duration>> voice bar (duration-issues) append
-            event marks>> voice bar (marks-issues) append ] }
+            event marks>> voice bar (marks-issues) append
+            event voice bar (lyric-event-issues) append ] }
         { [ event chord-event? ]
           [ event heads>> empty?
             [ "error" "empty-chord" voice bar
@@ -1010,10 +1324,12 @@ DEFER: (played-located)
                 head marks>> voice bar (marks-issues) append
             ] map concat append
             event duration>> voice bar (duration-issues) append
-            event marks>> voice bar (marks-issues) append ] }
+            event marks>> voice bar (marks-issues) append
+            event voice bar (lyric-event-issues) append ] }
         { [ event rest-event? ]
           [ event duration>> voice bar (duration-issues)
             event marks>> voice bar (marks-issues) append
+            event voice bar (lyric-event-issues) append
             event marks>> "tie" has-mark?
             [ "warning" "tie-on-rest" voice bar
               "tie mark on a rest" (issue) 1array ]
@@ -1545,6 +1861,43 @@ DEFER: (staff-change-entries)
         ] map
     ] map concat ;
 
+! Transposition declarations: an invalid interval on a
+! staff or staff-group, or a declaration conflicting with
+! an enclosing group's, is an error. Redeclaring the
+! inherited interval is not. Locations are f/f: the
+! declaration belongs to a staff, not a voice or bar.
+DEFER: (transposition-issues)
+
+:: (transposition-issues) ( item inherited -- issues )
+    item transposition>> :> declared
+    { } :> issues!
+    declared [
+        declared valid-transposition? [
+            inherited declared inherited
+            transposition=? not and [
+                issues "error" "conflicting-transposition" f f
+                "transposition conflicts with enclosing "
+                "staff-group transposition" append
+                (issue) suffix issues!
+            ] when
+        ] [
+            issues "error" "invalid-transposition" f f
+            "invalid transposition interval on staff"
+            (issue) suffix issues!
+        ] if
+    ] when
+    declared dup valid-transposition? [ ] [ drop inherited ] if
+    :> effective
+    item staff-group? [
+        issues item staves>>
+        [ effective (transposition-issues) ] map concat
+        append issues!
+    ] when
+    issues ;
+
+:: (score-transposition-issues) ( score -- issues )
+    score staves>> [ f (transposition-issues) ] map concat ;
+
 PRIVATE>
 
 ! All checks for a score: per-voice checks with voice
@@ -1593,6 +1946,7 @@ PRIVATE>
         f plan f (validate-voice-at)
     ] map concat append
     score (staff-change-issues) append
+    score (score-transposition-issues) append
     (finish-issues) ;
 
 : validation-errors ( issues -- errors )

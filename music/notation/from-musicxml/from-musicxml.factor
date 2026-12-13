@@ -28,11 +28,25 @@
 ! - exact ratios, tuning choice, reference pitch, paper, and
 !   staff-group kind beyond Piano/StaffGroup are not in the
 !   file and cannot come back;
-! - lyrics, harmony/chord symbols, figured bass, print/layout
-!   elements, credit layout, glissando/slide and
-!   transposing-instrument
-!   transposition are ignored (written pitch is
-!   taken as sounding pitch);
+! - harmony/chord symbols, figured bass, print/layout
+!   elements, credit layout and glissando/slide are
+!   ignored;
+! - an attributes/transpose element reads back as the
+!   staff's transposition (written pitch stays written;
+!   sounding applies the interval), its ratio re-derived
+!   from the spelling (music.notation.tuning
+!   transposition-interval, so the presets round-trip
+!   exactly and a custom ratio does not). The model holds
+!   one transposition per staff, so a mid-part instrument
+!   change keeps the first declaration and ignores later
+!   ones; a transpose element whose spelling the tuning
+!   table does not cover is ignored;
+! - lyric elements read back as lyric marks (number =
+!   verse, syllabic, text, extend); a syllable on any
+!   chord head moves to the chord event, identical
+!   syllables duplicated on several heads collapse to
+!   one, and elision, extra text elements and lyric
+!   print/placement attributes are ignored;
 ! - tempo directions read back as tempo marks: a
 !   metronome element (or a bare sound tempo, as a
 !   quarter-note metronome), rit./accel./a tempo words,
@@ -46,7 +60,8 @@
 !   only on the collapsed repeat bar (the first measure's);
 ! - multi-number time signatures ("3+2") keep the first
 !   number; a key with mode "none" reads as major.
-USING: accessors arrays ascii assocs combinators io.encodings.utf8
+USING: accessors arrays ascii assocs combinators continuations
+       io.encodings.utf8
        io.files kernel locals math math.functions math.order math.parser
        music.notation.model music.notation.tuning namespaces ranges
        sequences sequences.generalizations sets sorting splitting strings vectors xml xml.data
@@ -314,6 +329,26 @@ TUPLE: part-info name measures voices voice-order staves ;
             time "time" state (state-set)
         ] when
     ] when*
+    tag "transpose" tags-named [| transpose-el |
+        transpose-el "number" attr string>number 1 or :> staff
+        transpose-el "octave-change" (child-number) 0 or
+        :> octaves
+        transpose-el "diatonic" (child-number) 0 or
+        octaves 7 * + :> dstep
+        transpose-el "chromatic" (child-number) 0 or
+        octaves 12 * + :> dsemi
+        [ dstep dsemi transposition-interval ]
+        [ drop f ] recover :> interval
+        interval dup valid-transposition? [ drop f ] unless
+        :> interval'
+        interval' staff state "transpositions" (state-get)
+        key? not and [
+            interval' staff
+            state "transpositions" (state-get) set-at
+            staff state "staves" (state-get) max
+            "staves" state (state-set)
+        ] when
+    ] each
     tag "clef" tags-named [| clef-el |
         clef-el "number" attr string>number 1 or :> staff
         clef-el (clef-element>name) :> name
@@ -607,6 +642,29 @@ CONSTANT: ornament-names
     ] each
     marks >array tstart tstop ;
 
+! Lyric marks from one note's lyric elements. The number
+! attribute is the verse (absent or not a positive
+! integer reads as verse 1); syllabic defaults to single;
+! a lyric with no text (an extender stop, an elision-only
+! syllable) is skipped. An extend element of any type
+! sets the extender flag.
+:: (lyric-marks) ( note -- marks )
+    note "lyric" tags-named [| lyric |
+        lyric "text" (child-text) :> text
+        text text empty? not and [
+            lyric "number" attr [ string>number ] [ f ] if*
+            :> verse
+            verse dup integer? [ 0 > ] [ drop f ] if
+            [ verse ] [ 1 ] if
+            text
+            lyric "syllabic" (child-text)
+            dup lyric-syllabic-kinds member?
+            [ ] [ drop "single" ] if
+            lyric "extend" (child) >boolean
+            make-lyric-mark
+        ] [ f ] if
+    ] map sift ;
+
 :: (beam-marks) ( note -- marks )
     note "beam" tags-named
     [ "number" attr dup [ "1" = ] [ drop t ] if ] filter
@@ -737,7 +795,8 @@ CONSTANT: ornament-names
         ] [ f ] if :> gmark
         pending nmarks append bmarks append
         acc-mark [ suffix ] when*
-        gmark [ suffix ] when* :> marks
+        gmark [ suffix ] when*
+        tag (lyric-marks) append :> marks
         chord-el [
             key state "last" (state-get) at :> last
             last [
@@ -775,7 +834,8 @@ CONSTANT: ornament-names
         ] if
     ] [
         rest-el [
-            pending nmarks append bmarks append :> marks!
+            pending nmarks append bmarks append
+            tag (lyric-marks) append :> marks!
             tag "print-object" attr "no" = [
                 marks "spacer" <mark> suffix marks!
             ] when
@@ -876,20 +936,31 @@ CONSTANT: ornament-names
 ! marks; marks common to all heads move back to the event.
 ! Ties stay on the heads: an event-level chord tie and
 ! per-head ties export identically, and head ties are the
-! form the from-events conversion produces.
+! form the from-events conversion produces. Lyric
+! syllables ride on the first head only in the file, so
+! they are not common marks: lyric marks on any head move
+! to the chord event, identical duplicates collapsing.
 :: (finalize-chord) ( event -- event' )
     event chord-event? [
         event heads>> :> heads
-        heads first marks>> [| mark |
+        heads [ marks>> lyric-marks ] map concat
+        { } [| kept mark |
+            mark kept member? [ kept ] [ kept mark suffix ] if
+        ] reduce :> lyrics
+        heads [| head |
+            head clone
+            head marks>> [ lyric-mark? not ] filter >>marks
+        ] map :> heads'
+        heads' first marks>> [| mark |
             mark kind>> "tie" = not
-            heads [ marks>> mark swap member? ] all? and
+            heads' [ marks>> mark swap member? ] all? and
         ] filter :> common
-        common empty? [ event ] [
-            heads [| head |
+        common empty? lyrics empty? and [ event ] [
+            heads' [| head |
                 head clone
                 head marks>> common diff >>marks
             ] map event duration>>
-            event marks>> common append
+            event marks>> common append lyrics append
             chord-event boa
         ] if
     ] [ event ] if ;
@@ -1154,6 +1225,7 @@ DEFER: (build-bars)
     0 "major" (fifths>key) "key" state (state-set)
     f "time" state (state-set)
     H{ } clone "clefs" state (state-set)
+    H{ } clone "transpositions" state (state-set)
     1 "staves" state (state-set)
     tonic "tonic" state (state-set)
     H{ } clone "ottava" state (state-set)
@@ -1288,12 +1360,14 @@ DEFER: (build-bars)
     by-staff [| voices index |
         index 1 + clefs at
         [ ] [ index 0 = "treble" "bass" ? ] if*
-        voices staff boa
+        voices
+        index 1 + state "transpositions" (state-get) at
+        staff boa
     ] map-index :> staves
     part
     staff-count 1 > [
         name "Piano" = staff-count 2 = or
-        "PianoStaff" "StaffGroup" ? staves
+        "PianoStaff" "StaffGroup" ? staves f
         staff-group boa 1array
     ] [ staves ] if ;
 

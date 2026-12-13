@@ -109,6 +109,7 @@ examples/turkish-march-notation.factor  Turkish March first phrase, authored not
 examples/turkish-march-full-notation.factor  full Turkish March converted to notation, verified
 examples/bach-invention1-notation.factor  Bach Invention No. 1 (BWV 772) converted, verified
 examples/ornament-tempo-demo.factor  ornament realization + tempo map verdicts
+examples/lyrics-transposing-demo.factor  two lyric verses + B-flat clarinet, MATCH verdicts
 js/factor.js                (branch factor-js) subset interpreter in JavaScript
 js/index.html               (branch factor-js) self-contained browser demo page
 js/README.md                (branch factor-js) plan and status of the JS experiment
@@ -423,6 +424,62 @@ header (`score-title`, `score-composer`, `score-opus`,
 contents raw) and MusicXML work/movement-title plus
 identification/creator, only when set; the Turkish March
 example carries its title and composer this way.
+Lyrics attach to notes and chords as syllable marks
+(`c4 q "a-" lyric , d4 "-men" lyric ,`, verse 2 with
+`2 "b-" lyric-verse`, a trailing `_` or `lyric-extend`
+for a melisma extender; `lyric-line`/`lyric-line-verse`
+assign a whole line of syllables to a voice, skipping
+rests, grace notes and tied continuations). The model
+is a mark of kind `"lyric"` whose value is a
+`lyric-syllable` tuple (verse, text, syllabic
+single/begin/middle/end, extender flag), so transposition,
+inversion, augmentation and fold-repeats carry syllables
+with their notes; retrograde reverses hyphenation and
+drops the extender. LilyPond names a lyric voice and
+emits one `\new Lyrics \lyricsto` line per verse
+(`\addlyrics` for a standalone voice) with automatic
+melisma detection off, so alignment is exactly the
+model's -- `--` hyphen, `__` extender, `_` under a
+melisma, `\skip 1` for a note without a syllable, and
+repeat-sections mirrored into the lyric line. MusicXML
+writes `lyric` elements (number = verse, syllabic, text,
+extend; a chord's syllables on its first head) and the
+importer reads them back; ABC writes one `w:` line per
+verse (`*` skip, `_` extender); emit writes the authoring
+words back. `validate-score` errors on a lyric on a rest
+or chord head, a duplicate verse on one event, and an
+invalid syllable, and warns on a lyric on a grace note
+(LilyPond and ABC lyric lines drop it). A score without
+lyrics renders byte-identically in every projection.
+Transposing instruments declare a written-to-concert
+interval on a staff or staff-group
+(`b-flat-transposition transposing` after `treble-staff`;
+presets `a-transposition`, `f-transposition` -- horn in F
+sounds a perfect fifth below written --,
+`e-flat-alto-transposition`, `b-flat-tenor-transposition`,
+or any interval triple). Pitches and the score key stay
+as written (the authored key is the written key); a
+group declaration is inherited by its staves, and a
+different declaration inside is a validation error.
+Sounding and MIDI sound at concert pitch (ornament
+neighbors spelled in written space, then shifted), with
+the preset ratios chosen for the default triadic table --
+B-flat is the minor tone down 9/10, so a written D-major
+scale resolved under a D tonic sounds as exact C-major
+triadic ratios; the fifth-chain 8/9 is an explicit
+interval away. LilyPond renders written pitch with
+`\transposition bes` (etc.) by default and concert pitch
+-- notes and key signatures transposed -- with
+`>lilypond-concert`; MusicXML writes written pitch/key
+plus `attributes/transpose` (octave-change split out,
+numbered per staff when needed) and the importer reads it
+back, re-deriving the ratio from the spelling; ABC
+writes `transpose=-2` on the voice's `V:` line (chromatic
+interval only); emit writes the declaration back as an
+interval triple plus `transposing`. `transpose-voice` on
+such a staff moves the written pitch, interval unchanged.
+A score with no transposition renders byte-identically
+in every projection.
 Where MusicXML can carry only the spelling, `>midi-bytes`
 (`music.notation.midi`) makes the sounding projection audible:
 a format 1 Standard MIDI File whose per-channel pitch bends
@@ -519,7 +576,8 @@ key/time/clef attributes and mid-score changes, spelling
 including quarter-tone alters, chords, spacer rests, ties,
 grace notes, tuplets, repeat barlines and endings rebuilt as
 `repeat-section`, dynamics/hairpins/articulations/slurs/
-fermata/fingering/text/pedal/ottava directions, jump signs
+fermata/fingering/text/pedal/ottava directions, jump signs,
+lyric syllables (verse, syllabic, text, extender)
 and header title/composer/opus are preserved. Ratios are
 re-derived, not recovered: spelling resolves under the
 initial key signature's tonic (fifths plus mode element,
@@ -534,11 +592,11 @@ LilyPond output; a synthetic score (voices, chord, tie,
 triplet, volta, key/time/clef changes, ottava, grace,
 spacer, dynamics, header) matches sounding, mark kinds and
 LilyPond; hand-written MuseScore-style XML (divisions 480,
-default-x, credit words) parses with harmony/lyric/print and
+default-x, credit words) parses with harmony/print and
 unknown elements ignored. Losses: exact ratios, tuning
 choice, reference pitch, paper and staff-group kind beyond
-PianoStaff/StaffGroup; lyrics, harmony, figured bass,
-layout, metronome, glissando and transposition are ignored (unknown elements never crash);
+PianoStaff/StaffGroup; harmony, figured bass,
+layout, glissando and transposition are ignored (unknown elements never crash);
 beams import as manual marks; a direction attaches to the
 next event of its voice; repeat barlines are part-wide, so
 every voice gains the repeat-section; nested tuplets become
@@ -805,6 +863,7 @@ factor -roots=$PWD examples/abc-roundtrip-demo.factor  # ABC round-trip MATCH
 factor -roots=$PWD examples/turkish-march-full-notation.factor  # full score, MATCH + JI MIDI
 factor -roots=$PWD examples/emit-demo.factor  # emit program, eval, MATCH + sizes
 factor -roots=$PWD examples/emit-factored-demo.factor  # shared definitions, size table
+factor -roots=$PWD examples/lyrics-transposing-demo.factor  # lyrics + transposing, MATCH
 ```
 
 ## Credits and references

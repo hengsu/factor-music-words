@@ -29,6 +29,8 @@
 ! pitch words including quarter-tone words, modifier words
 ! for marks, chord/tuplet/repeat words, barline, and
 ! key/time/clef changes and jump signs at their bars,
+! a staff or staff-group transposition as an interval
+! triple plus transposing after its constructor,
 ! mid-bar clef changes and staff changes at their
 ! positions. A
 ! pitch whose ratio deviates from the tuning table by a
@@ -232,6 +234,21 @@ CONSTANT: mark-words
                 { "below" [ " text-below" ] }
                 [ "text placement cannot be emitted" throw ]
             } case append ] }
+        { [ kind "lyric" = ]
+          [ mark placement>>
+            [ "lyric placement cannot be emitted" throw ] when
+            mark value>> valid-lyric-syllable?
+            [ "lyric value is not a valid syllable; cannot emit"
+              throw ] unless
+            mark value>> :> syllable
+            syllable verse>> 1 = [
+                syllable lyric-syllable>text (literal)
+                " lyric" append
+            ] [
+                syllable verse>> number>string " " append
+                syllable lyric-syllable>text (literal) append
+                " lyric-verse" append
+            ] if ] }
         { [ kind "ottava-start" = ]
           [ mark placement>>
             [ "ottava placement cannot be emitted" throw ] when
@@ -335,6 +352,12 @@ DEFER: (event>factor)
     ] if ;
 
 :: (head>factor) ( head -- string )
+    ! A lyric on a head would move to the chord event on
+    ! re-authoring (chord collects head lyrics), so it has
+    ! no exact form here.
+    head marks>> lyric-marks empty?
+    [ "lyric on a chord head cannot be emitted exactly"
+      throw ] unless
     head pitch>> (pitch>factor)
     head marks>> (marks>factor) append ;
 
@@ -347,6 +370,9 @@ DEFER: (event>factor)
     event marks>> (marks>factor) append ;
 
 :: (rest>factor) ( event -- string )
+    event marks>> lyric-marks empty?
+    [ "lyric on a rest cannot be emitted exactly" throw ]
+    unless
     event marks>> :> marks
     "" :> base! marks :> rest-marks!
     event spacer-event? [
@@ -1413,6 +1439,14 @@ CONSTANT: named-intervals
         items length 4 <= "array" "narray" ? append
     ] if ;
 
+! A transposition declaration as it was authored: the
+! interval triple (exact ratio included) and transposing.
+:: (transposition>factor) ( interval -- string )
+    interval [
+        " " interval (interval>factor) append
+        " transposing" append
+    ] [ "" ] if ;
+
 :: (staff>factor) ( staff indent -- string )
     staff voices>>
     [ indent (voice>factor) ] map indent (sequence>factor)
@@ -1423,7 +1457,7 @@ CONSTANT: named-intervals
           [ (literal) "\n" append indent (spaces) append
             swap append " make-staff" append ]
           [ drop "staff clef is not a string" throw ] if ]
-    } case ;
+    } case staff transposition>> (transposition>factor) append ;
 
 DEFER: (item>factor)
 
@@ -1438,7 +1472,8 @@ DEFER: (item>factor)
                 swap append " make-staff-group" append ]
               [ drop "staff-group kind is not a string" throw ]
               if ]
-        } case
+        } case item transposition>> (transposition>factor)
+        append
     ] [
         item staff?
         [ item indent (staff>factor) ]

@@ -1,5 +1,6 @@
 USING: accessors arrays classes combinators kernel make music.notation
-       music.notation.model music.notation.pitches sequences words
+       music.notation.model music.notation.pitches sequences
+       sequences.generalizations words
        tools.test ;
 IN: music.notation.tests
 
@@ -251,3 +252,66 @@ must-fail
   [ marks>> first kind>> ] map ] unit-test
 [ c4 q 1/4 0 metronome ] must-fail
 [ c4 q 0 ritardando-start ] must-fail
+
+! lyrics: conventions, verse, extender word, replacement
+{ { { 1 "a" "begin" f } { 2 "b" "middle" t } }
+  { { 1 "la" "single" t } } }
+[ [ c4 q "a-" lyric 2 "-b-_" lyric-verse ,
+    d4 "la" lyric lyric-extend , ] cmn
+  [ event-lyric-marks [ value>>
+      { [ verse>> ] [ text>> ] [ syllabic>> ] [ extend>> ] }
+      cleave 4array ] map ] map
+  first2 ]
+unit-test
+{ 1 "second" }
+[ c4 q "first" lyric "second" lyric event-lyric-marks
+  [ length ] [ first value>> text>> ] bi ]
+unit-test
+[ r q "a" lyric ] must-fail
+[ c4 q "" lyric ] must-fail
+[ c4 q "-" lyric ] must-fail
+[ c4 q 0 "a" lyric-verse ] must-fail
+[ c4 q lyric-extend ] must-fail
+
+! lyric on a chord head moves to the chord event
+{ { "a" } { 0 0 } }
+[ [ c4 "a" lyric , e4 , ] cmn-raw chord q
+  [ event-lyric-marks [ value>> text>> ] map ]
+  [ heads>> [ marks>> length ] map ] bi ]
+unit-test
+
+! lyric-line: rests, grace and tied continuations skip;
+! tuplets walk through; fewer syllables is partial
+{ { "a-" f "-men" f "la" f f } }
+[ [ c4 q , d4 grace , d4 , r , e4 tie , e4 , f4 , ] voice
+  { "a-" "-men" "la" } lyric-line
+  bars>> first events>> [ event-lyric-marks
+      dup empty? [ drop f ]
+      [ first value>> lyric-syllable>text ] if ] map ]
+unit-test
+[ [ c4 q , ] voice { "a" "b" } lyric-line ] must-fail
+[ [ c4 q "a" lyric , ] voice { "b" } lyric-line ] must-fail
+
+! transposing instruments: presets, modifier on staff and
+! group, original not mutated, invalid interval throws
+{ { { -1 -2 9/10 } { -2 -3 5/6 } { -4 -7 2/3 }
+    { -5 -9 3/5 } { -8 -14 9/20 } } }
+[ b-flat-transposition a-transposition f-transposition
+  e-flat-alto-transposition b-flat-tenor-transposition
+  5 narray [ [ dstep>> ] [ dsemi>> ] [ ratio>> ] tri 3array ]
+  map ] unit-test
+
+{ t f }
+[ [ c4 q , ] voice 1array treble-staff dup
+  b-flat-transposition transposing transposition>>
+  b-flat-transposition transposition=? swap
+  transposition>> ] unit-test
+
+{ t }
+[ [ c4 q , ] voice 1array treble-staff 1array piano-staff
+  f-transposition transposing transposition>>
+  f-transposition transposition=? ] unit-test
+
+[ [ c4 q , ] voice 0 0 2 interval boa transposing ] must-fail
+[ [ c4 q , ] voice 1array treble-staff
+  0 0 2 interval boa transposing ] must-fail

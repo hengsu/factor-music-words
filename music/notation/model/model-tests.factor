@@ -126,8 +126,8 @@ unit-test
 { t }
 [| | 1 bar-of-duration
     3/4 bar-of-duration { 3 4 } bar-with-time 2array
-  f voice-part boa 1array "treble" swap staff boa 1array
-  "PianoStaff" swap staff-group boa 1array :> staves
+  f voice-part boa 1array "treble" swap f staff boa 1array
+  "PianoStaff" swap f staff-group boa 1array :> staves
   28 0 1 pitch boa "major" "triadic" 440 { 4 4 } f staves
   f f f f score boa score-bars-valid? ] unit-test
 
@@ -254,18 +254,18 @@ unit-test
   3/4 bar-of-duration { 3 4 } bar-with-time 2array voice-of
   1 bar-of-duration
   1/2 bar-of-duration { 2 4 } bar-with-time 2array voice-of
-  2array "treble" swap staff boa 1array score-of
+  2array "treble" swap f staff boa 1array score-of
   validate-score dup issue-kinds
   swap dup first voice>> swap first bar>>
   1 bar-of-duration 33 9 1 pitch boa "major" key-signature boa
   bar-with-key 1array voice-of
   1 bar-of-duration 33 9 1 pitch boa "minor" key-signature boa
   bar-with-key 1array voice-of
-  2array "treble" swap staff boa 1array score-of
+  2array "treble" swap f staff boa 1array score-of
   validate-score issue-kinds
   1 bar-of-duration "bass" bar-with-clef 1array voice-of
   1 bar-of-duration "tenor" bar-with-clef 1array voice-of
-  2array "treble" swap staff boa 1array score-of
+  2array "treble" swap f staff boa 1array score-of
   validate-score issue-kinds ]
 unit-test
 
@@ -274,9 +274,9 @@ unit-test
 { { } { "invalid-time" } { "invalid-partial" }
   { "invalid-key" } }
 [ 1 bar-of-duration "bass" bar-with-clef 1array voice-of
-  1array "treble" swap staff boa
+  1array "treble" swap f staff boa
   1 bar-of-duration "tenor" bar-with-clef 1array voice-of
-  1array "bass" swap staff boa 2array score-of
+  1array "bass" swap f staff boa 2array score-of
   validate-score issue-kinds
   { } score-of { 3 3 } >>time validate-score issue-kinds
   { } score-of 2 >>partial validate-score issue-kinds
@@ -370,7 +370,7 @@ unit-test
   1 bar-of-duration "fine" bar-with-jump-marker
   1 bar-of-duration
   2array voice-of
-  2array "treble" swap staff boa 1array score-of
+  2array "treble" swap f staff boa 1array score-of
   validate-score issue-kinds
   1 bar-of-duration "segno" bar-with-jump-marker
   1 bar-of-duration
@@ -378,7 +378,7 @@ unit-test
   1 bar-of-duration
   1 bar-of-duration "segno" bar-with-jump-marker
   2array voice-of
-  2array "treble" swap staff boa 1array score-of
+  2array "treble" swap f staff boa 1array score-of
   validate-score issue-kinds ] unit-test
 
 ! a jump marker inside events is misplaced; invalid or
@@ -422,9 +422,9 @@ unit-test
 ! the voice's group: 2 is outside a piano staff, 1 is not
 :: marker-score ( target -- score )
     target staff-change-marker boa 1array H{ } clone bar boa
-    1array f voice-part boa 1array "treble" swap staff boa
-    { } f voice-part boa 1array "bass" swap staff boa
-    2array "PianoStaff" swap staff-group boa 1array :> staves
+    1array f voice-part boa 1array "treble" swap f staff boa
+    { } f voice-part boa 1array "bass" swap f staff boa
+    2array "PianoStaff" swap f staff-group boa 1array :> staves
     28 0 1 pitch boa "major" "triadic" 440 { 4 4 } f staves
     f f f f score boa ;
 { t f }
@@ -446,3 +446,108 @@ unit-test
   "invalid-tempo-target" swap member?
   { "ritardando-start" "a-tempo" }
   [ <mark> ] map marks-span-balanced? ] unit-test
+
+! lyric text conventions parse and format as inverses
+{ { "a" "begin" f } { "a" "middle" t } { "la" "single" t }
+  "-a-_" }
+[ "a-" parse-lyric-text 3array
+  "-a-_" parse-lyric-text 3array
+  "la_" parse-lyric-text 3array
+  1 "a" "middle" t lyric-syllable boa lyric-syllable>text ]
+unit-test
+
+! lyric validation: rest, chord head, duplicate verse and
+! invalid syllable are errors; grace lyric is a warning
+{ t t t t t }
+[ 1/4 1 "a" "single" f make-lyric-mark 1array rest-event boa
+  1array validate-events [ kind>> ] map
+  "lyric-on-rest" swap member?
+  28 0 1 pitch boa
+  1 "a" "single" f make-lyric-mark 1array note-head boa 1array
+  1/4 { } chord-event boa 1array validate-events
+  [ kind>> ] map "lyric-on-chord-head" swap member?
+  28 0 1 pitch boa 1/4
+  1 "a" "single" f make-lyric-mark
+  1 "b" "single" f make-lyric-mark 2array
+  note-event boa 1array validate-events [ kind>> ] map
+  "duplicate-lyric-verse" swap member?
+  28 0 1 pitch boa 1/4
+  "lyric" "bogus" <mark-value> 1array note-event boa
+  1array validate-events [ kind>> ] map
+  "invalid-lyric" swap member?
+  28 0 1 pitch boa 1/4
+  "grace" <mark> 1 "a" "single" f make-lyric-mark 2array
+  note-event boa 1array validate-events
+  dup [ kind>> ] map "lyric-on-grace" swap member?
+  swap validation-ok? and ]
+unit-test
+
+! --- transposing instruments ---
+! valid spellings with a ratio near the spelling; invalid:
+! ratio an octave off, negative ratio, alter beyond -2,
+! non-interval
+{ t t t f f f f }
+[ -1 -2 9/10 interval boa valid-transposition?
+  -4 -7 2/3 interval boa valid-transposition?
+  0 0 81/80 interval boa valid-transposition?
+  0 0 2 interval boa valid-transposition?
+  -1 -2 -9/10 interval boa valid-transposition?
+  2 0 1 interval boa valid-transposition?
+  f valid-transposition? ] unit-test
+
+[ 0 0 2 interval boa check-transposition ] must-fail
+
+! concert pitch/key: written D major on a B-flat staff is
+! concert C, mode kept (D minor fifths -1 -> C minor -3)
+{ 28 0 1 "c" -3 "minor" }
+[ 29 2 10/9 pitch boa -1 -2 9/10 interval boa concert-pitch
+  [ step>> ] [ semi>> ] [ ratio>> ] tri
+  29 2 10/9 pitch boa "minor" key-signature boa
+  -1 -2 9/10 interval boa concert-key
+  dup tonic>> pitch-letter swap dup key-fifths swap mode>> ]
+unit-test
+
+! f interval is the identity for pitch and key
+{ t t }
+[ 29 2 10/9 pitch boa dup f concert-pitch =
+  29 2 10/9 pitch boa "major" key-signature boa
+  dup f concert-key = ] unit-test
+
+! group declaration inherited, same redeclaration kept,
+! different declaration conflicts in validation and in
+! the effective-transposition resolution
+:: transposing-score ( staff-iv group-iv -- score )
+    { } f voice-part boa 1array "treble" swap staff-iv
+    staff boa 1array "StaffGroup" swap group-iv
+    staff-group boa 1array score-of ;
+{ t t t }
+[ f -1 -2 9/10 interval boa transposing-score
+  score-staff-transpositions first second
+  -1 -2 9/10 interval boa transposition=?
+  -1 -2 9/10 interval boa -1 -2 9/10 interval boa
+  transposing-score validate-score
+  [ kind>> "conflicting-transposition" = ] any? not
+  -4 -7 2/3 interval boa -1 -2 9/10 interval boa
+  transposing-score validate-score
+  [ kind>> "conflicting-transposition" = ] any? ] unit-test
+
+[ -4 -7 2/3 interval boa -1 -2 9/10 interval boa
+  transposing-score score-staff-transpositions ] must-fail
+
+! invalid interval on a staff is a validation error
+{ t }
+[ 0 0 2 interval boa f transposing-score validate-score
+  [ kind>> "invalid-transposition" = ] any? ] unit-test
+
+! uniform-transposition: shared interval, mixed staves,
+! no transposition at all
+{ t f t }
+[ f -1 -2 9/10 interval boa transposing-score
+  uniform-transposition swap
+  -1 -2 9/10 interval boa transposition=? and
+  { } f voice-part boa 1array "treble" swap
+  -1 -2 9/10 interval boa staff boa
+  { } f voice-part boa 1array "bass" swap f staff boa
+  2array score-of uniform-transposition nip
+  f f transposing-score uniform-transposition
+  swap f = and ] unit-test

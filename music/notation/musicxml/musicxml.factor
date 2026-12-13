@@ -24,12 +24,25 @@
 ! header becomes work,
 ! movement-title and identification/creator when set.
 !
+! Lyric syllables become lyric elements on their note
+! (number = verse, syllabic, text, extend for a melisma
+! extender), after notations as the schema orders them;
+! a chord's syllables ride on its first head note only.
 ! Jump signs become directions at their measure edge:
 ! segno/coda direction-types at the left, words
 ! (Fine/To Coda/D.C. al Fine/...) at the right, each with
 ! a sound element (segno/coda/fine/tocoda/dacapo/
 ! dalsegno) so playback follows the jump. Signs declared
 ! in several voices of a part emit once per measure.
+!
+! A transposing staff writes written pitch and written
+! key, with an attributes/transpose element in the first
+! measure (diatonic/chromatic, plus octave-change when
+! the interval spans an octave or more, so a B-flat tenor
+! is diatonic -1, chromatic -2, octave-change -1; numbered
+! per staff when a part's staves transpose differently).
+! The exact interval ratio is not in MusicXML; the
+! importer re-derives it from the spelling.
 !
 ! Repeat-sections become repeat/ending barlines. They should
 ! start at a bar boundary (fold-repeats and repeat-volta
@@ -39,7 +52,7 @@
 ! padded with empty measures, so fold voices consistently.
 USING: accessors arrays ascii assocs combinators kernel locals math
        math.functions math.order math.parser music.notation.model
-       sequences splitting strings vectors ;
+       sequences sorting splitting strings vectors ;
 IN: music.notation.musicxml
 
 <PRIVATE
@@ -54,7 +67,7 @@ TUPLE: barline-spec style repeat-direction repeat-times
 ! measure's left/right edge (head/tail signs of its bar).
 TUPLE: segment events left right key time clef
        jumps-left jumps-right ;
-TUPLE: part-spec name staves ;
+TUPLE: part-spec name staves transpositions ;
 TUPLE: voice-spec voice staff-num voice-num stem ;
 TUPLE: tuplet-info actual normal first? last? ;
 TUPLE: event-ctx voice scale tuplets ;
@@ -118,6 +131,35 @@ CONSTANT: clef-signs
         "sign" sign (el) append
         "line" line (num-el) append "</clef>" append
     ] [ "unknown clef" throw ] if* ;
+
+! Transpose element for one staff: written to concert.
+! The octave part is split out (truncating division, so
+! -14 semitones is chromatic -2 with octave-change -1,
+! while -9 stays whole). A half-integer chromatic
+! interval has no MusicXML spelling and throws.
+:: (transpose>xml) ( interval number staves -- string )
+    interval [
+        interval check-transposition drop
+        interval dsemi>> integer?
+        [ "transposition chromatic interval is not an "
+          "integer; MusicXML cannot spell it" append throw ]
+        unless
+        interval dsemi>> abs 12 >=
+        [ interval dsemi>> 12 /i ] [ 0 ] if :> octaves
+        "<transpose"
+        staves 1 > [
+            " number=\"" append number number>string append
+            "\"" append
+        ] when ">" append
+        "diatonic" interval dstep>> octaves 7 * -
+        (num-el) append
+        "chromatic" interval dsemi>> octaves 12 * -
+        (num-el) append
+        octaves 0 = not [
+            "octave-change" octaves (num-el) append
+        ] when
+        "</transpose>" append
+    ] [ "" ] if ;
 
 ! --- duration type ---
 
@@ -279,13 +321,25 @@ DEFER: (events-units)
     dup staff-group?
     [ staves>> [ (item>staves) ] map concat ] [ 1array ] if ;
 
+DEFER: (item-transpositions)
+
+:: (item-transpositions) ( item inherited -- intervals )
+    item transposition>> inherited effective-transposition
+    :> effective
+    item staff-group? [
+        item staves>>
+        [ effective (item-transpositions) ] map concat
+    ] [ effective 1array ] if ;
+
 :: (score>parts) ( score -- parts )
     score staves>> [| item |
         item staff-group? [
             item kind>> "PianoStaff" = "Piano" item kind>> ?
-            item (item>staves) part-spec boa
+            item (item>staves) item f (item-transpositions)
+            part-spec boa
         ] [
-            f item 1array part-spec boa
+            f item 1array item f (item-transpositions)
+            part-spec boa
         ] if
     ] map ;
 
@@ -638,6 +692,23 @@ CONSTANT: accidental-names
     "octave" pitch pitch-octave (num-el) append
     "</pitch>" append ;
 
+! Lyric elements for a note's marks, in verse order.
+! Invalid syllables are skipped (validate-score reports
+! them); a lyric on a rest never reaches here.
+:: (lyrics>xml) ( marks -- string )
+    marks lyric-marks
+    [ value>> valid-lyric-syllable? ] filter
+    [ value>> verse>> ] sort-by
+    [| mark |
+        mark value>> :> syllable
+        "<lyric number=\"" syllable verse>> number>string
+        append "\">" append
+        "syllabic" syllable syllabic>> (el) append
+        "text" syllable text>> (escape) (el) append
+        syllable extend>> [ "<extend/>" append ] when
+        "</lyric>" append
+    ] map concat ;
+
 ! One <note>. chord? adds <chord/>, grace? omits duration.
 :: (note>xml) ( ctx vctx pitch duration marks display? chord? grace? -- string )
     ctx vctx pitch marks (tie-flags) :> start? :> stop?
@@ -666,6 +737,7 @@ CONSTANT: accidental-names
     out marks (beam>xml) append out!
     out marks vctx tuplets>> stop? start?
     (notations>xml) append out!
+    out marks (lyrics>xml) append out!
     out "</note>" append ;
 
 :: (rest>xml) ( ctx vctx event -- string )
@@ -733,7 +805,13 @@ DEFER: (jump-direction>xml)
         pair first :> head pair second :> display?
         ctx vctx head pitch>> level (display-pitch)
         event duration>>
-        head marks>> event marks>> append
+        ! Event marks duplicate onto every head (the
+        ! importer moves common marks back), except lyric
+        ! syllables, which ride on the first head only.
+        head marks>>
+        index 0 = [ event marks>> ]
+        [ event marks>> [ lyric-mark? not ] filter ] if
+        append
         display? index 0 > f (note>xml)
     ] map-index concat append ;
 
@@ -849,6 +927,10 @@ DEFER: (jump-direction>xml)
     ] when
     clefs [| clef index |
         clef index 1 + part staves>> length (clef>xml)
+    ] map-index concat append
+    part transpositions>> [| interval index |
+        interval index 1 + part staves>> length
+        (transpose>xml)
     ] map-index concat append
     "</attributes>" append ;
 

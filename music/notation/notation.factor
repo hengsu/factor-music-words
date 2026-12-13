@@ -139,6 +139,59 @@ PRIVATE>
 :: text-below ( event string -- event' )
     event string "below" (text-mark) ;
 
+! Lyrics. A syllable attaches to a note or chord event as
+! a mark of kind "lyric" whose value is a lyric-syllable
+! (music.notation.model). The string carries the
+! hyphenation/extender conventions of parse-lyric-text:
+! "a-" begin, "-men" end, "-a-" middle, "la_" single with
+! a melisma extender, "-a-_" middle with extender. lyric
+! is verse 1; lyric-verse takes the verse number first:
+! c4 q "a-" lyric 2 "b-" lyric-verse , . Writing a verse
+! the event already carries replaces that verse's
+! syllable in place, like a duration modifier. A lyric on
+! a rest throws. lyric-extend adds the extender to the
+! most recently written syllable of the event, the word
+! form of the trailing "_" convention.
+<PRIVATE
+
+:: (set-lyric-mark) ( event mark -- event' )
+    event >event :> event'
+    event' rest-event?
+    [ "lyric syllable on a rest" throw ] when
+    event' marks>> [| old |
+        old lyric-mark-verse mark lyric-mark-verse =
+        old lyric-mark-verse and
+    ] find drop :> index
+    index [
+        event' marks>> clone dup mark index rot set-nth
+        event' swap >>marks
+    ] [ event' mark (add-mark) ] if ;
+
+PRIVATE>
+
+:: lyric-verse ( event verse string -- event' )
+    string parse-lyric-text :> extend :> syllabic :> text
+    event verse text syllabic extend make-lyric-mark
+    (set-lyric-mark) ;
+
+:: lyric ( event string -- event' ) event 1 string lyric-verse ;
+
+:: lyric-extend ( event -- event' )
+    event >event :> event'
+    event' rest-event?
+    [ "lyric syllable on a rest" throw ] when
+    event' marks>> [ lyric-mark? ] find-last drop :> index
+    index [
+        index event' marks>> nth :> mark
+        mark value>> valid-lyric-syllable?
+        [ "invalid lyric syllable" throw ] unless
+        event' marks>> clone
+        dup mark clone
+        mark value>> clone t >>extend >>value
+        index rot set-nth
+        event' swap >>marks
+    ] [ "lyric-extend with no lyric syllable" throw ] if ;
+
 ! Tempo marks. metronome takes the beat value (fraction
 ! of a whole note) and its bpm: c4 q 1/4 72 metronome ,
 ! is quarter = 72, 3/8 72 a dotted-quarter beat.
@@ -211,8 +264,17 @@ PRIVATE>
 
 ! chord: collect pitches (or tied/marked notes) into one event
 ! sharing a duration: [ c4 , e4 tie , g4 , ] cmn-raw chord q
-: chord ( seq -- chord-event )
-    [ >head ] map f { } chord-event boa ;
+! Lyric syllables written on a head move to the chord
+! event, where lyrics belong: [ c4 "a" lyric , e4 , ]
+! cmn-raw chord q sings "a" on the chord.
+:: chord ( seq -- chord-event )
+    seq [ >head ] map :> heads
+    heads [| head |
+        head clone
+        head marks>> [ lyric-mark? not ] filter >>marks
+    ] map f
+    heads [ marks>> lyric-marks ] map concat
+    chord-event boa ;
 
 : triplet ( seq -- tuplet-group ) 2/3 "3/2" tuplet-group boa ;
 : quintuplet ( seq -- tuplet-group ) 4/5 "5/4" tuplet-group boa ;
@@ -562,7 +624,95 @@ PRIVATE>
 : stem-up ( voice -- voice' ) clone "up" >>stem ;
 : stem-down ( voice -- voice' ) clone "down" >>stem ;
 
-: make-staff ( clef voices -- staff ) staff boa ;
+! lyric-line assigns a sequence of syllable strings (the
+! lyric conventions: "a-", "-men", "la_") to the notes of
+! a voice in authored order, verse 1; lyric-line-verse
+! takes the verse number. Rests, spacer rests, grace
+! notes and markers take no syllable, and neither does a
+! tied continuation (a note or chord whose predecessor
+! ties into it; a chord counts as tied-from when the
+! chord event or every head carries a tie). Tuplets are
+! walked through; a repeat-section is walked body first,
+! then each alternative in authored order. Fewer
+! syllables than notes leaves the rest of the voice
+! untouched; more syllables than assignable notes, or a
+! target note already carrying that verse, throws. The
+! original voice is not mutated.
+<PRIVATE
+
+:: (tie-out?) ( event -- ? )
+    {
+        { [ event note-event? ]
+          [ event marks>> "tie" has-mark? ] }
+        { [ event chord-event? ]
+          [ event marks>> "tie" has-mark?
+            event heads>> [ marks>> "tie" has-mark? ] all?
+            event heads>> empty? not and or ] }
+        [ f ]
+    } cond ;
+
+DEFER: (lyric-line-events)
+
+:: (lyric-line-event) ( event verse syllables tied? -- event' syllables' tied?' )
+    {
+        { [ event tuplet-group? ]
+          [ event events>> verse syllables tied?
+            (lyric-line-events) :> tied?' :> syllables'
+            event clone swap >>events syllables' tied?' ] }
+        { [ event repeat-section? ]
+          [ event body>> verse syllables tied?
+            (lyric-line-events) :> tied1 :> rest! :> body
+            tied1 :> tied1!
+            event alternatives>> [| alt |
+                alt verse rest tied1 (lyric-line-events)
+                tied1! rest!
+            ] map :> alternatives
+            event clone body >>body
+            alternatives >>alternatives rest tied1 ] }
+        { [ event note-event? event chord-event? or
+            event grace-event? not and ]
+          [ tied? syllables empty? or [
+                event syllables event (tie-out?)
+            ] [
+                event event-lyric-marks
+                [ lyric-mark-verse verse = ] any?
+                [ "lyric-line target already carries that verse"
+                  throw ] when
+                event verse syllables first lyric-verse
+                syllables rest event (tie-out?)
+            ] if ] }
+        { [ event rest-event? ]
+          [ event syllables f ] }
+        [ event syllables tied? ]
+    } cond ;
+
+:: (lyric-line-events) ( events verse syllables tied? -- events' syllables' tied?' )
+    syllables :> rest! tied? :> tied!
+    events [| event |
+        event verse rest tied (lyric-line-event)
+        tied! rest!
+    ] map rest tied ;
+
+PRIVATE>
+
+:: lyric-line-verse ( voice verse syllables -- voice' )
+    verse dup integer? [ 0 > ] [ drop f ] if
+    [ "lyric verse is not a positive integer" throw ] unless
+    syllables :> rest! f :> tied!
+    voice bars>> [| bar |
+        bar events>> verse rest tied (lyric-line-events)
+        tied! rest! :> events
+        bar clone events >>events
+    ] map :> bars
+    rest empty?
+    [ "more lyric syllables than assignable notes" throw ]
+    unless
+    bars voice stem>> voice-part boa ;
+
+:: lyric-line ( voice syllables -- voice' )
+    voice 1 syllables lyric-line-verse ;
+
+: make-staff ( clef voices -- staff ) f staff boa ;
 : treble-staff ( voices -- staff ) "treble" swap make-staff ;
 : bass-staff ( voices -- staff ) "bass" swap make-staff ;
 
@@ -570,9 +720,47 @@ PRIVATE>
 ! staff: \new PianoStaff << treble bass >>. A score's staves
 ! sequence may mix staff and staff-group values.
 : make-staff-group ( kind staves -- staff-group )
-    staff-group boa ;
+    f staff-group boa ;
 : piano-staff ( staves -- staff-group )
     "PianoStaff" swap make-staff-group ;
+
+! Transposing instruments. transposing declares, on a
+! staff or staff-group, the interval from written pitch to
+! concert pitch; pitches and the score key stay as written
+! (the authored key is the written key), sounding and MIDI
+! apply the interval, and engraving declares it. On a
+! staff-group every staff inside inherits it; a staff
+! inside may redeclare the same interval but not a
+! different one. The original item is not mutated.
+!
+! Preset ratios are chosen for consistency with the
+! default triadic tuning table, whose degree 2 is the
+! minor tone 10/9: the B-flat preset is a minor tone down
+! (9/10), not the major tone 8/9 of the fifth-chain table,
+! so a written D-major scale resolved under a D tonic
+! sounds as exact C-major triadic ratios, and the written
+! tonic's table ratio maps to the concert tonic's. The
+! other presets are the canonical just intervals (minor
+! third 6/5, perfect fifth 3/2, major sixth 5/3) inverted,
+! which both tables agree on. A fifth-chain score that
+! wants the major-tone B-flat declares it explicitly:
+! -1 -2 8/9 interval boa transposing. Likewise a harmonic-
+! seventh B-flat is -1 -2 7/8 interval boa. The interval
+! is a fixed factor either way: comma deviation of the
+! written pitch from the table is preserved in concert.
+: b-flat-transposition ( -- interval ) -1 -2 9/10 interval boa ;
+: a-transposition ( -- interval ) -2 -3 5/6 interval boa ;
+: f-transposition ( -- interval ) -4 -7 2/3 interval boa ;
+: e-flat-alto-transposition ( -- interval )
+    -5 -9 3/5 interval boa ;
+: b-flat-tenor-transposition ( -- interval )
+    -8 -14 9/20 interval boa ;
+
+:: transposing ( item interval -- item' )
+    item dup staff? swap staff-group? or
+    [ "transposing needs a staff or staff-group" throw ]
+    unless
+    item clone interval check-transposition >>transposition ;
 
 ! A score with defaults: C major, triadic tuning, A4 = 440,
 ! 4/4, no pickup, no header. Adjust with the score slot

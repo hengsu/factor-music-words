@@ -152,6 +152,16 @@ PRIVATE>
 
 ! transpose-voice: strict transposition by an interval triple.
 ! Spelling and ratio move together, so a fifth above B is F#.
+! On a transposing staff this moves the written pitch (and
+! written key signatures); the staff's transposition
+! interval is a staff slot, not a voice slot, and is
+! unchanged when the voice goes back into its staff, so
+! concert pitch moves by the same interval. To change
+! what an instrument sounds at without moving the written
+! part, change the staff transposition instead; to move
+! the written part so concert pitch stays, transpose the
+! voice by the inverse interval. Score wrappers clone
+! staves and groups, preserving their transpositions.
 :: transpose-voice ( voice interval -- voice' )
     voice [ interval transpose ] (map-voice-pitches) ;
 
@@ -688,6 +698,12 @@ PRIVATE>
 ! Span marks swap start/end under reversal; hairpins also
 ! flip direction. Ottava marks are removed here and
 ! re-placed as mirrored intervals (see (retro-additions)).
+! Lyric syllables travel with their notes; hyphenation
+! reverses (begin <-> end, middle and single unchanged)
+! and the extender flag drops, since the notes it spanned
+! now precede the syllable. Transposition, inversion,
+! augmentation (first piece of a split) and fold-repeats
+! carry lyric marks unchanged with their events.
 CONSTANT: retro-mark-kinds
     H{ { "slur-start" "slur-end" } { "slur-end" "slur-start" }
        { "phrase-slur-start" "phrase-slur-end" }
@@ -698,12 +714,26 @@ CONSTANT: retro-mark-kinds
        { "cresc-start" "dim-end" } { "cresc-end" "dim-start" }
        { "dim-start" "cresc-end" } { "dim-end" "cresc-start" } }
 
+:: (retro-lyric-mark) ( mark -- mark' )
+    mark value>> valid-lyric-syllable? [
+        mark clone
+        mark value>> clone
+        mark value>> syllabic>> {
+            { "begin" "end" } { "end" "begin" }
+        } at [ >>syllabic ] [ ] if*
+        f >>extend >>value
+    ] [ mark clone ] if ;
+
 :: (retro-marks) ( marks -- marks' )
     marks [| mark |
         mark kind>> { "ottava-start" "ottava-end" } member? not
     ] filter
-    [ clone dup kind>> retro-mark-kinds at
-      [ >>kind ] [ ] if* ] map ;
+    [| mark |
+        mark lyric-mark? [ mark (retro-lyric-mark) ] [
+            mark clone dup kind>> retro-mark-kinds at
+            [ >>kind ] [ ] if*
+        ] if
+    ] map ;
 
 :: (add-addition) ( additions index mark -- )
     index additions at { } or mark suffix

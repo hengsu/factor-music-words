@@ -56,3 +56,12 @@ unit-test
 
 ! a third-of-a-semitone alter is not a spelling here
 [ 28 1/3 spelled ] must-fail
+
+! transposition-interval re-derives the preset ratios from
+! spelling (B-flat minor tone, not harmonic seventh)
+{ 9/10 2/3 3/5 5/6 9/20 }
+[ -1 -2 transposition-interval ratio>>
+  -4 -7 transposition-interval ratio>>
+  -5 -9 transposition-interval ratio>>
+  -2 -3 transposition-interval ratio>>
+  -8 -14 transposition-interval ratio>> ] unit-test

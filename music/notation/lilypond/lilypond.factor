@@ -4,7 +4,11 @@
 ! names. Accidental display is LilyPond's job: we emit \key and
 ! absolute spellings, plus ! / ? for forced/cautionary marks.
 ! Bar key/meter/clef changes emit once per staff at their
-! bar; a clef-change marker inside a bar emits \clef at
+! bar; a key declared at bar 0 becomes the staff's initial
+! key signature (a second \key at the same moment would
+! conflict in LilyPond and be discarded), which is how a
+! concert staff in a written-key score declares its own
+! key. A clef-change marker inside a bar emits \clef at
 ! its position in its voice. A staff-change marker emits
 ! \change Staff to a named staff of its group (staves are
 ! named only when a group contains a cross-staff voice,
@@ -17,6 +21,33 @@
 ! \segnoMark/\codaMark at the head of their bar and
 ! \textEndMark "Fine"/"To Coda"/"D.C. al Fine" etc. at
 ! the tail (LilyPond 2.24 commands).
+! Lyrics: a voice carrying lyric marks is named
+! (voice-<item path>-<voice index>) and each verse gets a
+! \new Lyrics \lyricsto line after the staff's voices;
+! a standalone voice gets \addlyrics per verse. The voice
+! sets melismaBusyProperties to #'() so ties, slurs and
+! beams do not create automatic melismata: alignment is
+! exactly the model's, one token per pitched event --
+! the syllable (with -- for begin/middle hyphenation and
+! __ for the extender), _ for a tied continuation or a
+! note under an extender, \skip 1 for any other note
+! without a syllable in that verse. Rests and grace notes
+! take no token. Repeat-sections mirror into the lyric
+! line (\repeat volta with \alternative), so endings
+! align as written. A staff with no lyrics renders
+! byte-identically to before.
+! A transposing staff renders written pitch by default,
+! with \transposition <pitch> after the clef (the pitch
+! written middle C sounds: bes for B-flat, f for F horn,
+! ees for E-flat alto), so LilyPond's own MIDI output also
+! sounds at concert pitch. >lilypond-concert instead
+! renders concert pitch: every note spelling and every
+! key signature (initial and changes) transposed by the
+! staff's interval, no \transposition declaration, cents
+! annotation (when on) reading the concert pitch. The
+! authored key is the written key in both renderings.
+! A standalone voice/bar/event has no staff transposition
+! and renders the same either way.
 ! Exact ratios are not representable in ordinary spelling; they
 ! stay in the model and in the sounding projection.
 ! Quarter-tone spellings (half-integer alter) emit the Dutch
@@ -26,7 +57,7 @@
 ! like ^\markup { "-14¢" }; the default >lilypond output is
 ! byte-identical with the annotation off.
 USING: accessors arrays assocs combinators kernel locals math
-       math.functions math.parser music.notation.model
+       math.functions math.order math.parser music.notation.model
        namespaces sequences splitting strings ;
 IN: music.notation.lilypond
 
@@ -142,6 +173,20 @@ CONSTANT: base-durations
 SYMBOL: cents-threshold
 cents-threshold [ f ] initialize
 
+! Concert rendering state: concert? selects concert pitch
+! for the whole rendering; concert-interval is the
+! effective transposition of the staff being rendered
+! (f outside one, and for a concert staff).
+SYMBOL: concert?
+concert? [ f ] initialize
+SYMBOL: concert-interval
+concert-interval [ f ] initialize
+
+! The pitch to engrave for a written pitch.
+: (display-pitch) ( pitch -- pitch' )
+    concert? get
+    [ concert-interval get concert-pitch ] when ;
+
 :: (cents-label) ( pitch -- string/f )
     cents-threshold get :> threshold
     threshold [
@@ -163,9 +208,10 @@ cents-threshold [ f ] initialize
 ! <c' e' g'>4^\markup { "e -14¢" }.
 :: (chord-cents-markup) ( heads -- string )
     heads [| head |
-        head pitch>> (cents-label) :> label
+        head pitch>> (display-pitch) (cents-label) :> label
         label [
-            head pitch>> pitch-letter " " append label append
+            head pitch>> (display-pitch) pitch-letter
+            " " append label append
         ] [ f ] if
     ] map sift :> labels
     labels empty? [ "" ] [
@@ -196,7 +242,7 @@ cents-threshold [ f ] initialize
     ] [ "" ] if* ;
 
 :: (head>lilypond) ( head -- string )
-    head pitch>> pitch>lilypond
+    head pitch>> (display-pitch) pitch>lilypond
     head marks>> (accidental-sign) append
     head marks>> (marks>lilypond) append ;
 
@@ -222,12 +268,13 @@ staff-names [ f ] initialize
     [ (event>lilypond) ] map " " join ;
 
 :: (note>lilypond) ( event -- string )
+    event pitch>> (display-pitch) :> pitch
     event marks>> (ottava-prefix)
     event marks>> (tempo-prefix) append
-    event pitch>> pitch>lilypond append
+    pitch pitch>lilypond append
     event marks>> (accidental-sign) append
     event duration>> (duration>lilypond) append
-    event pitch>> (cents-markup) append
+    pitch (cents-markup) append
     event marks>> (marks>lilypond) append ;
 
 :: (grace>lilypond) ( event -- string )
@@ -296,8 +343,10 @@ staff-names [ f ] initialize
         [ drop "" ]
     } cond ;
 
-: (key-signature>lilypond) ( key -- string )
-    "\\key " swap [ tonic>> (pitch-name) ] [ mode>> ] bi
+:: (key-signature>lilypond) ( key -- string )
+    concert? get
+    [ key concert-interval get concert-key ] [ key ] if :> key'
+    "\\key " key' [ tonic>> (pitch-name) ] [ mode>> ] bi
     " \\" glue append " " append ;
 
 : (clef>lilypond) ( clef -- string )
@@ -420,8 +469,120 @@ DEFER: (last-clef-change)
         ] when*
     ] map-index " | " join ;
 
-: (voice>lilypond) ( voice -- string )
-    f f (no-changes) (voice-bars>lilypond) ;
+! --- lyric lines ---
+! One token per pitched event, threading tied? (the
+! previous pitched event ties into this one) and extend?
+! (the previous syllable carries an extender) so skipped
+! notes print _ under a melisma and \skip 1 elsewhere.
+
+:: (lyric-text>lilypond) ( text -- string )
+    text first CHAR: 0 CHAR: 9 between?
+    text [ " \t\n\"\\{}~_^-|<>=*" member? ] any? or [
+        "\"" text (escape-text) append "\"" append
+    ] [ text ] if ;
+
+:: (lyric-token) ( syllable -- string )
+    syllable text>> (lyric-text>lilypond)
+    syllable syllabic>> { "begin" "middle" } member?
+    [ " --" append ] when
+    syllable extend>> [ " __" append ] when ;
+
+:: (event-tie-out?) ( event -- ? )
+    {
+        { [ event note-event? ]
+          [ event marks>> "tie" has-mark? ] }
+        { [ event chord-event? ]
+          [ event marks>> "tie" has-mark?
+            event heads>> [ marks>> "tie" has-mark? ] all?
+            event heads>> empty? not and or ] }
+        [ f ]
+    } cond ;
+
+DEFER: (lyric-events-tokens)
+
+:: (lyric-event-tokens) ( event verse tied? extend? -- tokens tied?' extend?' )
+    {
+        { [ event tuplet-group? ]
+          [ event events>> verse tied? extend?
+            (lyric-events-tokens) ] }
+        { [ event repeat-section? ]
+          [ event body>> verse tied? extend?
+            (lyric-events-tokens)
+            :> body-extend :> body-tied :> body
+            body-extend :> extend1! body-tied :> tied1!
+            event alternatives>> [| alt |
+                alt verse body-tied body-extend
+                (lyric-events-tokens) extend1! tied1!
+            ] map :> alternatives
+            event alternatives>> [ empty? ] all? [
+                "\\repeat volta "
+                event alternatives>> length number>string append
+                " { " append body " " join append " }" append
+            ] [
+                "\\repeat volta "
+                event alternatives>> length number>string append
+                " { " append body " " join append
+                " } \\alternative { " append
+                alternatives
+                [ "{ " swap " " join append " }" append ] map
+                " " join append " }" append
+            ] if 1array tied1 extend1 ] }
+        { [ event note-event? event chord-event? or
+            event grace-event? not and ]
+          [ event event-lyric-marks
+            [ lyric-mark-verse verse = ] find nip [
+                value>> dup (lyric-token) 1array
+                event (event-tie-out?) rot extend>>
+            ] [
+                tied? extend? or "_" "\\skip 1" ? 1array
+                event (event-tie-out?) extend?
+            ] if* ] }
+        { [ event rest-event? ] [ { } f f ] }
+        [ { } tied? extend? ]
+    } cond ;
+
+:: (lyric-events-tokens) ( events verse tied? extend? -- tokens tied?' extend?' )
+    tied? :> tied1! extend? :> extend1!
+    events [| event |
+        event verse tied1 extend1 (lyric-event-tokens)
+        extend1! tied1!
+    ] map concat tied1 extend1 ;
+
+! Tokens of one verse of a voice, trailing blank skips
+! trimmed (notes after the last syllable need no token;
+! a trailing _ stays, it is a melisma slot).
+:: (voice-lyric-tokens) ( voice verse -- tokens )
+    voice bars>> [ events>> ] map concat verse f f
+    (lyric-events-tokens) drop drop :> tokens!
+    [ tokens empty? not
+      tokens last "\\skip 1" = and ]
+    [ tokens but-last tokens! ] while
+    tokens ;
+
+:: (lyric-line>lilypond) ( voice verse -- string )
+    "\\lyricmode { "
+    voice verse (voice-lyric-tokens) " " join append
+    " }" append ;
+
+! One \new Lyrics line per verse, in verse order.
+:: (lyrics>lilypond) ( voice name -- string )
+    voice voice-lyric-verses [| verse |
+        "\\new Lyrics \\lyricsto \"" name append "\" { " append
+        voice verse (lyric-line>lilypond) append " }" append
+    ] map " " join ;
+
+:: (voice>lilypond) ( voice -- string )
+    voice voice-lyric-verses empty? [
+        voice f f (no-changes) (voice-bars>lilypond)
+    ] [
+        "{ \\set melismaBusyProperties = #'() "
+        voice f f (no-changes) (voice-bars>lilypond)
+        append " }" append
+        voice voice-lyric-verses [| verse |
+            " \\addlyrics { " voice verse
+            (lyric-line>lilypond) append " }" append
+        ] map concat append
+    ] if ;
 
 ! Key, meter and clef changes are staff-wide in LilyPond
 ! engraving (meter timing is really score-wide; see
@@ -574,34 +735,109 @@ DEFER: (item-voices)
     (item-voices)
     [ bars>> [ events>> (events-cross-staff?) ] any? ] any? ;
 
-:: (staff>lilypond) ( staff name context initial time-union -- string )
+! Explicit voice contexts for a staff with lyrics: a
+! lyric voice is named voice-<prefix>-<index> so its
+! \lyricsto lines can find it, and sets
+! melismaBusyProperties off. An explicit stem slot wins;
+! otherwise several voices take \voiceOne..\voiceFour by
+! index (what the \\ form implied), a single voice keeps
+! automatic stems.
+:: (lyric-voice>lilypond) ( voice index count prefix music -- string )
+    voice voice-lyric-verses empty? not :> lyric?
+    "\\new Voice"
+    lyric? [
+        " = \"voice-" append prefix append "-" append
+        index number>string append "\"" append
+    ] when
+    " { " append
+    lyric? [ "\\set melismaBusyProperties = #'() " append ]
+    when
+    voice stem>> {
+        { "up" [ "\\stemUp " ] }
+        { "down" [ "\\stemDown " ] }
+        [ drop count 1 > [
+              index { "\\voiceOne " "\\voiceTwo "
+                      "\\voiceThree " "\\voiceFour " }
+              ?nth "" or
+          ] [ "" ] if ]
+    } case append
+    music append " }" append ;
+
+! \transposition names the concert pitch of written
+! middle C; written rendering only.
+:: (transposition>lilypond) ( interval -- string )
+    concert? get interval not or [ "" ] [
+        "\\transposition "
+        28 0 1 pitch boa interval concert-pitch pitch>lilypond
+        append " " append
+    ] if ;
+
+:: (staff>lilypond/inner)
+    ( staff name prefix context initial time-union effective key
+      -- string )
+    staff (staff-change-maps) time-union
+    [ staff ] 3dip (apply-score-time) :> union :> maps
+    ! A key declared at bar 0 is this staff's initial key,
+    ! replacing the score key in the staff prefix; the
+    ! voice then suppresses it as the state in force.
+    0 union at dup [ key>> ] when key or :> initial-key
     "\\new Staff"
     name [ " = \"" append name append "\"" append ] when
     " { \\clef " append staff clef>> append " " append
-    context append :> prefix
-    initial clone staff clef>> >>clef :> initial'
-    staff (staff-change-maps) time-union
-    [ staff ] 3dip (apply-score-time) :> union :> maps
+    effective (transposition>lilypond) append
+    initial-key [ (key-signature>lilypond) ] [ "" ] if* append
+    context append :> staff-prefix
+    initial clone staff clef>> >>clef
+    initial-key >>key :> initial'
     staff voices>> maps zip [| pair |
         pair first pair second union initial'
         (voice-bars>lilypond)
-        ! Stem direction prints only inside a named
-        ! (cross-staff) group, where a crossed voice meets
-        ! the staff's own voices; elsewhere output is
-        ! byte-identical to before.
+    ] map :> raw-voices
+    ! Stem direction prints only inside a named
+    ! (cross-staff) group, where a crossed voice meets
+    ! the staff's own voices; elsewhere output is
+    ! byte-identical to before. (The lyric branch below
+    ! re-derives stems for explicit voices from the raw
+    ! music and does not use this prefix.)
+    staff voices>> raw-voices zip [| pair |
         pair first stem>> {
             { "up" [ "\\stemUp " ] }
             { "down" [ "\\stemDown " ] }
             [ drop "" ]
-        } case name [ ] [ drop "" ] if swap append
+        } case name [ ] [ drop "" ] if pair second append
     ] map :> voices
-    voices length 1 = [
-        "{ " voices first append " }" append
+    staff voices>> [ voice-lyric-verses empty? not ] any? [
+        staff voices>> raw-voices zip [| pair index |
+            pair first index staff voices>> length prefix
+            pair second (lyric-voice>lilypond)
+        ] map-index :> contexts
+        staff voices>> [| voice index |
+            voice voice-lyric-verses empty? [ "" ] [
+                voice "voice-" prefix append "-" append
+                index number>string append (lyrics>lilypond)
+            ] if
+        ] map-index [ empty? not ] filter :> lyric-lines
+        "<< " contexts " " join append " " append
+        lyric-lines " " join append " >>" append
     ] [
-        "<< { " voices first append " }" append
-        voices rest [ " \\\\ { " swap append " }" append ] map
-        concat append " >>" append
-    ] if " }" append prefix swap append ;
+        voices length 1 = [
+            "{ " voices first append " }" append
+        ] [
+            "<< { " voices first append " }" append
+            voices rest [ " \\\\ { " swap append " }" append ]
+            map concat append " >>" append
+        ] if
+    ] if " }" append staff-prefix swap append ;
+
+:: (staff>lilypond)
+    ( staff name prefix context initial time-union inherited key
+      -- string )
+    staff transposition>> inherited effective-transposition
+    :> effective
+    effective concert-interval [
+        staff name prefix context initial time-union
+        effective key (staff>lilypond/inner)
+    ] with-variable ;
 
 :: (key>lilypond) ( score -- string )
     score score-key (key-signature>lilypond) ;
@@ -647,7 +883,11 @@ DEFER: (score-item>lilypond)
 ! group shares the outer names (targets index the outer
 ! group's flattened staves); a cross-staff group nested
 ! in a plain group names its own.
-:: (staff-group>lilypond) ( group prefix context initial time-union state -- string )
+:: (staff-group>lilypond)
+    ( group prefix context initial time-union state inherited key
+      -- string )
+    group transposition>> inherited effective-transposition
+    :> effective
     group (item-cross-staff?) state names>> not and [
         group (item-staves) length <iota> [| i |
             "staff-" prefix append "-" append
@@ -656,7 +896,7 @@ DEFER: (score-item>lilypond)
         "\\new " group kind>> append " << " append
         group staves>> [| item index |
             item prefix "-" append index number>string append
-            context initial time-union inner
+            context initial time-union inner effective key
             (score-item>lilypond)
         ] map-index " " join append " >>" append
         state dup counter>>
@@ -665,35 +905,37 @@ DEFER: (score-item>lilypond)
         "\\new " group kind>> append " << " append
         group staves>> [| item index |
             item prefix "-" append index number>string append
-            context initial time-union state
+            context initial time-union state effective key
             (score-item>lilypond)
         ] map-index " " join append " >>" append
     ] if ;
 
-:: (score-item>lilypond) ( item prefix context initial time-union state -- string )
+:: (score-item>lilypond)
+    ( item prefix context initial time-union state inherited key
+      -- string )
     item staff-group? [
         item prefix context initial time-union state
-        (staff-group>lilypond)
+        inherited key (staff-group>lilypond)
     ] [
         state names>> [
             state counter>> swap ?nth
         ] [ f ] if* :> name
         state dup counter>> 1 + >>counter drop
         state names>> staff-names [
-            item name context initial time-union
-            (staff>lilypond)
+            item name prefix context initial time-union
+            inherited key (staff>lilypond)
         ] with-variable
     ] if ;
 
 :: (score>lilypond) ( score -- string )
     score (score-time-union) :> time-union
-    score [ (key>lilypond) ] [ (time>lilypond) ]
-    [ (partial>lilypond) ] tri append append :> context
+    score [ (time>lilypond) ] [ (partial>lilypond) ] bi
+    append :> context
     f score score-key score time>> { } bar-changes boa :> initial
     <render-state> :> state
     score staves>> [| item index |
         item index number>string context initial time-union
-        state (score-item>lilypond)
+        state f score score-key (score-item>lilypond)
     ] map-index "\n" join :> body
     score (header>lilypond) score (paper>lilypond) body 3array
     [ empty? not ] filter "\n" join ;
@@ -706,10 +948,10 @@ PRIVATE>
     {
         { [ dup score? ] [ (score>lilypond) ] }
         { [ dup staff-group? ]
-          [ "0" "" (no-changes) f <render-state>
+          [ "0" "" (no-changes) f <render-state> f f
             (staff-group>lilypond) ] }
         { [ dup staff? ]
-          [ f "" (no-changes) f (staff>lilypond) ] }
+          [ f "0" "" (no-changes) f f f (staff>lilypond) ] }
         { [ dup voice-part? ] [ (voice>lilypond) ] }
         { [ dup bar? ]
           [ dup (bar-changes) dup (no-changes) (bar>lilypond) drop ] }
@@ -737,3 +979,20 @@ CONSTANT: default-cents-threshold 5
 
 : >lilypond-cents ( x -- string )
     default-cents-threshold >lilypond-cents-with ;
+
+! >lilypond-concert renders concert pitch (see the file
+! header): transposing staves' notes and key signatures
+! transposed, no \transposition declaration. The cents
+! variants annotate the concert pitch's deviation.
+: >lilypond-concert ( x -- string )
+    t concert? [ >lilypond ] with-variable ;
+
+:: >lilypond-concert-cents-with ( x threshold -- string )
+    threshold dup number? [ 0 >= ] [ drop f ] if
+    [ "cents threshold must be a non-negative number" throw ]
+    unless
+    threshold cents-threshold
+    [ x >lilypond-concert ] with-variable ;
+
+: >lilypond-concert-cents ( x -- string )
+    default-cents-threshold >lilypond-concert-cents-with ;

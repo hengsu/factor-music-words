@@ -5,6 +5,12 @@
 ! Ties merge (per chord head), tuplets scale real time, grace
 ! notes are excluded, repeats expand with their alternatives,
 ! rests (spacer rests included) advance the clock. A
+! A transposing staff sounds at concert pitch: every
+! written ratio is multiplied by the staff's transposition
+! interval ratio (group declarations inherited), so the
+! output is what a listener hears, not what the player
+! reads. A bare voice/bar/event sequence has no staff and
+! sounds as written.
 ! D.C./D.S. jump instruction expands through the model's
 ! performance plan: play to the instruction, jump back
 ! once, stop at Fine or jump to the coda at To Coda.
@@ -23,10 +29,10 @@ IN: music.notation.sounding
 
 ! repeats? is f on the jumped-back pass of a D.C./D.S.,
 ! suppressing internal repeat-sections there.
-TUPLE: walk-state onset results pending repeats? ;
+TUPLE: walk-state onset results pending repeats? factor ;
 
-: <walk-state> ( -- state )
-    0 V{ } clone H{ } clone t walk-state boa ;
+:: <walk-state> ( factor -- state )
+    0 V{ } clone H{ } clone t factor walk-state boa ;
 
 ! Record one sounding pitch. If a tie is pending for this ratio,
 ! extend that event instead of starting a new one; a tie mark
@@ -56,13 +62,13 @@ DEFER: (walk-events)
     {
         { [ event grace-event? ] [ ] }
         { [ event note-event? ]
-          [ state event pitch>> ratio>>
+          [ state event pitch>> ratio>> state factor>> *
             event scale (beats)
             event marks>> "tie" has-mark? (sound-pitch)
             state dup onset>> event scale (beats) + >>onset drop ] }
         { [ event chord-event? ]
           [ event heads>> [| head |
-                state head pitch>> ratio>>
+                state head pitch>> ratio>> state factor>> *
                 event scale (beats)
                 head marks>> "tie" has-mark?
                 event marks>> "tie" has-mark? or (sound-pitch)
@@ -92,13 +98,13 @@ DEFER: (walk-events)
     events [| event | state event scale (walk-event) ] each ;
 
 : (events>sounding) ( events -- sounding )
-    <walk-state> [ swap 1 (walk-events) ] keep
+    1 <walk-state> [ swap 1 (walk-events) ] keep
     results>> >array ;
 
 ! Walk one voice under a performance plan. A plan index
 ! past the voice's bars contributes nothing.
-:: (voice-plan>sounding) ( voice plan -- sounding )
-    <walk-state> :> state
+:: (voice-plan>sounding) ( voice plan factor -- sounding )
+    factor <walk-state> :> state
     plan [| entry |
         entry first voice bars>> ?nth [
             state entry second >>repeats? drop
@@ -108,17 +114,32 @@ DEFER: (walk-events)
     state results>> >array ;
 
 : (voice>sounding) ( voice -- sounding )
-    dup voice-performance-plan (voice-plan>sounding) ;
+    dup voice-performance-plan 1 (voice-plan>sounding) ;
 
-DEFER: (item-voices)
+! { { voice factor } ... } for an item, the factor being
+! the effective transposition ratio of the voice's home
+! staff (1 for a concert staff).
+DEFER: (item-voice-factors)
 
-: (item-voices) ( item -- voices )
-    dup staff-group?
-    [ staves>> [ (item-voices) ] map concat ] [ voices>> ] if ;
+:: (item-voice-factors) ( item inherited -- pairs )
+    item transposition>> inherited effective-transposition
+    :> effective
+    item staff-group? [
+        item staves>>
+        [ effective (item-voice-factors) ] map concat
+    ] [
+        item voices>> [
+            effective [ ratio>> ] [ 1 ] if* 2array
+        ] map
+    ] if ;
+
+:: (pairs>sounding) ( pairs -- sounding )
+    pairs [ first ] map voices-performance-plan :> plan
+    pairs [ first2 plan swap (voice-plan>sounding) ] map
+    concat sort ;
 
 :: (voices>sounding) ( voices -- sounding )
-    voices voices-performance-plan :> plan
-    voices [ plan (voice-plan>sounding) ] map concat sort ;
+    voices [ 1 2array ] map (pairs>sounding) ;
 
 PRIVATE>
 
@@ -126,10 +147,14 @@ PRIVATE>
 ! events. Voices and staves merge, sorted by onset.
 : >sounding ( x -- sounding )
     {
-        { [ dup score? ] [ score-voices (voices>sounding) ] }
+        { [ dup score? ]
+          [ score-voice-transpositions
+            [ first2 [ ratio>> ] [ 1 ] if* 2array ] map
+            (pairs>sounding) ] }
         { [ dup staff-group? ]
-          [ (item-voices) (voices>sounding) ] }
-        { [ dup staff? ] [ voices>> (voices>sounding) ] }
+          [ f (item-voice-factors) (pairs>sounding) ] }
+        { [ dup staff? ]
+          [ f (item-voice-factors) (pairs>sounding) ] }
         { [ dup voice-part? ] [ (voice>sounding) ] }
         { [ dup bar? ] [ events>> (events>sounding) ] }
         [ (events>sounding) ]

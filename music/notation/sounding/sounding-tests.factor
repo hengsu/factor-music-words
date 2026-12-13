@@ -1,5 +1,6 @@
-USING: arrays kernel make music.notation music.notation.pitches
-       music.notation.sounding sequences tools.test ;
+USING: arrays kernel make music.notation music.notation.model
+       music.notation.pitches music.notation.sounding
+       music.notation.tuning sequences tools.test ;
 IN: music.notation.sounding.tests
 
 ! tie merges, tenuto disappears (triadic D is 10/9)
@@ -132,3 +133,30 @@ unit-test
 [ [ c4 q , dc-al-fine , ] voice >sounding ] must-fail
 [ [ c4 q , fine , barline , d4 q , ds-al-fine , ] voice
   >sounding ] must-fail
+
+! transposing staff sounds at concert pitch: a written
+! D-major scale resolved under a D tonic (triadic table)
+! on a B-flat staff sounds as exact C-major triadic ratios
+{ { 1 10/9 5/4 4/3 3/2 5/3 15/8 2 } }
+[ d4 [ [ d4 q , e4 , fis4 , g4 , a4 , b4 , cis5 , d5 , ]
+       voice ] with-tonic
+  1array treble-staff b-flat-transposition transposing
+  1array <score> d4 >>tonic >sounding [ second ] map ]
+unit-test
+
+! group declaration inherited by its staves; a concert
+! staff in the same score sounds as written
+{ { { 0 9/10 1 } { 0 1 1 } } }
+[ [ c4 q , ] voice 1array treble-staff 1array piano-staff
+  b-flat-transposition transposing
+  [ c4 q , ] voice 1array treble-staff 2array <score>
+  >sounding ] unit-test
+
+! bare voice has no staff: sounds as written
+{ { { 0 10/9 1 } } }
+[ [ d4 q , ] voice >sounding ] unit-test
+
+! conflicting group/staff declarations throw
+[ [ c4 q , ] voice 1array treble-staff
+  f-transposition transposing 1array piano-staff
+  b-flat-transposition transposing >sounding ] must-fail

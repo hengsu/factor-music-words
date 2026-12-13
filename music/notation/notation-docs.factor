@@ -159,8 +159,50 @@ HELP: text-below
     { "event'" "the marked event" } }
 { $description "Attaches free text below the staff; see text-above." } ;
 
+HELP: lyric
+{ $values { "event" "a pitch, note or chord" }
+    { "string" "syllable with conventions" }
+    { "event'" "the marked event" } }
+{ $description "Attaches a verse-1 lyric syllable: c4 q \"a-\" lyric , d4 \"-men\" lyric , . A trailing - is syllabic begin, a leading - end, both middle, and a trailing _ the melisma extender (\"la_\"); see parse-lyric-text in music.notation.model. Writing a verse the event already carries replaces that verse. A lyric on a rest throws; a lyric written on a chord head moves to the chord event. lyric-verse takes a verse number first (2 \"b-\" lyric-verse), and lyric-extend adds the extender to the most recent syllable, the word form of the trailing _." } ;
+
+HELP: lyric-verse
+{ $values { "event" "a pitch, note or chord" }
+    { "verse" "positive verse number" }
+    { "string" "syllable with conventions" }
+    { "event'" "the marked event" } }
+{ $description "lyric for an explicit verse; see lyric." } ;
+
+HELP: lyric-extend
+{ $values { "event" "an event with a lyric syllable" }
+    { "event'" "the marked event" } }
+{ $description "Sets the melisma extender on the most recently written syllable of the event; throws when there is none. See lyric." } ;
+
+HELP: lyric-line
+{ $values { "voice" "a voice-part" }
+    { "syllables" "sequence of syllable strings" }
+    { "voice'" "the voice with verse 1 assigned" } }
+{ $description "Assigns syllables (lyric conventions) to the notes of a voice in authored order, skipping rests, spacer rests, grace notes, markers and tied continuations; tuplets walk through and a repeat-section walks body then alternatives. Fewer syllables than notes leaves the rest untouched; more syllables than assignable notes, or a target already carrying that verse, throws. lyric-line-verse takes the verse number. The original voice is not mutated." } ;
+
+HELP: lyric-line-verse
+{ $values { "voice" "a voice-part" }
+    { "verse" "positive verse number" }
+    { "syllables" "sequence of syllable strings" }
+    { "voice'" "the voice with that verse assigned" } }
+{ $description "lyric-line for an explicit verse; see lyric-line." } ;
+
+
+HELP: transposing
+{ $values { "item" "a staff or staff-group" }
+    { "interval" "written-to-concert interval" }
+    { "item'" "the transposing item" } }
+{ $description "Declares a transposing instrument on a staff or staff-group (clone; the original is not mutated): [ d5 q , ] voice 1array treble-staff b-flat-transposition transposing. Pitches and the score key stay as written (the authored key is the written key); sounding and MIDI apply the interval, LilyPond emits \\transposition (or renders concert pitch with >lilypond-concert), MusicXML writes attributes/transpose, ABC writes transpose= on the V: line. On a group every staff inside inherits it; a staff inside may redeclare the same interval, not a different one. The interval is validated (valid-transposition?)." } ;
+
+HELP: b-flat-transposition
+{ $values { "interval" "{ -1 -2 9/10 }" } }
+{ $description "B-flat clarinet/trumpet: written C sounds B-flat below. The ratio is the minor tone down 9/10, chosen for the default triadic tuning table (degree 2 is 10/9), so a written D-major scale resolved under a D tonic sounds as exact C-major triadic ratios. The fifth-chain major tone is -1 -2 8/9 interval boa and the harmonic seventh -1 -2 7/8 interval boa, declared explicitly with transposing. Other presets: a-transposition {-2 -3 5/6} (clarinet in A), f-transposition {-4 -7 2/3} (horn/English horn in F, a perfect fifth below written), e-flat-alto-transposition {-5 -9 3/5} (alto saxophone), b-flat-tenor-transposition {-8 -14 9/20} (tenor saxophone)." } ;
+
 ARTICLE: "music.notation" "Factor Music Words: notation authoring"
-"The " { $vocab-link "music.notation" } " vocabulary is the CMN-style authoring DSL. Pitch words from " { $vocab-link "music.notation.pitches" } " return pitches; modifier words promote them to events; commas collect events in a quotation. Durations are w h q e s with dotted forms w. h. q. e. s., and dur sets any other value (c4 1/32 dur); r is a rest and spacer an invisible rest. Expression modifiers include tenuto, staccato, accent, marcato, fermata, the ornaments prall, mordent, turn, trill and arpeggio (realized by the MIDI performance layer, on the beat, with diatonic neighbors), tempo marks (1/4 72 metronome for a metronome mark with beat duration as a whole-note fraction, 60 ritardando-start / ritardando-end and the accelerando pair for interpolated spans, ritardando/accelerando alone for the default 3/4 resp. 4/3 target, a-tempo to restore the metronome tempo), tie, slur-start/slur-end, cresc-start/cresc-end, dim-start/dim-end, pedal-start/pedal-end, ottava-up/ottava-down/ottava-start/ottava-end, grace, forced-accidental, cautionary-accidental, and dynamics pp, piano, mp, mf, forte, ff, sfz, and free text with text-above/text-below. Modifier order is free. The MIDI export realizes dynamics, hairpins, articulations, fermata, pedal, ornaments and tempo marks as a performance layer; the sounding projection ignores them."
-{ $subsections cmn cmn-raw normalize voice chord triplet dur repeat-volta repeat-times repeat-endings barline key-change time-change clef-change staff-change segno coda fine to-coda dc-al-fine fingering text-above text-below ottava-start ottava-end spacer piano-staff pickup score-title score-composer score-opus score-paper <score> } ;
+"The " { $vocab-link "music.notation" } " vocabulary is the CMN-style authoring DSL. Pitch words from " { $vocab-link "music.notation.pitches" } " return pitches; modifier words promote them to events; commas collect events in a quotation. Durations are w h q e s with dotted forms w. h. q. e. s., and dur sets any other value (c4 1/32 dur); r is a rest and spacer an invisible rest. Expression modifiers include tenuto, staccato, accent, marcato, fermata, the ornaments prall, mordent, turn, trill and arpeggio (realized by the MIDI performance layer, on the beat, with diatonic neighbors), tempo marks (1/4 72 metronome for a metronome mark with beat duration as a whole-note fraction, 60 ritardando-start / ritardando-end and the accelerando pair for interpolated spans, ritardando/accelerando alone for the default 3/4 resp. 4/3 target, a-tempo to restore the metronome tempo), tie, slur-start/slur-end, cresc-start/cresc-end, dim-start/dim-end, pedal-start/pedal-end, ottava-up/ottava-down/ottava-start/ottava-end, grace, forced-accidental, cautionary-accidental, and dynamics pp, piano, mp, mf, forte, ff, sfz, free text with text-above/text-below, and lyrics with lyric/lyric-verse/lyric-extend and whole-line assignment by lyric-line/lyric-line-verse. Modifier order is free. The MIDI export realizes dynamics, hairpins, articulations, fermata, pedal, ornaments and tempo marks as a performance layer; the sounding projection ignores them."
+{ $subsections cmn cmn-raw normalize voice chord triplet dur repeat-volta repeat-times repeat-endings barline key-change time-change clef-change staff-change segno coda fine to-coda dc-al-fine fingering text-above text-below lyric lyric-verse lyric-extend lyric-line lyric-line-verse ottava-start ottava-end spacer piano-staff pickup score-title score-composer score-opus score-paper <score> transposing b-flat-transposition } ;
 
 ABOUT: "music.notation"

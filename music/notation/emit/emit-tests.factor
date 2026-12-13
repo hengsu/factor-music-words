@@ -339,3 +339,34 @@ unit-test
   "1/4 72 metronome" contains?
   swap run-emitted >lilypond original >lilypond = ]
 unit-test
+
+! lyric marks emit as authoring words and round-trip,
+! plain and factored
+{ t t t }
+[| | [ [ c4 q "a-" lyric 2 "b-" lyric-verse ,
+         d4 "-men" lyric , e4 "la_" lyric , f4 , ] voice
+       1array treble-staff 1array <score> ] call :> original
+  original score>factor-program dup
+  "\"a-\" lyric 2 \"b-\" lyric-verse" contains?
+  swap run-emitted >lilypond original >lilypond =
+  original score>factor-program/factored run-emitted
+  >lilypond original >lilypond = ]
+unit-test
+
+! transposition declarations emit as interval triple plus
+! transposing, on staff and group, and round-trip exact
+! (sounding concert, LilyPond written, re-emission bytes)
+{ t t t t }
+[| | [ [ d5 q , fis5 , ] voice 1array treble-staff
+       b-flat-transposition transposing
+       [ c3 q , ] voice 1array bass-staff
+       [ c4 q , ] voice 1array treble-staff
+       2array piano-staff f-transposition transposing
+       2array <score> d4 >>tonic ] call :> original
+  original score>factor-program :> program
+  program "-1 -2 9/10 interval boa transposing" contains?
+  program "-4 -7 2/3 interval boa transposing" contains?
+  program run-emitted :> rebuilt
+  original >sounding rebuilt >sounding =
+  original >lilypond rebuilt >lilypond = and
+  rebuilt score>factor-program program = ] unit-test

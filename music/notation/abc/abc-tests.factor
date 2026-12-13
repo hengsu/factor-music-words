@@ -170,3 +170,35 @@ unit-test
   dup "[Q:1/4=72]" swap subseq?
   swap dup "\"^rit.\"" swap subseq?
   swap "\"^a tempo\"" swap subseq? ] unit-test
+
+! lyrics: one w: line per verse after the voice, hyphen
+! joins, extender and blank skips, rest takes no syllable
+{ t t }
+[ [ c4 q "a-" lyric 2 "b-" lyric-verse , d4 "-men" lyric ,
+    e4 "la_" lyric , f4 , barline , g4 h "end" lyric ,
+    r h , ] voice one-voice-score >abc
+  dup "w: a-men la _ end" swap subseq?
+  swap "w: b-" swap subseq? ]
+unit-test
+
+! w: tokens mirror textual repeat expansion (plain
+! repeat of three playings is written out)
+{ t }
+[ [ [ c4 q "la" lyric , d4 "la" lyric , ] cmn-raw
+    { { } { } { } } repeat-section boa , ] voice
+  one-voice-score >abc
+  "w: la la la la la la" swap subseq? ]
+unit-test
+
+! transposing staff: written pitch/key, transpose= on the
+! V: header line; other voices unaffected
+{ "X:1\nM:4/4\nL:1/8\nV:1 clef=treble transpose=-2\nV:2 clef=treble\nK:D\nV:1\nd2 f2 |]\nV:2\n=C2 |]\n" }
+[ [ d5 q , fis5 , ] voice 1array treble-staff
+  b-flat-transposition transposing
+  [ c4 q , ] voice 1array treble-staff 2array <score>
+  d4 >>tonic >abc ] unit-test
+
+! half-integer chromatic interval cannot be spelled
+[ [ c4 q , ] voice 1array treble-staff
+  0 1/2 35/34 interval boa transposing 1array <score>
+  >abc ] must-fail
