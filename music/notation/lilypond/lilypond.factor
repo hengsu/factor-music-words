@@ -166,7 +166,7 @@ DEFER: (event>lilypond)
     bars>> [ (bar>lilypond) ] map " | " join ;
 
 :: (staff>lilypond) ( staff context -- string )
-    "\\new Staff \\clef " staff clef>> append " " append
+    "\\new Staff { \\clef " staff clef>> append " " append
     context append :> prefix
     staff voices>> [ (voice>lilypond) ] map :> voices
     voices length 1 = [
@@ -175,7 +175,7 @@ DEFER: (event>lilypond)
         "<< { " voices first append " }" append
         voices rest [ " \\\\ { " swap append " }" append ] map
         concat append " >>" append
-    ] if prefix swap append ;
+    ] if " }" append prefix swap append ;
 
 :: (key>lilypond) ( score -- string )
     "\\key " score tonic>> (pitch-name) append

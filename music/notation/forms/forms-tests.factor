@@ -59,8 +59,9 @@ unit-test
 
 ! delay decomposition: 3 beats = half + quarter rests, own bar;
 ! zero delay is the identity
-{ "r2 r4 | c'4 d'4 e'2" "c'4 d'4 e'2" }
-[ theme 3 delay-voice >lilypond theme 0 delay-voice >lilypond ]
+{ "r2 r4 | c'4 d'4 e'2" "c'4 d'4 e'2" "r1 | r1 | c'4 d'4 e'2" }
+[ theme 3 delay-voice >lilypond theme 0 delay-voice >lilypond
+  theme 8 delay-voice >lilypond ]
 unit-test
 
 { 5/2 }

@@ -7,7 +7,7 @@ IN: music.notation.lilypond.tests
 [ [ c4 q tie , c4 q , d4 e. tenuto , e4 q , ] cmn >lilypond ]
 unit-test
 
-{ "\\new Staff \\clef treble << { <c' e'~ g'>4 e'4 | e'2 } \\\\ { c2 | g2 } >>" }
+{ "\\new Staff { \\clef treble << { <c' e'~ g'>4 e'4 | e'2 } \\\\ { c2 | g2 } >> }" }
 [ [ [ c4 , e4 tie , g4 , ] cmn-raw chord q , e4 ,
     barline , e4 h , ] voice
   [ c3 h , barline , g3 , ] voice 2array treble-staff
@@ -42,7 +42,7 @@ unit-test
 unit-test
 
 ! score header: key and time from the score tuple
-{ "\\new Staff \\clef treble \\key g \\major \\time 2/4 { d'2 }" }
+{ "\\new Staff { \\clef treble \\key g \\major \\time 2/4 { d'2 } }" }
 [ [ [ d4 h , ] voice 1array treble-staff 1array <score>
     g4 >>tonic { 2 4 } >>time >lilypond ] ]
 unit-test

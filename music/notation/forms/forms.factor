@@ -14,8 +14,8 @@
 ! The building blocks (seq-voices, transpose-voice, delay-voice,
 ! voice-total-beats) need no suffix.
 USING: accessors arrays combinators kernel locals math
-       math.functions music.notation.model music.notation.tuning
-       sequences ;
+       math.functions math.order music.notation.model
+       music.notation.tuning sequences ;
 IN: music.notation.forms
 
 ! --- measuring ---
@@ -146,16 +146,27 @@ CONSTANT: rest-values { 1 1/2 1/4 1/8 1/16 1/32 1/64 }
         ] [ "delay is not a multiple of 1/16 beat" throw ] if*
     ] if ;
 
+! Split a whole-note fraction into leading bars of at most a
+! whole note each, so a long delay does not pile several whole
+! rests into one bar (LilyPond warns about colliding rests).
+:: (delay-bars) ( fraction -- bars )
+    fraction zero? [ { } ] [
+        fraction 1 min :> chunk
+        chunk (rest-durations)
+        [ { } rest-event boa ] map f bar boa
+        fraction chunk - (delay-bars) swap prefix
+    ] if ;
+
 PRIVATE>
 
 ! delay-voice prepends rests totalling beats (quarter-note beats)
-! as their own leading bar, leaving the theme's bars untouched.
-! Barlines between canon voices then show the entry offset
-! explicitly instead of merging rests into the first theme bar.
+! as their own leading bars (at most a whole note per bar),
+! leaving the theme's bars untouched. Barlines between canon
+! voices then show the entry offset explicitly instead of
+! merging rests into the first theme bar.
 :: delay-voice ( voice beats -- voice' )
     beats zero? [ voice ] [
-        beats 4 / (rest-durations)
-        [ { } rest-event boa ] map f bar boa 1array
+        beats 4 / (delay-bars)
         voice bars>> append voice stem>> voice-part boa
     ] if ;
 
