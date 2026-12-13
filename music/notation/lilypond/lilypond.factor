@@ -137,10 +137,15 @@ DEFER: (event>lilypond)
     filter >>marks (note>lilypond) append
     " }" append ;
 
+! All-empty alternatives encode a plain repeat: the count is
+! the number of alternatives (each plays the body once more),
+! with the legacy repeat-twice encoding { { } } meaning 2.
 :: (repeat>lilypond) ( event -- string )
     event alternatives>> :> alts
-    alts { { } } = [
-        "\\repeat volta 2 { "
+    alts [ empty? ] all? [
+        "\\repeat volta "
+        alts length dup 2 < [ drop 2 ] when number>string append
+        " { " append
         event body>> (events>lilypond) append " }" append
     ] [
         "\\repeat volta " alts length number>string append " { "

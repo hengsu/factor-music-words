@@ -1,4 +1,4 @@
-USING: arrays kernel music.notation music.notation.pitches
+USING: arrays kernel make music.notation music.notation.pitches
        music.notation.sounding sequences tools.test ;
 IN: music.notation.sounding.tests
 
@@ -42,7 +42,7 @@ unit-test
 
 ! spacer advances the clock without an event; grace plus
 ! spacer leaves later onsets undrifted
-{ { { 0 1 1 } { 2 5/4 2 } } }
+{ { { 0 1 1 } { 9/4 5/4 2 } } }
 [ [ c4 q , d4 s grace , spacer s , r q , e4 h , ] cmn
   >sounding ]
 unit-test

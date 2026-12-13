@@ -1,4 +1,4 @@
-USING: accessors arrays combinators kernel music.notation
+USING: accessors arrays combinators kernel make music.notation
        music.notation.model music.notation.pitches sequences
        tools.test ;
 IN: music.notation.tests
@@ -59,7 +59,7 @@ unit-test
 ! score defaults
 { "major" "triadic" 440 { 4 4 } }
 [ { } <score>
-  [ mode>> ] [ tuning-name>> ] [ reference>> ] [ time>> ] quad ]
+  { [ mode>> ] [ tuning-name>> ] [ reference>> ] [ time>> ] } cleave ]
 unit-test
 
 ! spacer is a marked rest; duration inheritance applies
@@ -70,9 +70,9 @@ unit-test
 
 ! piano-staff groups staves; pickup sets the partial slot
 { "PianoStaff" 2 1/4 }
-[ [ { } treble-staff { } bass-staff 2array piano-staff
-    [ kind>> ] [ staves>> length ] bi
-    { } <score> 1/4 pickup partial>> ] ]
+[ { } treble-staff { } bass-staff 2array piano-staff
+  [ kind>> ] [ staves>> length ] bi
+  { } <score> 1/4 pickup partial>> ]
 unit-test
 
 ! ottava marks carry the level; spans must balance

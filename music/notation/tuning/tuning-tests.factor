@@ -1,4 +1,4 @@
-USING: accessors arrays kernel music.notation.model
+USING: accessors arrays kernel math music.notation.model
        music.notation.tuning sequences tools.test ;
 IN: music.notation.tuning.tests
 
@@ -26,7 +26,7 @@ unit-test
 { 25/24 } [ 28 0 spelled sharp ratio>> ] unit-test
 
 ! deviation from the table survives sharp
-{ 45/32 81/80 * }
+{ 729/512 }
 [ 31 5 spelled comma-up sharp ratio>> ] unit-test
 
 ! comma adjustments move only the ratio

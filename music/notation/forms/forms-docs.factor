@@ -80,12 +80,31 @@ HELP: steps-diatonic-notation
     { "n" "repetitions" } { "voice'" "the sequence" } }
 { $description "A tonal sequence: the voice repeated n times, the k-th repetition shifted by k times dstep diatonic steps." } ;
 
+HELP: event=
+{ $values { "event1" "an event" } { "event2" "an event" }
+    { "?" "structurally identical" } }
+{ $description "Structural equality over the notation model: pitch step, semi, and exact ratio, durations, chord heads, tuplet scale and label, repeat body and alternatives, and every mark's kind, value, and placement in order. A differing mark or a comma-shifted ratio makes events unequal. Sequence type does not matter, only the elements." } ;
+
+HELP: bar=
+{ $values { "bar1" "a bar" } { "bar2" "a bar" }
+    { "?" "structurally identical" } }
+{ $description "Structural equality of bars: events (see event=) and attributes must match recursively. This is the identity fold-repeats folds on." } ;
+
+HELP: fold-repeats
+{ $values { "voice" "a voice-part" } { "voice'" "the folded voice" } }
+{ $description "Folds identical adjacent bar blocks into repeat-sections: a block of one or more bars repeated adjacently becomes a plain repeat, and body-plus-ending patterns with differing endings become volta repeats. Folding is greedy by bars eliminated (ties: earliest start, highest count, longest block, plain over volta) and iterates to a fixpoint. Sounding is unchanged and the original voice is not mutated. Span marks are not checked for balance across a fold boundary, so a slur or hairpin crossing into or out of the block engraves oddly; spans should be balanced within the block or wholly outside it." } ;
+
+HELP: fold-repeats-score
+{ $values { "score" "a score" } { "score'" "the folded score" } }
+{ $description "Applies fold-repeats to every voice of every staff and staff group in a score." } ;
+
 ARTICLE: "music.notation.forms" "Factor Music Words: notation-level forms"
 "The " { $vocab-link "music.notation.forms" } " vocabulary lifts the fixed-form formatters of music.forms from phrases to notation: they operate on voice-part values and preserve spelling, marks, and bar structure, so results still engrave and sound through the two projections. Formatters carry the -notation suffix so both vocabularies can be imported together. Retrograde, augmentation, and inversion are absent by design: at notation level they need re-notation and stay sounding-level operations."
 { $subsections canon-notation canon-diatonic rondo-notation
     ternary-notation binary-notation variations-notation
     ostinato-notation steps-notation steps-diatonic-notation
     transpose-voice diatonic-transpose-voice delay-voice
-    seq-voices voice-append voice-total-beats } ;
+    seq-voices voice-append voice-total-beats fold-repeats
+    fold-repeats-score event= bar= } ;
 
 ABOUT: "music.notation.forms"

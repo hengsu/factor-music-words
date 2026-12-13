@@ -8,18 +8,18 @@ IN: music.notation.model.tests
 ! B4 + fifth = F#5, alter derived as +1, ratio 45/16
 { 38 18 45/16 1 }
 [ 34 11 15/8 pitch boa fifth-interval transpose
-  [ step>> ] [ semi>> ] [ ratio>> ] [ pitch-alter ] quad ]
+  { [ step>> ] [ semi>> ] [ ratio>> ] [ pitch-alter ] } cleave ]
 unit-test
 
 ! F4 + fourth = Bb4 at 16/9, not the table default 9/5
 { 34 10 16/9 -1 }
 [ 31 5 4/3 pitch boa fourth-interval transpose
-  [ step>> ] [ semi>> ] [ ratio>> ] [ pitch-alter ] quad ]
+  { [ step>> ] [ semi>> ] [ ratio>> ] [ pitch-alter ] } cleave ]
 unit-test
 
 ! major third + minor third = fifth
 { 4 7 3/2 }
-[ major-third-interval minor-third-interval compose
+[ major-third-interval minor-third-interval music.notation.model:compose
   [ dstep>> ] [ dsemi>> ] [ ratio>> ] tri ]
 unit-test
 
@@ -45,7 +45,7 @@ unit-test
 
 ! fifth + fourth = octave
 { 7 12 2 }
-[ fifth-interval fourth-interval compose
+[ fifth-interval fourth-interval music.notation.model:compose
   [ dstep>> ] [ dsemi>> ] [ ratio>> ] tri ]
 unit-test
 

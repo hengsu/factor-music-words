@@ -1,6 +1,7 @@
-USING: accessors arrays kernel music.notation
+USING: accessors arrays kernel make music.notation
        music.notation.lilypond music.notation.model
-       music.notation.pitches sequences splitting tools.test ;
+       music.notation.pitches quotations sequences splitting
+       tools.test ;
 IN: music.notation.lilypond.tests
 
 { "c'4~ c'4 d'8.-- e'4" }
@@ -30,9 +31,9 @@ unit-test
 unit-test
 
 ! absolute Dutch names across octaves and alters
-{ "fis' ees' bes cisis' geses' c,, c'''''" }
+{ "fis' ees' bes cisis' geses' c, c'''''" }
 [ { fis4 ees4 bes3 cisis4 geses4 c2 c8 }
-  [ execute pitch>lilypond ] map " " join ]
+  [ 1quotation call( -- p ) pitch>lilypond ] map " " join ]
 unit-test
 
 ! forced and cautionary accidentals
@@ -43,17 +44,17 @@ unit-test
 
 ! score header: key and time from the score tuple
 { "\\new Staff { \\clef treble \\key g \\major \\time 2/4 { d'2 } }" }
-[ [ [ d4 h , ] voice 1array treble-staff 1array <score>
-    g4 >>tonic { 2 4 } >>time >lilypond ] ]
+[ [ d4 h , ] voice 1array treble-staff 1array <score>
+  g4 >>tonic { 2 4 } >>time >lilypond ]
 unit-test
 
 ! grand staff grouping with pickup in each staff
 { "\\new PianoStaff << \\new Staff { \\clef treble \\key a \\minor \\time 2/4 \\partial 4 { b'4 | c''2 } } \\new Staff { \\clef bass \\key a \\minor \\time 2/4 \\partial 4 { r4 | a2 } } >>" }
-[ [ [ b4 q , barline , c5 h , ] voice 1array treble-staff
-    [ r q , barline , a3 h , ] voice 1array bass-staff
-    2array piano-staff 1array <score>
-    a3 >>tonic "minor" >>mode { 2 4 } >>time 1/4 pickup
-    >lilypond ] ]
+[ [ b4 q , barline , c5 h , ] voice 1array treble-staff
+  [ r q , barline , a3 h , ] voice 1array bass-staff
+  2array piano-staff 1array <score>
+  a3 >>tonic "minor" >>mode { 2 4 } >>time 1/4 pickup
+  >lilypond ]
 unit-test
 
 ! spacer rest prints as s and repays grace time
@@ -87,3 +88,8 @@ unit-test
 [ [ c6 q ottava-up , c7 2 ottava-start ,
     c5 ottava-end ottava-end , ] cmn >lilypond ]
 unit-test
+
+! plain repeat encoding: all-empty alternatives give the count,
+! legacy repeat-twice { { } } still renders volta 2
+{ "\\repeat volta 2 { c'4 }" }
+[ [ [ c4 q , ] repeat-twice , ] voice >lilypond ] unit-test
