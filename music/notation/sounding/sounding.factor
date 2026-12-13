@@ -4,18 +4,29 @@
 ! { onset-beats ratio beats }, exact rationals throughout.
 ! Ties merge (per chord head), tuplets scale real time, grace
 ! notes are excluded, repeats expand with their alternatives,
-! rests (spacer rests included) advance the clock. Dynamics and articulations belong to
-! an optional performance layer and are ignored here.
+! rests (spacer rests included) advance the clock. A
+! D.C./D.S. jump instruction expands through the model's
+! performance plan: play to the instruction, jump back
+! once, stop at Fine or jump to the coda at To Coda.
+! Internal repeats are not re-taken on the jumped-back
+! pass (a volta repeat plays body plus last ending);
+! repeats in the coda section are taken. The plan is
+! score-wide: signs declared in any voice govern every
+! voice, which are assumed bar-aligned. Dynamics and
+! articulations belong to an optional performance layer
+! and are ignored here.
 USING: accessors arrays assocs combinators kernel locals math
        music.notation.model sequences sorting vectors ;
 IN: music.notation.sounding
 
 <PRIVATE
 
-TUPLE: walk-state onset results pending ;
+! repeats? is f on the jumped-back pass of a D.C./D.S.,
+! suppressing internal repeat-sections there.
+TUPLE: walk-state onset results pending repeats? ;
 
 : <walk-state> ( -- state )
-    0 V{ } clone H{ } clone walk-state boa ;
+    0 V{ } clone H{ } clone t walk-state boa ;
 
 ! Record one sounding pitch. If a tie is pending for this ratio,
 ! extend that event instead of starting a new one; a tie mark
@@ -63,9 +74,17 @@ DEFER: (walk-events)
           [ state event events>> scale event scale>> *
             (walk-events) ] }
         { [ event repeat-section? ]
-          [ event alternatives>> [| alt |
-                state event body>> alt append scale (walk-events)
-            ] each ] }
+          [ state repeats?>> [
+                event alternatives>> [| alt |
+                    state event body>> alt append scale
+                    (walk-events)
+                ] each
+            ] [
+                state event body>>
+                event alternatives>> dup empty?
+                [ drop { } ] [ last ] if append
+                scale (walk-events)
+            ] if ] }
         [ ]
     } cond ;
 
@@ -76,8 +95,30 @@ DEFER: (walk-events)
     <walk-state> [ swap 1 (walk-events) ] keep
     results>> >array ;
 
+! Walk one voice under a performance plan. A plan index
+! past the voice's bars contributes nothing.
+:: (voice-plan>sounding) ( voice plan -- sounding )
+    <walk-state> :> state
+    plan [| entry |
+        entry first voice bars>> ?nth [
+            state entry second >>repeats? drop
+            state swap events>> 1 (walk-events)
+        ] when*
+    ] each
+    state results>> >array ;
+
 : (voice>sounding) ( voice -- sounding )
-    voice-events (events>sounding) ;
+    dup voice-performance-plan (voice-plan>sounding) ;
+
+DEFER: (item-voices)
+
+: (item-voices) ( item -- voices )
+    dup staff-group?
+    [ staves>> [ (item-voices) ] map concat ] [ voices>> ] if ;
+
+:: (voices>sounding) ( voices -- sounding )
+    voices voices-performance-plan :> plan
+    voices [ plan (voice-plan>sounding) ] map concat sort ;
 
 PRIVATE>
 
@@ -85,12 +126,10 @@ PRIVATE>
 ! events. Voices and staves merge, sorted by onset.
 : >sounding ( x -- sounding )
     {
-        { [ dup score? ]
-          [ staves>> [ >sounding ] map concat sort ] }
+        { [ dup score? ] [ score-voices (voices>sounding) ] }
         { [ dup staff-group? ]
-          [ staves>> [ >sounding ] map concat sort ] }
-        { [ dup staff? ]
-          [ voices>> [ (voice>sounding) ] map concat sort ] }
+          [ (item-voices) (voices>sounding) ] }
+        { [ dup staff? ] [ voices>> (voices>sounding) ] }
         { [ dup voice-part? ] [ (voice>sounding) ] }
         { [ dup bar? ] [ events>> (events>sounding) ] }
         [ (events>sounding) ]

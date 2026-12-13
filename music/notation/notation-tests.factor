@@ -108,3 +108,98 @@ unit-test
   [ bars>> second bar-key ]
   [ bars>> second bar-key mode>> ] bi* ]
 unit-test
+
+! pedal and sfz marks; pedal span validates
+{ t t t }
+[ [ c4 q pedal-start sfz , d4 pedal-end , ] cmn
+  dup first marks>> "pedal-start" has-mark?
+  swap dup first marks>> "sfz" has-mark?
+  swap spans-valid? ] unit-test
+
+! time/clef changes fold into bar attributes, accumulate
+! with a key change at one boundary; a second marker of
+! the same kind replaces the first
+{ f { 3 4 } "bass" "major" }
+[ [ c4 q , barline , 3 4 time-change , "bass" clef-change ,
+    a3 "major" key-change , c3 q , ] voice bars>>
+  dup first bar-time swap second
+  [ bar-time ] [ bar-clef ] [ bar-key mode>> ] tri ] unit-test
+
+{ { 6 8 } "tenor" }
+[ [ 3 4 time-change , 6 8 time-change ,
+    "bass" clef-change , "tenor" clef-change , c4 q , ]
+  voice bars>> first [ bar-time ] [ bar-clef ] bi ] unit-test
+
+! time/clef changes mid-bar or trailing are rejected
+[ [ c4 q , 3 4 time-change , d4 q , ] voice ] must-fail
+[ [ c4 q , "bass" clef-change , d4 q , ] voice ] must-fail
+[ [ c4 q , barline , 3 4 time-change , ] voice ] must-fail
+[ [ c4 q , barline , "bass" clef-change , ] voice ] must-fail
+[ [ 3 4 time-change , ] voice ] must-fail
+
+! invalid meter / clef values are rejected at authoring
+[ 3 3 time-change ] must-fail
+[ 0 4 time-change ] must-fail
+[ "" clef-change ] must-fail
+
+! time-change-at / clef-change-at on a built voice,
+! original intact
+{ f f { 3 4 } "bass" }
+[| | [ c4 q , barline , c4 q , ] voice :> v
+  v 1 3 4 time-change-at 1 "bass" clef-change-at :> v'
+  v bars>> second bar-time v bars>> second bar-clef
+  v' bars>> second bar-time v' bars>> second bar-clef ]
+unit-test
+
+! score header words set clones; defaults are f
+{ f f f f "T" "C" "Op. 1" "paper" f }
+[| | { } <score> :> score
+  score title>> score composer>> score opus>> score paper>>
+  score "T" score-title "C" score-composer "Op. 1" score-opus
+  "paper" score-paper :> headed
+  headed title>> headed composer>> headed opus>>
+  headed paper>> score title>> ] unit-test
+
+! text marks carry string value and placement; modifier
+! order is free and rests/chords take them too
+{ "text" "dolce" "above" "below" "above" }
+[| | [ c4 q "dolce" text-above , d4 "a tempo" text-below ,
+    r "rit." text-above , ] cmn :> events
+  events first marks>> first
+  { [ kind>> ] [ value>> ] [ placement>> ] } cleave
+  events second marks>> first placement>>
+  events third marks>> first placement>> ]
+unit-test
+
+[ c4 q "" text-above ] must-fail
+[ c4 q 123 text-below ] must-fail
+
+! jump signs fold into bar attributes: segno/coda head
+! their bar, fine/to-coda/instructions tail theirs
+{ { { "fine" } { "segno" "to-coda" } { "ds-al-coda" }
+    { "coda" } } }
+[ [ c4 q , fine , barline , segno , d4 q , to-coda ,
+    barline , e4 q , ds-al-coda , barline , coda , f4 q , ]
+  voice bars>> [ bar-jump-markers ] map ] unit-test
+
+! a tail sign after a barline tails the previous bar
+{ { { "dc-al-fine" } } { { "fine" } { } } }
+[ [ c4 q , barline , dc-al-fine , ] voice
+  bars>> [ bar-jump-markers ] map
+  [ c4 q , barline , fine , d4 q , ] voice
+  bars>> [ bar-jump-markers ] map ] unit-test
+
+! misplaced jump signs are rejected: segno mid-bar,
+! events after fine in its bar, trailing segno
+[ [ c4 q , segno , d4 q , ] voice ] must-fail
+[ [ c4 q , fine , d4 q , ] voice ] must-fail
+[ [ c4 q , barline , segno , ] voice ] must-fail
+[ [ c4 q , fine , a3 "major" key-change , d4 q , ] voice ]
+must-fail
+
+! jump-marker-at on a built voice, original intact
+{ { } { "fine" } }
+[ [ c4 q , barline , d4 q , ] voice
+  dup 0 "fine" jump-marker-at
+  [ bars>> first bar-jump-markers ]
+  [ bars>> first bar-jump-markers ] bi* ] unit-test

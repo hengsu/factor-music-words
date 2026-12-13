@@ -70,6 +70,7 @@ music/scor/scor-docs.factor    help documentation for the PMX converter
 music/notation/model/        score model, interval algebra (IN: music.notation.model)
 music/notation/tuning/       tuning tables, tonic context (IN: music.notation.tuning)
 music/notation/pitches/      315 generated pitch words (IN: music.notation.pitches)
+music/notation/microtonal/   252 generated quarter-tone pitch words (IN: music.notation.microtonal)
 music/notation/notation.factor  authoring DSL (IN: music.notation)
 music/notation/lilypond/     LilyPond text projection (IN: music.notation.lilypond)
 music/notation/sounding/     sounding-event projection (IN: music.notation.sounding)
@@ -77,8 +78,10 @@ music/notation/forms/        notation-level formatters (IN: music.notation.forms
 music/notation/musicxml/     MusicXML text projection (IN: music.notation.musicxml)
 music/notation/midi/         MIDI export with JI pitch bend (IN: music.notation.midi)
 music/notation/from-events/  event bars back to notation (IN: music.notation.from-events)
+music/notation/abc/          ABC text projection (IN: music.notation.abc)
 NOTATION-DESIGN.md       design notes for the notation DSL
 lean/NotationAlgebra.lean  interval-algebra laws proved in Lean 4 (core only)
+lean/TuningTable.lean      tuning tables as a section, proved in Lean 4
 factor/lean/lean.factor     Factor-to-Lean translator (IN: factor.lean)
 factor/lean/lean-tests.factor   unit tests for the translator
 factor/lean/lean-docs.factor    help documentation for the translator
@@ -94,6 +97,7 @@ examples/rondo-demo.mp3     audio rendered from the rondo demo
 examples/notation-demo.factor  notation DSL demo (LilyPond + sounding)
 examples/notation-canon-demo.factor  Frere Jacques round at notation level
 examples/musicxml-roundtrip-demo.factor  MusicXML export/import round-trip check
+examples/abc-roundtrip-demo.factor       ABC export/import round-trip check
 examples/midi-export-demo.factor  Turkish March as just-intonation MIDI
 examples/turkish-march-notation.factor  Turkish March first phrase, authored notation
 examples/turkish-march-full-notation.factor  full Turkish March converted to notation, verified
@@ -308,7 +312,63 @@ the LilyPond `\key`, the MusicXML attributes/key and accidental
 display, and the MIDI key-signature meta event, without
 touching resolved ratios or the tonic context. The full
 Turkish March example uses it for the A-major sections
-(three sharps) against the A-minor refrain.
+(three sharps) against the A-minor refrain. Meter and clef
+change the same way (`3 4 time-change ,`, `"bass" clef-change ,`,
+also `-change-at` on a built voice): meter is score-wide and
+clef per staff, conflicting declarations are errors, LilyPond
+prints each once per staff (a meter declared in one staff
+prints in every staff), MusicXML writes one attributes
+element per measure in every part, and MIDI writes a time-signature meta
+event at the change tick (clef has no MIDI form).
+Long repeats use jump signs as stream markers folded into
+bar attributes: `segno ,` and `coda ,` head their bar,
+`fine ,`, `to-coda ,` and one instruction (`dc-al-fine ,`,
+`dc-al-coda ,`, `ds-al-fine ,`, `ds-al-coda ,`) tail
+theirs (a tail sign right after a barline tails the bar
+before it). Sounding and MIDI expand the jump through the
+model's performance plan — play to the instruction, jump
+back once to the start or the segno, stop after Fine or
+jump to the coda at To Coda — and internal repeats are
+not re-taken on the jumped-back pass (a volta repeat
+plays body plus last ending; repeats in the coda section
+are taken), the standard convention without con replica.
+The structure is score-wide: signs declared in any voice
+govern every voice (bar-aligned), identical declarations
+merge. LilyPond prints `\segnoMark`/`\codaMark` and
+`\textEndMark "D.C. al Fine"` etc. once per staff;
+MusicXML writes segno/coda direction-types and words with
+a `sound` element (`dacapo`/`dalsegno`/`tocoda`/`fine`)
+once per part. `validate-score` reports a missing,
+duplicated or misplaced target as an error and an unused
+sign or never-played bars as warnings; `fold-repeats`
+does not fold a voice carrying an instruction, since
+folding would change the jumped-back pass.
+`voice-bars-valid?`/`score-bars-valid?` check bar totals
+against the meter in force, pickup included. Free text
+attaches to an event with `"dolce" text-above` /
+`"a tempo" text-below` (LilyPond `^\markup` / `_\markup`,
+MusicXML direction/words with placement, escaped in both).
+`validate-events`/`validate-voice`/`validate-score`
+(`music.notation.model`) return a structured report of
+`validation-issue` tuples (severity, kind, voice/bar index,
+message) instead of a boolean: unbalanced spans, bar totals
+against the meter (pickup and final-complement exceptions,
+repeat bars unchecked), conflicting key/meter/clef
+declarations, ties to a different pitch, and empty repeat
+bodies/alternatives are errors; a ratio more than 50 cents
+from its 12-TET spelling, nonstandard durations, and
+unknown marks are warnings. `fold-repeats`
+(`music.notation.forms`) folds identical adjacent bar blocks
+into repeat sections, skipping any candidate whose body or
+volta ending is not internally span-balanced or whose
+dynamic would close a hairpin opened before the block, so a
+slur/hairpin/ottava crossing the fold boundary prevents
+that fold while balanced or enclosing spans still fold. The score
+header (`score-title`, `score-composer`, `score-opus`,
+`score-paper`) emits LilyPond `\header`/`\paper` (paper
+contents raw) and MusicXML work/movement-title plus
+identification/creator, only when set; the Turkish March
+example carries its title and composer this way.
 Where MusicXML can carry only the spelling, `>midi-bytes`
 (`music.notation.midi`) makes the sounding projection audible:
 a format 1 Standard MIDI File whose per-channel pitch bends
@@ -316,7 +376,47 @@ realize the exact ratios (nearest note plus cents deviation,
 channels pooled excluding drums, A4 reference anchor from the
 score header), verified by re-importing the Turkish March
 phrase (92 events) and decoding the bends (max error
-0.012 cents).
+0.012 cents). MIDI export also realizes the expression marks
+as a performance layer, on by default (`score>midi-bytes-with`
+with `f` is the plain fixed-velocity export; an unmarked score
+is byte-identical either way, since the default velocity 80 is
+mf): dynamics set each voice's standing velocity
+(pp 32, p 48, mp 64, mf 80, f 96, ff 112), cresc/dim hairpins
+interpolate velocity linearly in time to the next dynamic (or
+one step when ended by `cresc-end`/`dim-end`), accent/marcato/
+sfz add 16/24/32 (clamped, sfz momentary), staccato halves the
+sounding duration, fermata doubles its event and inserts the
+extra time score-wide so all voices shift together, and
+`pedal-start`/`pedal-end` become sustain CC64 merged from all
+voices onto every used channel. The sounding projection still
+ignores expression marks.
+Quarter-tone spellings are a separate generated vocabulary,
+`music.notation.microtonal` (252 words, `cih4`/`ceh4`/
+`cisih4`/`ceseh4` style, alter ±1/2 and ±3/2): `semi` in
+the pitch triple is a multiple of 1/2, and the ratio resolves
+as the spelled natural under the tuning context times
+`quarter-tone-factor` (35/34 = 50.184 cents, +0.184 from the
+equal quarter tone, the closest superparticular ratio) to the
+power 2·alter, so ratios stay exact. LilyPond and MusicXML
+spell these alters natively. The opt-in `>lilypond-cents`
+(`>lilypond-cents-with` for an explicit threshold, default
+5 cents) annotates notes whose ratio deviates from the
+spelling by more than the threshold with a markup such as
+`^\markup { "-14¢" }` (positive is sharper than spelled;
+chord heads are named by letter in one markup); plain
+`>lilypond` output is byte-identical with it off. `>abc`
+(`music.notation.abc`) renders a score as ABC text — header
+from the score, `L:1/8`, voices flattened to `V:1..n`,
+accidentals by key-plus-bar-memory state machine, chords,
+tuplets, ties, grace notes, repeats with endings, and
+mid-score key/meter/clef changes — verified by round-tripping
+through the `music.abc` importer (Turkish March phrase,
+46 + 46 events, in `examples/abc-roundtrip-demo.factor`).
+ABC cannot carry the exact ratios, tuning, reference pitch,
+opus, paper, pickup declaration or staff grouping, a
+quarter-tone alter throws rather than rounding, and repeats
+ABC cannot express (other than two playings, nested) are
+written out textually with sounding events preserved.
 
 The interval algebra itself (compose/transpose/pitch-interval as
 componentwise operations on the triple) is also stated and proved
@@ -326,7 +426,18 @@ and the Pythagorean and syntonic commas as computed values, with
 `#print axioms` showing no `sorryAx`.  It is hand-written rather
 than bridge-generated because the bridge subset excludes tuples;
 differential `#eval` checks tie its concrete values to the Factor
-model.  Check it with `lean lean/NotationAlgebra.lean`.
+model.  Check it with `lean lean/NotationAlgebra.lean`.  The
+tuning tables are formalized the same way in
+`lean/TuningTable.lean` (importing `NotationAlgebra`): both comma
+placements (triadic 10/9 and 5/3, fifth-chain 9/8 and 27/16) as a
+section from the spelling lattice to the interval group, with
+octave consistency, the syntonic comma in the kernel of the
+spelling projection, enharmonic distinction (F# 45/32 against Gb
+64/45), and a proved counterexample to homomorphism -- two spelled
+fifths compose to 9/4 while the table spells the summed degree at
+20/9.  `./run-tests.sh` checks both Lean files (compiling
+`NotationAlgebra` to a temporary `.olean` for the import) and
+fails on any `sorryAx` or missing axiom audit.
 
 ## Lean translation (`factor.lean` vocabulary)
 
@@ -442,6 +553,7 @@ USING: tools.test vocabs.loader ;
 "music.notation.model" test
 "music.notation.tuning" test
 "music.notation.pitches" test
+"music.notation.microtonal" test
 "music.notation" test
 "music.notation.lilypond" test
 "music.notation.sounding" test
@@ -449,6 +561,7 @@ USING: tools.test vocabs.loader ;
 "music.notation.musicxml" test
 "music.notation.midi" test
 "music.notation.from-events" test
+"music.notation.abc" test
 "factor.lean" test
 
 # examples are standalone scripts
@@ -459,6 +572,7 @@ factor examples/rondo-demo.factor
 factor examples/notation-demo.factor        # prints LilyPond + sounding events
 factor examples/notation-canon-demo.factor  # notation-level round
 factor examples/musicxml-roundtrip-demo.factor  # MusicXML round-trip MATCH
+factor -roots=$PWD examples/abc-roundtrip-demo.factor  # ABC round-trip MATCH
 factor -roots=$PWD examples/turkish-march-full-notation.factor  # full score, MATCH + JI MIDI
 ```
 

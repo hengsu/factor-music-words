@@ -39,6 +39,57 @@ HELP: key-change
     { "mode" "mode name string" } { "marker" "a marker" } }
 { $description "Declares a new key signature from the bar it heads: a3 \"major\" key-change , at a bar boundary (start of the stream or right after barline; mid-bar is an error). voice folds it into that bar's attributes. Engraving and accidental display follow the new signature from that bar on; pitch ratios and the tonic/tuning context are untouched, since a key-signature change is a notation event, not a tonic shift. key-change-at sets the same on an already-built voice by bar index." } ;
 
+HELP: time-change
+{ $values { "beats" "beats per bar" }
+    { "beat-type" "beat unit: 2, 4, 8, ..." }
+    { "marker" "a marker" } }
+{ $description "Declares a new meter from the bar it heads: 3 4 time-change , at a bar boundary (mid-bar or trailing is an error). voice folds it into that bar's attributes. Meter is score-wide: voices declaring a change at the same bar must agree; LilyPond prints \\time once per staff, MusicXML writes attributes/time, and MIDI writes a time-signature meta event at that tick. Bar totals are not re-checked by authoring; see voice-bars-valid? and score-bars-valid? in music.notation.model. time-change-at sets the same on an already-built voice by bar index." } ;
+
+HELP: clef-change
+{ $values { "clef" "clef name string" } { "marker" "a marker" } }
+{ $description "Declares a new clef for this staff from the bar it heads: \"bass\" clef-change , at a bar boundary (mid-bar or trailing is an error). Clef is per staff: other staves keep theirs and voices of one staff must agree at a bar. Any non-empty name is stored; LilyPond passes it through as \\clef, MusicXML knows treble/bass/alto/tenor/soprano/mezzo-soprano/baritone and errors on others, MIDI ignores clef. clef-change-at sets the same on an already-built voice by bar index." } ;
+
+HELP: segno
+{ $values { "marker" "a marker" } }
+{ $description "Jump signs are stream markers folded into the attributes of their bar, like key-change. segno and coda head their bar (barline , segno , d4 q , ...); fine, to-coda and the instructions dc-al-fine, dc-al-coda, ds-al-fine, ds-al-coda tail theirs (c4 q , fine , barline , ... , g4 q , dc-al-fine ,), and a tail sign right after a barline tails the bar before it. One instruction per score: sounding and MIDI play to the instruction, jump back once to the start (D.C.) or the segno (D.S.), stop after Fine or jump to the coda sign at To Coda, and do not re-take internal repeats on the jumped-back pass (a volta repeat plays body plus last ending; coda repeats are taken). Signs may be declared in any or all voices; identical declarations merge and the plan governs every voice, assumed bar-aligned. LilyPond prints \\segnoMark/\\codaMark and \\textEndMark text once per staff; MusicXML writes segno/coda direction-types and words with a sound element (dacapo/dalsegno/tocoda/fine). jump-marker-at declares a sign on a built voice by bar index and kind string. validate-score reports missing, duplicated or misplaced targets as errors and unused signs or unplayed bars as warnings." } ;
+
+HELP: coda
+{ $values { "marker" "a marker" } }
+{ $description "The coda sign, heading its bar; see segno." } ;
+
+HELP: fine
+{ $values { "marker" "a marker" } }
+{ $description "Fine, tailing its bar; see segno." } ;
+
+HELP: to-coda
+{ $values { "marker" "a marker" } }
+{ $description "To Coda, tailing its bar; see segno." } ;
+
+HELP: dc-al-fine
+{ $values { "marker" "a marker" } }
+{ $description "D.C. al Fine instruction, tailing its bar; see segno. dc-al-coda, ds-al-fine and ds-al-coda are the other instructions." } ;
+
+HELP: score-title
+{ $values { "score" "a score" } { "title" "title string" }
+    { "score'" "the headed score" } }
+{ $description "Sets the score title on a clone. LilyPond emits it in \\header, MusicXML as work-title and movement-title; unset emits nothing. score-composer and score-opus are the same shape (\\header composer/opus; MusicXML creator type composer and work-number)." } ;
+
+HELP: score-composer
+{ $values { "score" "a score" } { "composer" "composer string" }
+    { "score'" "the headed score" } }
+{ $description "Sets the score composer on a clone: \\header composer in LilyPond, identification creator type composer in MusicXML." } ;
+
+HELP: score-opus
+{ $values { "score" "a score" } { "opus" "opus string" }
+    { "score'" "the headed score" } }
+{ $description "Sets the score opus on a clone: \\header opus in LilyPond, work-number in MusicXML (the MusicXML opus element is a link, not text)." } ;
+
+HELP: score-paper
+{ $values { "score" "a score" }
+    { "paper" "raw LilyPond paper-block contents" }
+    { "score'" "the headed score" } }
+{ $description "Sets raw LilyPond paper-block contents on a clone, passed through verbatim inside \\paper { ... } (trusted text, not escaped), e.g. #(set-paper-size \"a4\"). No MusicXML or MIDI counterpart." } ;
+
 HELP: barline
 { $values { "barline-marker" "a marker" } }
 { $description "Marks a barline in the flat authoring stream; voice folds markers into bar containers. Duration inheritance does not reset here." } ;
@@ -74,10 +125,20 @@ HELP: ottava-end
 
 HELP: <score>
 { $values { "staves" "a sequence of staves and staff-groups" } { "score" "a score" } }
-{ $description "A score with defaults: C major, triadic tuning, A4 = 440, 4/4, no pickup. Adjust with the score slot writers >>tonic, >>mode, >>tuning-name, >>reference, >>time, >>partial, or declare a pickup with pickup." } ;
+{ $description "A score with defaults: C major, triadic tuning, A4 = 440, 4/4, no pickup. Adjust with the score slot writers >>tonic, >>mode, >>tuning-name, >>reference, >>time, >>partial, >>title, >>composer, >>opus, >>paper, declare a pickup with pickup, or set the header with score-title, score-composer, score-opus, score-paper." } ;
+
+HELP: text-above
+{ $values { "event" "an event" } { "string" "the text" }
+    { "event'" "the marked event" } }
+{ $description "Attaches free text above the staff: c4 q \"dolce\" text-above , . The model stores the plain string and the placement; LilyPond renders ^\\markup and MusicXML a direction/words with placement above, both escaping the text. text-below is the same below the staff (_\\markup, placement below). The string must be non-empty. A hand-built text mark with placement f renders above." } ;
+
+HELP: text-below
+{ $values { "event" "an event" } { "string" "the text" }
+    { "event'" "the marked event" } }
+{ $description "Attaches free text below the staff; see text-above." } ;
 
 ARTICLE: "music.notation" "Factor Music Words: notation authoring"
-"The " { $vocab-link "music.notation" } " vocabulary is the CMN-style authoring DSL. Pitch words from " { $vocab-link "music.notation.pitches" } " return pitches; modifier words promote them to events; commas collect events in a quotation. Durations are w h q e s with dotted forms w. h. q. e. s.; r is a rest and spacer an invisible rest. Expression modifiers include tenuto, staccato, accent, marcato, fermata, tie, slur-start/slur-end, cresc-start, dim-start, ottava-up/ottava-down/ottava-start/ottava-end, grace, forced-accidental, cautionary-accidental, and dynamics pp, piano, mp, mf, forte, ff. Modifier order is free."
-{ $subsections cmn cmn-raw normalize voice chord triplet repeat-volta barline key-change fingering ottava-start ottava-end spacer piano-staff pickup <score> } ;
+"The " { $vocab-link "music.notation" } " vocabulary is the CMN-style authoring DSL. Pitch words from " { $vocab-link "music.notation.pitches" } " return pitches; modifier words promote them to events; commas collect events in a quotation. Durations are w h q e s with dotted forms w. h. q. e. s.; r is a rest and spacer an invisible rest. Expression modifiers include tenuto, staccato, accent, marcato, fermata, tie, slur-start/slur-end, cresc-start/cresc-end, dim-start/dim-end, pedal-start/pedal-end, ottava-up/ottava-down/ottava-start/ottava-end, grace, forced-accidental, cautionary-accidental, and dynamics pp, piano, mp, mf, forte, ff, sfz, and free text with text-above/text-below. Modifier order is free. The MIDI export realizes dynamics, hairpins, articulations, fermata and pedal as a performance layer; the sounding projection ignores them."
+{ $subsections cmn cmn-raw normalize voice chord triplet repeat-volta barline key-change time-change clef-change segno coda fine to-coda dc-al-fine fingering text-above text-below ottava-start ottava-end spacer piano-staff pickup score-title score-composer score-opus score-paper <score> } ;
 
 ABOUT: "music.notation"

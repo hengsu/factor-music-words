@@ -24,19 +24,29 @@ IN: music.notation.forms
 
 ! Real time in beats, repeats expanded: each alternative plays
 ! the body once more. Grace notes count 0, tuplets scale.
+! With repeats? f (the jumped-back pass of a D.C./D.S.)
+! a repeat-section counts body plus last ending once.
 DEFER: (event-beats)
 
-: (events-beats) ( events -- beats ) [ (event-beats) ] map sum ;
+:: (events-beats) ( events repeats? -- beats )
+    events [ repeats? (event-beats) ] map sum ;
 
-:: (event-beats) ( event -- beats )
+:: (event-beats) ( event repeats? -- beats )
     {
         { [ event grace-event? ] [ 0 ] }
         { [ event tuplet-group? ]
-          [ event events>> (events-beats) event scale>> * ] }
+          [ event events>> repeats? (events-beats)
+            event scale>> * ] }
         { [ event repeat-section? ]
-          [ event body>> (events-beats) :> body
-            event alternatives>>
-            [ (events-beats) body + ] map sum ] }
+          [ event body>> repeats? (events-beats) :> body
+            repeats? [
+                event alternatives>>
+                [ repeats? (events-beats) body + ] map sum
+            ] [
+                body event alternatives>> dup empty?
+                [ drop { } ] [ last ] if
+                repeats? (events-beats) +
+            ] if ] }
         { [ event note-event? event chord-event? or
             event rest-event? or ]
           [ event duration>> 4 * ] }
@@ -45,8 +55,14 @@ DEFER: (event-beats)
 
 PRIVATE>
 
-: voice-total-beats ( voice -- beats )
-    bars>> [ events>> (events-beats) ] map sum ;
+! Performed length: a D.C./D.S. jump expands through the
+! voice's performance plan, as in the sounding
+! projection.
+:: voice-total-beats ( voice -- beats )
+    voice voice-performance-plan [| entry |
+        entry first voice bars>> ?nth
+        [ events>> entry second (events-beats) ] [ 0 ] if*
+    ] map sum ;
 
 ! --- sequencing ---
 
@@ -99,8 +115,12 @@ DEFER: (map-event-pitches)
 
 ! Bar key signatures transpose with the voice: the tonic
 ! pitch goes through the same quotation as note pitches.
+! Other bar attributes (meter, clef) are not pitches and
+! carry over unchanged, cloned so the original bar and
+! everything shared with it stay intact.
 :: (map-bar-pitches) ( bar quot -- bar' )
-    bar clone dup events>> quot (map-events) >>events :> bar'
+    bar clone dup events>> quot (map-events) >>events
+    dup attributes>> [ clone ] [ f ] if* >>attributes :> bar'
     bar bar-key [
         clone dup tonic>> quot call( p -- p' ) >>tonic
         bar' swap bar-with-key
@@ -261,7 +281,11 @@ PRIVATE>
 ! inverse of the formatters' expansion.
 !
 ! Equality is structural and total: two bars are identical when
-! their events and attributes match recursively -- pitch step,
+! their events and attributes match recursively (attributes
+! by key, values deep-equal). Bars carrying attributes (a
+! key/meter/clef change) nevertheless never fold, not even
+! with an identical bar: the repeat body carries events
+! only, so folding would drop the change. -- pitch step,
 ! semi, and exact ratio, durations, chord heads, tuplet scale
 ! and label, repeat body and alternatives, and every mark's
 ! kind, value, and placement in order. A differing mark (a
@@ -291,13 +315,20 @@ PRIVATE>
 ! voices fold instantly, a synthetic 256-bar voice takes
 ! seconds.
 !
-! Limitations: span marks (slur, hairpin, ottava) are not
-! checked for balance across a fold boundary; a span that
-! starts inside the block and ends outside it (or vice versa)
-! will engrave oddly even though sounding is unchanged. Ties
-! across the repeat boundary likewise engrave as written in
-! the body. Folding assumes spans are balanced within the
-! block or wholly outside it.
+! Span marks (slur, phrase slur, hairpin, beam, pedal,
+! ottava) are checked against fold boundaries: a candidate
+! is skipped -- not an error, other folds still apply --
+! when its body or any volta alternative is not internally
+! span-balanced (marks-span-balanced?), or when a dynamic
+! inside the block would close a hairpin opened before it.
+! So a span crossing into or out of the block prevents that
+! fold, while a span balanced inside the block, wholly
+! before/after it, or enclosing it without marks inside
+! still folds. The check is conservative for volta: a span
+! from the body into each ending does not fold, even though
+! each playing would balance. Ties across the repeat
+! boundary remain unchecked and engrave as written in the
+! body.
 
 <PRIVATE
 
@@ -308,6 +339,18 @@ DEFER: (deep=?)
     [ a b zip [ first2 (deep=?) ] all? ] [ f ] if ;
 
 ! Structural equality over the whole notation model.
+! Bar attributes are assocs: same keys, deep-equal values
+! (so identical key/time/clef changes compare equal here,
+! even though fold-repeats still refuses to fold bars
+! carrying them; see (bar-ids-step)).
+:: (assoc-deep=?) ( a b -- ? )
+    a assoc-size b assoc-size =
+    [ a [| key value |
+        key b key?
+        [ key b at value swap (deep=?) ] [ f ] if
+      ] assoc-all? ]
+    [ f ] if ;
+
 :: (deep=?) ( a b -- ? )
     {
         { [ a pitch? b pitch? and ]
@@ -344,6 +387,15 @@ DEFER: (deep=?)
         { [ a key-change-marker? b key-change-marker? and ]
           [ a tonic>> b tonic>> (deep=?)
             a mode>> b mode>> = and ] }
+        { [ a time-change-marker? b time-change-marker? and ]
+          [ a time>> b time>> = ] }
+        { [ a clef-change-marker? b clef-change-marker? and ]
+          [ a clef>> b clef>> = ] }
+        { [ a jump-marker? b jump-marker? and ]
+          [ a kind>> b kind>> = ] }
+        { [ a assoc? b assoc? and
+            a sequence? not and b sequence? not and ]
+          [ a b (assoc-deep=?) ] }
         { [ a bar? b bar? and ]
           [ a events>> b events>> (seq-deep=?)
             a attributes>> b attributes>> (deep=?) and ] }
@@ -375,11 +427,22 @@ TUPLE: fold-candidate start block count alt-length volta? ;
 ! Candidate search runs on bar ids, not bars: each distinct
 ! bar (by bar=) gets a small integer, so block comparisons
 ! are integer-sequence equality instead of deep compares.
+! A bar carrying attributes (a key/time/clef change) gets
+! a fresh id every time, so it never matches any bar, not
+! even an identical one: folding it into a repeat body
+! would drop the change (the body carries events only),
+! and a change must sound/engrave exactly once at its bar.
+! Bars after the change bar can still fold among
+! themselves.
 :: (bar-ids-step) ( state bar -- state' )
     state first2 :> ids :> reps
-    reps [ bar bar= ] find drop :> found
-    found [ reps ids found suffix 2array ]
-    [ reps bar suffix ids reps length suffix 2array ] if ;
+    bar attributes>> dup [ assoc-empty? not ] [ drop f ] if [
+        reps bar suffix ids reps length suffix 2array
+    ] [
+        reps [ bar bar= ] find drop :> found
+        found [ reps ids found suffix 2array ]
+        [ reps bar suffix ids reps length suffix 2array ] if
+    ] if ;
 
 : (bar-ids) ( bars -- ids )
     { { } { } } [ (bar-ids-step) ] reduce second ;
@@ -490,8 +553,43 @@ TUPLE: fold-candidate start block count alt-length volta? ;
     repeat-section boa 1array f bar boa 1array append
     bars cand start>> cand (consumed) + tail append ;
 
+: (bars-marks) ( bars -- marks )
+    [ events>> ] map concat events-marks ;
+
+! A voice carrying a D.C./D.S. instruction does not fold
+! at all: written-out identical bars in the repeated
+! section all play again on the jumped-back pass, while
+! a folded repeat-section there is suppressed, so
+! folding would change the sounding. Signs without an
+! instruction are inert and do not block folding.
+!
+! A candidate folds only when no span crosses its boundary
+! unbalanced: body and each alternative internally balanced,
+! and no dynamic inside closing a hairpin opened before the
+! block (a dynamic closes a hairpin, so the first playing
+! would end a span the written repeat still shows open).
+:: (candidate-span-ok?) ( bars cand -- ? )
+    bars cand start>> head (bars-marks) span-open-counts
+    :> prefix
+    bars cand (candidate-body) events-marks :> body-marks
+    bars cand (candidate-alternatives)
+    [ events-marks ] map :> alt-marks
+    body-marks marks-span-balanced?
+    alt-marks [ marks-span-balanced? ] all? and
+    "cresc" prefix at 0 or "dim" prefix at 0 or + 0 =
+    body-marks alt-marks concat append
+    [ kind>> dynamic-kinds member? ] any? not or and ;
+
+! With no span marks anywhere the check cannot bite, so
+! skip it and keep candidate search as cheap as before.
+:: (fold-candidates) ( bars -- cands )
+    bars (bar-ids) (all-candidates) :> cands
+    bars (bars-marks) [ kind>> span-kinds key? ] any?
+    [ cands [ bars swap (candidate-span-ok?) ] filter ]
+    [ cands ] if ;
+
 :: (fold-bars) ( bars -- bars' )
-    bars (bar-ids) (all-candidates) (best-candidate) [
+    bars (fold-candidates) (best-candidate) [
         :> cand
         bars cand (apply-candidate) (fold-bars)
     ] [ bars ] if* ;
@@ -500,12 +598,21 @@ PRIVATE>
 
 ! fold-repeats folds identical adjacent bar blocks in a voice
 ! into repeat-sections (plain or volta), greedily by bars
-! eliminated, to a fixpoint. Sounding is unchanged; the
-! original voice is not mutated (bars outside folds are shared,
-! never modified). A voice with no adjacent repetition comes
-! back with the same bars.
+! eliminated, to a fixpoint. A candidate whose body or
+! ending is not internally span-balanced, or whose dynamic
+! would close a hairpin opened before the block, is skipped
+! (see the span-boundary note above); other folds still
+! apply. Sounding is unchanged; the original voice is not
+! mutated (bars outside folds are shared, never modified).
+! A voice with no adjacent repetition comes back with the
+! same bars.
 :: fold-repeats ( voice -- voice' )
-    voice bars>> (fold-bars) voice stem>> voice-part boa ;
+    voice voice-jump-markers
+    [ first jump-instruction-kind? ] any? [
+        voice
+    ] [
+        voice bars>> (fold-bars) voice stem>> voice-part boa
+    ] if ;
 
 <PRIVATE
 

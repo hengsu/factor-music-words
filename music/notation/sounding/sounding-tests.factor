@@ -63,3 +63,72 @@ unit-test
   >sounding
   [ a4 q , barline , cis5 q , ] voice >sounding = ]
 unit-test
+
+! meter/clef changes do not change sounding
+{ t }
+[ [ c4 q , barline , 3 4 time-change , "bass" clef-change ,
+    c3 q , ] voice >sounding
+  [ c4 q , barline , c3 q , ] voice >sounding = ] unit-test
+
+! D.C. al Fine: play through, jump back, stop after Fine
+{ { { 0 1 1 } { 1 10/9 1 } { 2 5/4 1 } { 3 1 1 } } }
+[ [ c4 q , fine , barline , d4 q , barline , e4 q ,
+    dc-al-fine , ] voice >sounding ] unit-test
+
+! D.S. al Fine: intro once, segno section twice to Fine
+{ { 1 10/9 5/4 10/9 } }
+[ [ c4 q , barline , segno , d4 q , fine , barline ,
+    e4 q , ds-al-fine , ] voice >sounding
+  [ second ] map ] unit-test
+
+! D.C. al Coda: To Coda ignored first time, taken on
+! the way back, then the coda section
+{ { 1 10/9 1 5/4 } }
+[ [ c4 q , to-coda , barline , d4 q , dc-al-coda ,
+    barline , coda , e4 q , ] voice >sounding
+  [ second ] map ] unit-test
+
+! D.S. al Coda
+{ { 1 10/9 5/4 10/9 4/3 } }
+[ [ c4 q , barline , segno , d4 q , to-coda , barline ,
+    e4 q , ds-al-coda , barline , coda , f4 q , ] voice
+  >sounding [ second ] map ] unit-test
+
+! signs without an instruction change nothing
+{ t }
+[ [ segno , c4 q , fine , barline , d4 q , ] voice
+  >sounding
+  [ c4 q , barline , d4 q , ] voice >sounding = ]
+unit-test
+
+! internal repeats are not re-taken on the jumped-back
+! pass: volta plays body plus last ending, plain repeat
+! its body once
+{ { 1 10/9 1 5/4 4/3 1 5/4 } { 1 1 10/9 1 } }
+[ [ [ c4 q , ] [ d4 q , ] [ e4 q , ] repeat-volta ,
+    fine , barline , f4 q , dc-al-fine , ] voice
+  >sounding [ second ] map
+  [ [ c4 q , ] repeat-twice , fine , barline , d4 q ,
+    dc-al-fine , ] voice >sounding [ second ] map ]
+unit-test
+
+! a repeat in the coda section is taken (not yet played)
+{ { 1 10/9 1 5/4 5/4 } }
+[ [ c4 q , to-coda , barline , d4 q , dc-al-coda ,
+    barline , coda , [ e4 q , ] repeat-twice , ] voice
+  >sounding [ second ] map ] unit-test
+
+! the plan is score-wide: signs in one voice govern a
+! voice without any (both jump back and stop at Fine)
+{ { { 0 1/2 1 } { 0 1 1 } { 1 3/4 1 } { 1 10/9 1 }
+    { 2 1 1 } { 2 5/4 1 } { 3 1/2 1 } { 3 1 1 } } }
+[ [ c4 q , fine , barline , d4 q , barline , e4 q ,
+    dc-al-fine , ] voice
+  [ c3 q , barline , g3 q , barline , c4 q , ] voice
+  2array treble-staff 1array <score> >sounding ]
+unit-test
+
+! a missing target cannot sound as written
+[ [ c4 q , dc-al-fine , ] voice >sounding ] must-fail
+[ [ c4 q , fine , barline , d4 q , ds-al-fine , ] voice
+  >sounding ] must-fail

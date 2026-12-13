@@ -3,10 +3,23 @@
 ! Renders the notation model as LilyPond text with absolute pitch
 ! names. Accidental display is LilyPond's job: we emit \key and
 ! absolute spellings, plus ! / ? for forced/cautionary marks.
+! Bar key/meter/clef changes emit once per staff at their
+! bar; a score header emits \header/\paper only when set.
+! Jump signs emit once per staff where declared:
+! \segnoMark/\codaMark at the head of their bar and
+! \textEndMark "Fine"/"To Coda"/"D.C. al Fine" etc. at
+! the tail (LilyPond 2.24 commands).
 ! Exact ratios are not representable in ordinary spelling; they
 ! stay in the model and in the sounding projection.
+! Quarter-tone spellings (half-integer alter) emit the Dutch
+! ih/eh/isih/eseh suffixes. The opt-in >lilypond-cents words
+! annotate each note whose ratio deviates from its spelling
+! by more than a threshold (default 5 cents) with a markup
+! like ^\markup { "-14¢" }; the default >lilypond output is
+! byte-identical with the annotation off.
 USING: accessors arrays assocs combinators kernel locals math
-       math.parser music.notation.model sequences splitting strings ;
+       math.functions math.parser music.notation.model
+       namespaces sequences splitting strings ;
 IN: music.notation.lilypond
 
 <PRIVATE
@@ -15,11 +28,15 @@ IN: music.notation.lilypond
     alter {
         { -2 [ letter { "e" "a" } member?
                [ letter "e" = "ses" "seses" ? ] [ "eses" ] if ] }
+        { -3/2 [ "eseh" ] }
         { -1 [ "es" ] }
+        { -1/2 [ "eh" ] }
         { 0 [ "" ] }
+        { 1/2 [ "ih" ] }
         { 1 [ "is" ] }
+        { 3/2 [ "isih" ] }
         { 2 [ "isis" ] }
-        [ "alter outside -2..2" throw ]
+        [ "alter outside -2..2 in half steps" throw ]
     } case ;
 
 :: (octave-marks) ( octave -- string )
@@ -53,7 +70,8 @@ CONSTANT: base-durations
     ] [ "nonstandard duration; write it as tied notes" throw ] if* ;
 
 : (escape-text) ( string -- string' )
-    "\\" "\\\\" replace "\"" "\\\"" replace ;
+    "\\" "\\\\" replace "\"" "\\\"" replace
+    "\n" "\\n" replace ;
 
 :: (mark>lilypond) ( mark -- string )
     mark kind>> :> kind
@@ -61,7 +79,9 @@ CONSTANT: base-durations
         mark value>> number>string "-" swap append
     ] [
         kind "text" = [
-            "^\\markup { \"" mark value>> (escape-text) append
+            mark placement>> "below" = "_" "^" ?
+            "\\markup { \"" append
+            mark value>> (escape-text) append
             "\" }" append
         ] [
             kind H{
@@ -94,7 +114,47 @@ CONSTANT: base-durations
     ] if ;
 
 : (marks>lilypond) ( marks -- string )
-    [ (mark>lilypond) ] map concat ;
+    [ (mark>lilypond) ] map "" join ;
+
+! Cents annotation (opt-in, see >lilypond-cents below): the
+! dynamic threshold is f when off, so default output is
+! byte-identical. A note is annotated when its ratio deviates
+! from the equal-tempered spelling (pitch-cents-deviation,
+! positive = sharper than spelled) by strictly more than the
+! threshold; the label is that deviation rounded to the
+! nearest cent with an explicit sign: "+14¢", "-14¢", "0¢".
+SYMBOL: cents-threshold
+cents-threshold [ f ] initialize
+
+:: (cents-label) ( pitch -- string/f )
+    cents-threshold get :> threshold
+    threshold [
+        pitch pitch-cents-deviation :> deviation
+        deviation abs threshold > [
+            deviation round >integer :> cents
+            cents 0 > "+" "" ? cents number>string append
+            "¢" append
+        ] [ f ] if
+    ] [ f ] if ;
+
+: (cents-markup) ( pitch -- string )
+    (cents-label)
+    [ "^\\markup { \"" swap append "\" }" append ] [ "" ] if* ;
+
+! LilyPond cannot attach text scripts to individual chord
+! heads (it warns and drops them), so a chord gets one markup
+! after its duration naming each deviating head by letter:
+! <c' e' g'>4^\markup { "e -14¢" }.
+:: (chord-cents-markup) ( heads -- string )
+    heads [| head |
+        head pitch>> (cents-label) :> label
+        label [
+            head pitch>> pitch-letter " " append label append
+        ] [ f ] if
+    ] map sift :> labels
+    labels empty? [ "" ] [
+        "^\\markup { \"" labels ", " join append "\" }" append
+    ] if ;
 
 ! Ottava is a prefix command, not a suffix: \ottava #n before
 ! the event carrying the start mark (notes are entered at
@@ -108,7 +168,7 @@ CONSTANT: base-durations
 
 : (ottava-prefix) ( marks -- string )
     [ kind>> { "ottava-start" "ottava-end" } member? ] filter
-    [ (ottava-mark>lilypond) ] map concat ;
+    [ (ottava-mark>lilypond) ] map "" join ;
 
 :: (head>lilypond) ( head -- string )
     head pitch>> pitch>lilypond
@@ -116,6 +176,7 @@ CONSTANT: base-durations
     head marks>> (marks>lilypond) append ;
 
 DEFER: (event>lilypond)
+DEFER: (jump>lilypond)
 
 : (events>lilypond) ( events -- string )
     [ (event>lilypond) ] map " " join ;
@@ -125,6 +186,7 @@ DEFER: (event>lilypond)
     event pitch>> pitch>lilypond append
     event marks>> (accidental-sign) append
     event duration>> (duration>lilypond) append
+    event pitch>> (cents-markup) append
     event marks>> (marks>lilypond) append ;
 
 :: (grace>lilypond) ( event -- string )
@@ -161,6 +223,7 @@ DEFER: (event>lilypond)
     event heads>> [ (head>lilypond) ] map " " join append
     ">" append
     event duration>> (duration>lilypond) append
+    event heads>> (chord-cents-markup) append
     event marks>> (marks>lilypond) append ;
 
 :: (rest>lilypond) ( event -- string )
@@ -182,6 +245,7 @@ DEFER: (event>lilypond)
         { [ dup tuplet-group? ] [ (tuplet>lilypond) ] }
         { [ dup repeat-section? ] [ (repeat>lilypond) ] }
         { [ dup barline-marker? ] [ drop "|" ] }
+        { [ dup jump-marker? ] [ kind>> (jump>lilypond) ] }
         [ drop "" ]
     } cond ;
 
@@ -189,69 +253,203 @@ DEFER: (event>lilypond)
     "\\key " swap [ tonic>> (pitch-name) ] [ mode>> ] bi
     " \\" glue append " " append ;
 
-! A bar renders its key change (from the bar's own attributes
-! or the staff key-map override) before its events, unless it
-! repeats the signature already in force.
-:: (bar>lilypond) ( bar effective current -- string key' )
+: (clef>lilypond) ( clef -- string )
+    "\\clef " swap append " " append ;
+
+:: (time-signature>lilypond) ( time -- string )
+    "\\time " time first number>string append "/" append
+    time second number>string append " " append ;
+
+: (jump>lilypond) ( kind -- string )
+    {
+        { "segno" "\\segnoMark \\default" }
+        { "coda" "\\codaMark \\default" }
+        { "fine" "\\textEndMark \"Fine\"" }
+        { "to-coda" "\\textEndMark \"To Coda\"" }
+        { "dc-al-fine" "\\textEndMark \"D.C. al Fine\"" }
+        { "dc-al-coda" "\\textEndMark \"D.C. al Coda\"" }
+        { "ds-al-fine" "\\textEndMark \"D.S. al Fine\"" }
+        { "ds-al-coda" "\\textEndMark \"D.S. al Coda\"" }
+    } at "" or ;
+
+! Head signs print before the bar's events, tail signs
+! after them, each in canonical jump-kinds order.
+:: (jumps>lilypond) ( kinds head? -- string )
+    jump-kinds [| kind |
+        kind kinds member?
+        kind jump-head-kind? head? = and
+    ] filter [ (jump>lilypond) ] map " " join ;
+
+! The changes taking effect at one bar, and the state in
+! force. assigned is what this voice must print, union is
+! everything the staff declares at the bar (state follows
+! the union even in voices that stay silent), current is
+! the state before the bar. A change repeating the state
+! in force is suppressed.
+TUPLE: bar-changes clef key time jumps ;
+
+: (no-changes) ( -- changes ) f f f { } bar-changes boa ;
+
+: (bar-changes) ( bar -- changes )
+    { [ bar-clef ] [ bar-key ] [ bar-time ]
+      [ bar-jump-markers ] } cleave bar-changes boa ;
+
+:: (change-prefix) ( assigned union current render eq -- string current' )
     "" :> prefix! current :> current'!
-    effective [
-        current [ effective current key=? ] [ f ] if not [
-            effective (key-signature>lilypond) prefix!
-            effective current'!
+    union [
+        union current'!
+        assigned [
+            current [ assigned current eq call( a b -- ? ) ]
+            [ f ] if not [
+                assigned render call( v -- string ) prefix!
+            ] when
         ] when
     ] when
-    prefix bar events>> (events>lilypond) append
-    dup " " tail? [ but-last ] when current' ;
+    prefix current' ;
 
-! key-map is an assoc of bar index to key change this voice
-! must emit (staff rendering), or f to emit each bar's own key
-! change (standalone voice). The distinction matters: in a
-! staff, a voice whose key change another voice emits must
-! stay silent, not fall back to its own bar attribute.
-:: (voice-bars>lilypond) ( voice key-map initial-key -- string )
-    initial-key :> current!
+! Prefix order matches the staff opening: clef, key, time.
+:: (bar>lilypond) ( bar assigned union current -- string current' )
+    current clone :> current'
+    assigned clef>> union clef>> current clef>>
+    [ (clef>lilypond) ] [ = ] (change-prefix)
+    :> new-clef :> clef-prefix
+    current' new-clef >>clef drop
+    assigned key>> union key>> current key>>
+    [ (key-signature>lilypond) ] [ key=? ] (change-prefix)
+    :> new-key :> key-prefix
+    current' new-key >>key drop
+    assigned time>> union time>> current time>>
+    [ (time-signature>lilypond) ] [ = ] (change-prefix)
+    :> new-time :> time-prefix
+    current' new-time >>time drop
+    clef-prefix key-prefix append time-prefix append
+    assigned jumps>> t (jumps>lilypond) :> head-jumps
+    head-jumps empty? [ head-jumps " " append append ] unless
+    dup " " tail? [ but-last ] when
+    bar events>> (events>lilypond)
+    assigned jumps>> f (jumps>lilypond)
+    3array [ empty? not ] filter " " join current' ;
+
+! assigned-map/union-map are assocs of bar index to
+! bar-changes (staff rendering), or f to emit each bar's
+! own changes (standalone voice). The distinction matters:
+! in a staff, a voice whose change another voice emits
+! must stay silent, not fall back to its own bar attribute.
+:: (voice-bars>lilypond) ( voice assigned-map union-map initial -- string )
+    initial :> current!
     voice bars>> [| bar index |
-        key-map [ index key-map at ] [ bar bar-key ] if :> key
-        bar key current (bar>lilypond) current!
+        assigned-map [ index assigned-map at (no-changes) or ]
+        [ bar (bar-changes) ] if :> assigned
+        union-map [ index union-map at (no-changes) or ]
+        [ bar (bar-changes) ] if :> union
+        bar assigned union current (bar>lilypond) current!
     ] map-index " | " join ;
 
 : (voice>lilypond) ( voice -- string )
-    f f (voice-bars>lilypond) ;
+    f f (no-changes) (voice-bars>lilypond) ;
 
-! Key changes are staff-wide in LilyPond: collect them from
-! every voice by bar index (conflicting signatures at one bar
-! are an error), and let the earliest voice that reaches each
-! bar emit it, so a multi-voice staff prints it once.
-:: (staff-key-maps) ( staff -- maps )
+! Key, meter and clef changes are staff-wide in LilyPond
+! engraving (meter timing is really score-wide; see
+! (check-score-time-changes)): collect them from every
+! voice by bar index, conflicting values at one bar are an
+! error, and let the earliest voice that reaches each bar
+! emit them, so a multi-voice staff prints each once.
+:: (merge-change) ( existing new eq message -- value )
+    new [
+        existing [
+            existing new eq call( a b -- ? )
+            [ message throw ] unless existing
+        ] [ new ] if
+    ] [ existing ] if ;
+
+! Jump signs merge by union: the same sign declared in
+! several voices prints once, different signs at one bar
+! all print (in canonical order).
+:: (merge-jumps) ( existing new -- merged )
+    jump-kinds [| kind |
+        kind existing member? kind new member? or
+    ] filter ;
+
+:: (merge-changes) ( existing new -- merged )
+    existing clef>> new clef>> [ = ]
+    "conflicting clef changes in staff" (merge-change)
+    existing key>> new key>> [ key=? ]
+    "conflicting key changes in staff" (merge-change)
+    existing time>> new time>> [ = ]
+    "conflicting time changes in staff" (merge-change)
+    existing jumps>> new jumps>> (merge-jumps)
+    bar-changes boa ;
+
+:: (staff-change-maps) ( staff -- maps union )
     H{ } clone :> union
     staff voices>> [| voice |
         voice bars>> [| bar index |
-            bar bar-key :> key
-            key [
-                index union at :> existing
-                existing [
-                    existing key key=?
-                    [ "conflicting key changes in staff" throw ]
-                    unless
-                ] [ key index union set-at ] if
-            ] when
+            index union at (no-changes) or
+            bar (bar-changes) (merge-changes)
+            index union set-at
         ] each-index
     ] each
     staff voices>> [| voice vindex |
         H{ } clone :> own
-        union [| index key |
+        union [| index changes |
             staff voices>> [ bars>> length index > ] find drop
-            vindex = [ key index own set-at ] when
+            vindex = [ changes index own set-at ] when
         ] assoc-each
         own
-    ] map-index ;
+    ] map-index union ;
 
-:: (staff>lilypond) ( staff context initial-key -- string )
+! Meter is score-wide: staves declaring different meters
+! at the same bar index conflict, and a meter declared in
+! any one staff prints once in every staff (see
+! (apply-score-time)). Bar indices are compared as
+! authored, so voices must be bar-aligned for this
+! (the same assumption staff key/clef collection makes).
+:: (score-time-union) ( score -- union )
+    H{ } clone :> union
+    score score-voices [| voice |
+        voice bars>> [| bar index |
+            bar bar-time :> time
+            time [
+                index union at :> existing
+                existing [
+                    existing time =
+                    [ "conflicting time changes in score" throw ]
+                    unless
+                ] [ time index union set-at ] if
+            ] when
+        ] each-index
+    ] each
+    union ;
+
+! Fold the score-wide meter union into one staff's maps:
+! the earliest voice reaching each bar emits \time there,
+! whether or not this staff declared the change.
+:: (apply-score-time) ( staff maps union time-union -- maps union )
+    time-union [
+        time-union [| index time |
+            staff voices>> [ bars>> length index > ] find drop
+            :> vindex
+            vindex [
+                index union at (no-changes) or clone
+                time >>time index union set-at
+                vindex maps nth :> own
+                index own at (no-changes) or clone
+                time >>time index own set-at
+            ] when
+        ] assoc-each
+    ] when
+    maps union ;
+
+:: (staff>lilypond) ( staff context initial time-union -- string )
     "\\new Staff { \\clef " staff clef>> append " " append
     context append :> prefix
-    staff (staff-key-maps) :> key-maps
-    staff voices>> key-maps zip
-    [ first2 initial-key (voice-bars>lilypond) ] map :> voices
+    initial clone staff clef>> >>clef :> initial'
+    staff (staff-change-maps) time-union
+    [ staff ] 3dip (apply-score-time) :> union :> maps
+    staff voices>> maps zip [| pair |
+        pair first pair second union initial'
+        (voice-bars>lilypond)
+    ] map :> voices
     voices length 1 = [
         "{ " voices first append " }" append
     ] [
@@ -263,11 +461,8 @@ DEFER: (event>lilypond)
 :: (key>lilypond) ( score -- string )
     score score-key (key-signature>lilypond) ;
 
-:: (time>lilypond) ( score -- string )
-    score time>> [
-        first2 [ number>string ] bi@ "/" glue
-        "\\time " swap append " " append
-    ] [ "" ] if* ;
+: (time>lilypond) ( score -- string )
+    time>> [ (time-signature>lilypond) ] [ "" ] if* ;
 
 ! \partial goes in every staff before the first bar, so bar
 ! numbering starts at the first full bar.
@@ -276,26 +471,51 @@ DEFER: (event>lilypond)
         (duration>lilypond) "\\partial " swap append " " append
     ] [ "" ] if* ;
 
+! Score header and paper: emitted only when set, so a
+! score without them renders byte-identically to before.
+! Header strings are escaped; paper contents are raw
+! LilyPond, passed through verbatim (trusted text).
+:: (header-field) ( name value -- string/f )
+    value [
+        name " = \"" append value (escape-text) append
+        "\"" append
+    ] [ f ] if ;
+
+:: (header>lilypond) ( score -- string )
+    "title" score title>> (header-field)
+    "composer" score composer>> (header-field)
+    "opus" score opus>> (header-field) 3array sift :> fields
+    fields empty? [ "" ] [
+        "\\header { " fields " " join append " }" append
+    ] if ;
+
+: (paper>lilypond) ( score -- string )
+    paper>> [ "\\paper { " swap append " }" append ]
+    [ "" ] if* ;
+
 DEFER: (score-item>lilypond)
 
-:: (staff-group>lilypond) ( group context initial-key -- string )
+:: (staff-group>lilypond) ( group context initial time-union -- string )
     "\\new " group kind>> append " << " append
     group staves>> [| item |
-        item context initial-key (score-item>lilypond)
+        item context initial time-union (score-item>lilypond)
     ] map " " join append " >>" append ;
 
-:: (score-item>lilypond) ( item context initial-key -- string )
+:: (score-item>lilypond) ( item context initial time-union -- string )
     item staff-group?
-    [ item context initial-key (staff-group>lilypond) ]
-    [ item context initial-key (staff>lilypond) ] if ;
+    [ item context initial time-union (staff-group>lilypond) ]
+    [ item context initial time-union (staff>lilypond) ] if ;
 
 :: (score>lilypond) ( score -- string )
+    score (score-time-union) :> time-union
     score [ (key>lilypond) ] [ (time>lilypond) ]
     [ (partial>lilypond) ] tri append append :> context
-    score score-key :> initial-key
+    f score score-key score time>> { } bar-changes boa :> initial
     score staves>> [| item |
-        item context initial-key (score-item>lilypond)
-    ] map "\n" join ;
+        item context initial time-union (score-item>lilypond)
+    ] map "\n" join :> body
+    score (header>lilypond) score (paper>lilypond) body 3array
+    [ empty? not ] filter "\n" join ;
 
 PRIVATE>
 
@@ -304,10 +524,33 @@ PRIVATE>
 : >lilypond ( x -- string )
     {
         { [ dup score? ] [ (score>lilypond) ] }
-        { [ dup staff-group? ] [ "" f (staff-group>lilypond) ] }
-        { [ dup staff? ] [ "" f (staff>lilypond) ] }
+        { [ dup staff-group? ]
+          [ "" (no-changes) f (staff-group>lilypond) ] }
+        { [ dup staff? ] [ "" (no-changes) f (staff>lilypond) ] }
         { [ dup voice-part? ] [ (voice>lilypond) ] }
-        { [ dup bar? ] [ dup bar-key f (bar>lilypond) drop ] }
+        { [ dup bar? ]
+          [ dup (bar-changes) dup (no-changes) (bar>lilypond) drop ] }
         { [ dup sequence? ] [ (events>lilypond) ] }
         [ (event>lilypond) ]
     } cond ;
+
+! Default cents-annotation threshold: 5 cents. The just major
+! third (-14) and sixth (-16) annotate, the fifth (+2) and
+! fourth (-2) do not, and a quarter-tone spelling (+0.184 by
+! construction) does not.
+CONSTANT: default-cents-threshold 5
+
+! >lilypond-cents-with is >lilypond plus a cents markup on
+! every note (chord heads named by letter in one markup)
+! whose ratio deviates from its equal-tempered spelling by
+! strictly more than threshold cents. The sign is the
+! deviation's: positive is sharper than spelled. Grace notes
+! annotate too; rests never do.
+:: >lilypond-cents-with ( x threshold -- string )
+    threshold dup number? [ 0 >= ] [ drop f ] if
+    [ "cents threshold must be a non-negative number" throw ]
+    unless
+    threshold cents-threshold [ x >lilypond ] with-variable ;
+
+: >lilypond-cents ( x -- string )
+    default-cents-threshold >lilypond-cents-with ;

@@ -11,9 +11,26 @@
 ! dynamic context (current-tonic, current-tuning). Re-executing an
 ! authoring quotation under another context re-voices it; resolved
 ! pitches in the model carry exact ratios and need no context.
+!
+! Microtonal spellings (alter a multiple of 1/2, e.g. C
+! half-sharp, semi = natural + 1/2) resolve as the spelled
+! natural ratio times quarter-tone-factor^(2*alter): the
+! natural comes from the table under the current context, the
+! quarter-tone step is the fixed rational approximation below.
+! The tonic itself must keep an integer semi; a microtonal
+! tonic is not a table anchor.
 USING: accessors arrays assocs combinators kernel locals math
        math.functions music.notation.model namespaces sequences ;
 IN: music.notation.tuning
+
+! Rational quarter-tone factor: 35/34 = 50.184 cents, +0.184
+! cents from the 50-cent equal quarter tone 2^(1/24). It is
+! the closest superparticular ratio (n+1)/n to 2^(1/24)
+! (34/33 is 51.68 cents, 36/35 is 48.77); the septimal
+! quarter tone 36/35 has the lower prime limit but a 6.7x
+! larger error, and 49/48 (35.70 cents) is not a quarter
+! tone at all. Squared it is 1225/1156 = 100.37 cents.
+CONSTANT: quarter-tone-factor 35/34
 
 <PRIVATE
 
@@ -81,14 +98,31 @@ current-tuning [ triadic-tuning ] initialize
 
 ! Table ratio for a spelling, relative to the tonic, before the
 ! tonic's own ratio is applied. Throws on a degree the table
-! does not cover (alter outside -2..2).
+! does not cover (alter outside -2..2). A half-integer alter
+! (quarter-tone spelling) resolves as the natural's table
+! ratio times quarter-tone-factor^(2*alter), so C half-sharp
+! is 35/34 and C three-quarter-sharp is (35/34)^3 under a C
+! tonic; other fractions are not spellings this model knows.
+DEFER: (table-ratio)
+
 :: (table-ratio) ( step semi -- ratio )
-    current-tonic get :> tonic
-    step tonic step>> - 7 floored-mod :> dstep
-    semi tonic semi>> - :> dsemi
-    dstep dsemi 12 floored-mod 2array current-tuning get at
-    dup [ "degree not in tuning table" throw ] unless
-    dsemi dsemi 12 floored-mod - 12 /i 2 swap ^ * ;
+    semi step natural-semi - :> alter
+    alter integer? [
+        current-tonic get :> tonic
+        step tonic step>> - 7 floored-mod :> dstep
+        semi tonic semi>> - :> dsemi
+        dstep dsemi 12 floored-mod 2array current-tuning get at
+        dup [ "degree not in tuning table" throw ] unless
+        dsemi dsemi 12 floored-mod - 12 /i 2 swap ^ *
+    ] [
+        alter 2 * :> exponent
+        exponent integer? [
+            step step natural-semi (table-ratio)
+            quarter-tone-factor exponent ^ *
+        ] [
+            "alter is not a multiple of 1/2" throw
+        ] if
+    ] if ;
 
 PRIVATE>
 
@@ -100,7 +134,11 @@ PRIVATE>
 
 ! sharp/flat are not constant-interval transpositions: the factor
 ! comes from the tuning table (C->C# is 25/24, F->F# is 135/128),
-! and any deviation from the table is preserved.
+! and any deviation from the table is preserved. On a
+! quarter-tone spelling the same rule gives sharp(C half-sharp)
+! = C three-quarter-sharp exactly (both are natural times a
+! power of quarter-tone-factor), while sharp(C#) lands on the
+! same spelling with the table's chromatic factor instead.
 :: (alter-by) ( p dsemi -- pitch' )
     p step>> p semi>> dsemi +
     p ratio>>

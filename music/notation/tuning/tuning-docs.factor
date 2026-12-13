@@ -13,7 +13,11 @@ HELP: fifth-chain-tuning
 HELP: spelled
 { $values { "step" "diatonic index" } { "semi" "chromatic position" }
     { "pitch" "a pitch with resolved ratio" } }
-{ $description "Builds a pitch from spelling coordinates, resolving the ratio in the current tonic/tuning context. Pitch words are constants over this word, so re-executing an authoring quotation under another context re-voices it." } ;
+{ $description "Builds a pitch from spelling coordinates, resolving the ratio in the current tonic/tuning context. Pitch words are constants over this word, so re-executing an authoring quotation under another context re-voices it. A half-integer semi (quarter-tone spelling, alter a multiple of 1/2) resolves as the spelled natural's ratio times quarter-tone-factor^(2*alter); other fractions throw, and the tonic must keep an integer semi." } ;
+
+HELP: quarter-tone-factor
+{ $values { "ratio" "35/34" } }
+{ $description "The rational quarter-tone factor: 35/34 = 50.184 cents, +0.184 cents from the 50-cent equal quarter tone 2^(1/24), the closest superparticular ratio (n+1)/n to it (34/33 is 51.68 cents, the septimal 36/35 is 48.77, and 49/48 at 35.70 cents is not a quarter tone). Quarter-tone spellings compose it with the spelled natural under the tuning context, so ratios stay exact." } ;
 
 HELP: with-tonic
 { $values { "pitch" "the tonic pitch" } { "quot" "a quotation" } }
@@ -41,6 +45,6 @@ HELP: comma-down
 
 ARTICLE: "music.notation.tuning" "Factor Music Words: tuning and tonic"
 "The " { $vocab-link "music.notation.tuning" } " vocabulary resolves spelling to exact ratios. Reference pitch, tonic, and tuning table are separate concepts: model ratios are fixed at C4 = 1, the table is keyed by scale degree relative to the tonic, and the dynamic context (current-tonic, current-tuning) defaults to C major triadic."
-{ $subsections triadic-tuning fifth-chain-tuning spelled with-tonic with-tuning sharp flat comma-up comma-down } ;
+{ $subsections triadic-tuning fifth-chain-tuning spelled quarter-tone-factor with-tonic with-tuning sharp flat comma-up comma-down } ;
 
 ABOUT: "music.notation.tuning"

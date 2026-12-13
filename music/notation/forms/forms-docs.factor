@@ -4,7 +4,7 @@ IN: music.notation.forms
 
 HELP: voice-total-beats
 { $values { "voice" "a voice-part" } { "beats" "total beats" } }
-{ $description "Real time of a voice in quarter-note beats, with repeats expanded (each alternative plays the body once more), tuplets scaled, and grace notes counting zero." } ;
+{ $description "Performed time of a voice in quarter-note beats: repeats expanded (each alternative plays the body once more), a D.C./D.S. jump expanded through the performance plan, tuplets scaled, and grace notes counting zero." } ;
 
 HELP: voice-append
 { $values { "v1" "a voice-part" } { "v2" "a voice-part" }
@@ -19,7 +19,7 @@ HELP: seq-voices
 HELP: transpose-voice
 { $values { "voice" "a voice-part" } { "interval" "an interval triple" }
     { "voice'" "the transposed voice" } }
-{ $description "Strict transposition by an interval triple: every pitch, including chord heads and pitches inside tuplets and repeats, moves in spelling and ratio together, so a fifth above B is F sharp. Marks and durations are preserved and the original voice is not mutated." } ;
+{ $description "Strict transposition by an interval triple: every pitch, including chord heads and pitches inside tuplets and repeats, moves in spelling and ratio together, so a fifth above B is F sharp. Marks and durations are preserved, bar meter/clef attributes carry over unchanged (only the key tonic transposes), and the original voice is not mutated." } ;
 
 HELP: diatonic-transpose-voice
 { $values { "voice" "a voice-part" } { "dstep" "diatonic steps" }
@@ -83,7 +83,7 @@ HELP: steps-diatonic-notation
 HELP: event=
 { $values { "event1" "an event" } { "event2" "an event" }
     { "?" "structurally identical" } }
-{ $description "Structural equality over the notation model: pitch step, semi, and exact ratio, durations, chord heads, tuplet scale and label, repeat body and alternatives, and every mark's kind, value, and placement in order. A differing mark or a comma-shifted ratio makes events unequal. Sequence type does not matter, only the elements." } ;
+{ $description "Structural equality over the notation model: pitch step, semi, and exact ratio, durations, chord heads, tuplet scale and label, repeat body and alternatives, and every mark's kind, value, and placement in order. A differing mark or a comma-shifted ratio makes events unequal; bar attributes compare by key with deep-equal values. Sequence type does not matter, only the elements." } ;
 
 HELP: bar=
 { $values { "bar1" "a bar" } { "bar2" "a bar" }
@@ -92,7 +92,7 @@ HELP: bar=
 
 HELP: fold-repeats
 { $values { "voice" "a voice-part" } { "voice'" "the folded voice" } }
-{ $description "Folds identical adjacent bar blocks into repeat-sections: a block of one or more bars repeated adjacently becomes a plain repeat, and body-plus-ending patterns with differing endings become volta repeats. Folding is greedy by bars eliminated (ties: earliest start, highest count, longest block, plain over volta) and iterates to a fixpoint. Sounding is unchanged and the original voice is not mutated. Span marks are not checked for balance across a fold boundary, so a slur or hairpin crossing into or out of the block engraves oddly; spans should be balanced within the block or wholly outside it." } ;
+{ $description "Folds identical adjacent bar blocks into repeat-sections: a block of one or more bars repeated adjacently becomes a plain repeat, and body-plus-ending patterns with differing endings become volta repeats. A bar carrying attributes (a key/meter/clef change) never folds, not even with an identical bar, because folding it into a repeat body would drop the change; plain bars after a change bar fold among themselves. Folding is greedy by bars eliminated (ties: earliest start, highest count, longest block, plain over volta) and iterates to a fixpoint. Sounding is unchanged and the original voice is not mutated. A candidate whose body or volta ending is not internally span-balanced, or whose dynamic would close a hairpin opened before the block, is skipped rather than folded (other folds still apply), so a slur, hairpin, beam, pedal or ottava crossing the fold boundary prevents that fold; spans balanced inside the block, wholly outside it, or enclosing it without marks inside still fold. The volta check is conservative: a span from the body into each ending does not fold. Ties across the repeat boundary remain unchecked. A voice carrying a D.C./D.S. instruction does not fold at all, since folding written-out bars in the repeated section would change the jumped-back pass (where internal repeats are suppressed); inert signs without an instruction do not block folding." } ;
 
 HELP: fold-repeats-score
 { $values { "score" "a score" } { "score'" "the folded score" } }

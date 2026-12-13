@@ -40,3 +40,19 @@ unit-test
 ! enharmonic spellings are a comma apart in the table
 { 2048/2025 }
 [ 32 6 spelled ratio>> 31 6 spelled ratio>> / ] unit-test
+
+! quarter-tone spellings: natural times quarter-tone-factor
+! to the power 2*alter, under the tuning context
+{ 35/34 } [ 28 1/2 spelled ratio>> ] unit-test
+{ 34/35 } [ 28 -1/2 spelled ratio>> ] unit-test
+{ 175/153 } [ 29 5/2 spelled ratio>> ] unit-test
+{ 315/272 }
+[ fifth-chain-tuning [ 29 5/2 spelled ratio>> ] with-tuning ]
+unit-test
+
+! sharp/flat between quarter-tone spellings is exact
+{ 42875/39304 } [ 28 1/2 spelled sharp ratio>> ] unit-test
+{ 39304/42875 } [ 28 -1/2 spelled flat ratio>> ] unit-test
+
+! a third-of-a-semitone alter is not a spelling here
+[ 28 1/3 spelled ] must-fail

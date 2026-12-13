@@ -15,6 +15,17 @@
 ! (sounding pitch shifted by the ottava level) plus an
 ! octave-shift direction, per MusicXML convention.
 !
+! Bar key/meter/clef changes become one attributes element
+! in their measure; the score header becomes work,
+! movement-title and identification/creator when set.
+!
+! Jump signs become directions at their measure edge:
+! segno/coda direction-types at the left, words
+! (Fine/To Coda/D.C. al Fine/...) at the right, each with
+! a sound element (segno/coda/fine/tocoda/dacapo/
+! dalsegno) so playback follows the jump. Signs declared
+! in several voices of a part emit once per measure.
+!
 ! Repeat-sections become repeat/ending barlines. They should
 ! start at a bar boundary (fold-repeats and repeat-volta
 ! authored as a whole bar do); a repeat starting mid-bar is
@@ -34,12 +45,15 @@ CONSTANT: divisions 1920
 
 TUPLE: barline-spec style repeat-direction repeat-times
        ending-number ending-type ;
-TUPLE: segment events left right key ;
+! jumps-left/right are the jump sign kinds at the
+! measure's left/right edge (head/tail signs of its bar).
+TUPLE: segment events left right key time clef
+       jumps-left jumps-right ;
 TUPLE: part-spec name staves ;
 TUPLE: voice-spec voice staff-num voice-num stem ;
 TUPLE: tuplet-info actual normal first? last? ;
 TUPLE: event-ctx voice scale tuplets ;
-TUPLE: export-ctx score state ;
+TUPLE: export-ctx score state time-changes ;
 
 ! --- text helpers ---
 
@@ -66,6 +80,12 @@ TUPLE: export-ctx score state ;
     "mode" key mode>> (escape) (el) append
     "</key>" append ;
 
+:: (time>xml) ( time -- string )
+    "<time>"
+    "beats" time first (num-el) append
+    "beat-type" time second (num-el) append
+    "</time>" append ;
+
 ! Alter the key signature gives each letter.
 :: (key-alters) ( fifths -- assoc )
     H{ } clone :> alters
@@ -83,8 +103,8 @@ CONSTANT: clef-signs
        { "soprano" { "C" 1 } } { "mezzo-soprano" { "C" 2 } }
        { "baritone" { "F" 3 } } }
 
-:: (clef>xml) ( staff number staves -- string )
-    staff clef>> clef-signs at [
+:: (clef>xml) ( clef number staves -- string )
+    clef clef-signs at [
         first2 :> line :> sign
         "<clef" staves 1 > [
             " number=\"" append number number>string append
@@ -150,7 +170,8 @@ DEFER: (events-units)
         ] if
     ] reduce ;
 
-: (plain-segment) ( events -- segment ) f f f segment boa ;
+: (plain-segment) ( events -- segment )
+    f f f f f { } { } segment boa ;
 
 :: (forward-spec) ( -- spec )
     "heavy-light" "forward" f f f barline-spec boa ;
@@ -222,15 +243,24 @@ DEFER: (events-units)
         ] if
     ] if ;
 
-! The bar's key change rides on the first segment the bar
-! produces (a repeat bar: the first body measure).
+! The bar's key/time/clef changes ride on the first
+! segment the bar produces (a repeat bar: the first body
+! measure).
 :: (add-bar) ( segs bar -- )
     segs length :> before
     segs bar events>> { } f (add-bar-events)
-    bar bar-key :> key
-    key segs length before > and [
-        before segs nth clone key >>key
+    segs length before > [
+        bar bar-jump-markers :> jumps
+        before segs nth clone
+        bar bar-key >>key
+        bar bar-time >>time
+        bar bar-clef >>clef
+        jumps [ jump-head-kind? ] filter >>jumps-left
         before segs set-nth
+        segs length 1 - :> last-index
+        last-index segs nth clone
+        jumps [ jump-tail-kind? ] filter >>jumps-right
+        last-index segs set-nth
     ] when ;
 
 :: (voice>segments) ( voice -- segments )
@@ -269,7 +299,7 @@ DEFER: (events-units)
 ! ties, ottava level and open hairpin per voice. Key alters
 ! are the accidental defaults.
 
-:: (new-state) ( score -- state )
+:: (new-state) ( score part -- state )
     H{ } clone :> state
     H{ } clone "accidentals" state set-at
     H{ } clone "ties" state set-at
@@ -277,6 +307,13 @@ DEFER: (events-units)
     H{ } clone "wedge" state set-at
     score score-key key-fifths (key-alters) "key-alters" state set-at
     score score-key "key" state set-at
+    score time>> "time" state set-at
+    H{ } clone :> clefs
+    part staves>> [| staff index |
+        staff clef>> index 1 + clefs set-at
+    ] each-index
+    clefs "clefs" state set-at
+    0 "onset" state set-at
     state ;
 
 : (state-at) ( ctx key -- value ) swap state>> at ;
@@ -346,7 +383,7 @@ CONSTANT: dynamic-kinds { "pp" "p" "mp" "mf" "f" "ff" "sfz" }
           [ 0 vctx (voice-key) ctx "ottava" (state-at) set-at
             vctx 0 (ottava-direction) ] }
         { [ kind "text" = ]
-          [ vctx "above"
+          [ vctx mark placement>> "below" = "below" "above" ?
             "words" mark value>> (escape) (el) (direction>xml) ] }
         { [ kind "pedal-start" = kind "pedal-end" = or ]
           [ "<pedal type=\""
@@ -357,7 +394,7 @@ CONSTANT: dynamic-kinds { "pp" "p" "mp" "mf" "f" "ff" "sfz" }
     } cond ;
 
 :: (directions>xml) ( ctx vctx marks -- string )
-    marks [| mark | ctx vctx mark (mark-direction) ] map concat ;
+    marks [| mark | ctx vctx mark (mark-direction) ] map "" join ;
 
 ! --- accidentals ---
 ! Display when the alter differs from the bar memory (key
@@ -388,9 +425,13 @@ CONSTANT: dynamic-kinds { "pp" "p" "mp" "mf" "f" "ff" "sfz" }
     pitch pitch-alter vctx pitch (accidental-key)
     ctx "accidentals" (state-at) set-at ;
 
+! Quarter-tone alters use the MusicXML accidental names;
+! the <alter> element itself is decimal (0.5, -1.5).
 CONSTANT: accidental-names
-    H{ { -2 "flat-flat" } { -1 "flat" } { 0 "natural" }
-       { 1 "sharp" } { 2 "double-sharp" } }
+    H{ { -2 "flat-flat" } { -3/2 "three-quarters-flat" }
+       { -1 "flat" } { -1/2 "quarter-flat" } { 0 "natural" }
+       { 1/2 "quarter-sharp" } { 1 "sharp" }
+       { 3/2 "three-quarters-sharp" } { 2 "double-sharp" } }
 
 :: (accidental>xml) ( pitch marks display? -- string )
     display? [
@@ -400,7 +441,7 @@ CONSTANT: accidental-names
                 " cautionary=\"yes\" parentheses=\"yes\"" append
             ] when
             ">" append swap append "</accidental>" append
-        ] [ "alter outside -2..2" throw ] if*
+        ] [ "alter outside -2..2 in half steps" throw ] if*
     ] [ "" ] if ;
 
 ! --- notations: ties, slurs, tuplets, articulations ---
@@ -504,7 +545,9 @@ CONSTANT: accidental-names
     "<pitch>"
     "step" pitch pitch-letter >upper (el) append
     pitch pitch-alter 0 = not [
-        "alter" pitch pitch-alter (num-el) append
+        "alter" pitch pitch-alter dup integer?
+        [ number>string ] [ >float number>string ] if (el)
+        append
     ] when
     "octave" pitch pitch-octave (num-el) append
     "</pitch>" append ;
@@ -555,6 +598,7 @@ CONSTANT: accidental-names
 
 DEFER: (event>xml)
 DEFER: (events>xml)
+DEFER: (jump-direction>xml)
 
 :: (note-event>xml) ( ctx vctx event -- string )
     ctx vctx event marks>> (directions>xml) :> directions
@@ -616,6 +660,8 @@ DEFER: (events>xml)
             3bi append ] }
         { [ dup tuplet-group? ] [ (tuplet>xml) ] }
         { [ dup repeat-section? ] [ (repeat-event>xml) ] }
+        { [ dup jump-marker? ]
+          [ nip nip kind>> (jump-direction>xml) ] }
         [ 3drop "" ]
     } cond ;
 
@@ -623,6 +669,37 @@ DEFER: (events>xml)
     events [| event | ctx vctx event (event>xml) ] map concat ;
 
 ! --- measures and parts ---
+
+! One jump sign as a direction with its playback sound.
+! The token values name the jump: segno pairs with
+! dalsegno, coda with tocoda.
+: (jump-direction>xml) ( kind -- string )
+    {
+        { "segno"
+          "<direction placement=\"above\"><direction-type><segno/></direction-type><sound segno=\"segno\"/></direction>" }
+        { "coda"
+          "<direction placement=\"above\"><direction-type><coda/></direction-type><sound coda=\"coda\"/></direction>" }
+        { "fine"
+          "<direction placement=\"above\"><direction-type><words>Fine</words></direction-type><sound fine=\"fine\"/></direction>" }
+        { "to-coda"
+          "<direction placement=\"above\"><direction-type><words>To Coda</words></direction-type><sound tocoda=\"coda\"/></direction>" }
+        { "dc-al-fine"
+          "<direction placement=\"above\"><direction-type><words>D.C. al Fine</words></direction-type><sound dacapo=\"yes\"/></direction>" }
+        { "dc-al-coda"
+          "<direction placement=\"above\"><direction-type><words>D.C. al Coda</words></direction-type><sound dacapo=\"yes\"/></direction>" }
+        { "ds-al-fine"
+          "<direction placement=\"above\"><direction-type><words>D.S. al Fine</words></direction-type><sound dalsegno=\"segno\"/></direction>" }
+        { "ds-al-coda"
+          "<direction placement=\"above\"><direction-type><words>D.S. al Coda</words></direction-type><sound dalsegno=\"segno\"/></direction>" }
+    } at "" or ;
+
+! Jump signs at one measure edge, merged across the
+! part's voices, in canonical order, once each.
+:: (measure-jumps>xml) ( segments quot -- string )
+    segments [ quot call( segment -- kinds ) ] map concat
+    :> declared
+    jump-kinds [ declared member? ] filter
+    [ (jump-direction>xml) ] map concat ;
 
 :: (barline>xml) ( spec location -- string )
     spec [
@@ -647,31 +724,29 @@ DEFER: (events>xml)
         "</barline>" append
     ] [ "" ] if ;
 
-:: (attributes>xml) ( ctx part -- string )
-    ctx score>> :> score
+! Initial-measure attributes: divisions, key, time, clef
+! per staff, in MusicXML schema order. key/time/clefs are
+! the effective values (a change at bar 0 already folded).
+:: (attributes>xml) ( part key time clefs -- string )
     "<attributes>"
     "divisions" divisions (num-el) append
-    score score-key (key>xml) append
-    score time>> [
-        first2 :> beat-type :> beats
-        "<time>" append
-        "beats" beats (num-el) append
-        "beat-type" beat-type (num-el) append
-        "</time>" append
-    ] when*
+    key (key>xml) append
+    time [ (time>xml) append ] when*
     part staves>> length 1 > [
         "staves" part staves>> length (num-el) append
     ] when
-    part staves>> [| staff index |
-        staff index 1 + part staves>> length (clef>xml)
+    clefs [| clef index |
+        clef index 1 + part staves>> length (clef>xml)
     ] map-index concat append
     "</attributes>" append ;
 
-:: (measure-units) ( ctx segments -- n )
+! Backup length for a measure: the longest voice segment,
+! or the meter in force when every segment is empty.
+:: (measure-units) ( segments time -- n )
     segments [ events>> 1 (events-units) ] map
     dup empty? [ drop 0 ] [ supremum ] if :> longest
     longest 0 > [ longest ] [
-        ctx score>> time>> [
+        time [
             first2 / 4 * divisions * >integer
         ] [ divisions 4 * ] if*
     ] if ;
@@ -688,20 +763,114 @@ DEFER: (events>xml)
         "</forward>" append append
     ] [ drop ] if ;
 
-! The key change at this measure, from any voice's segment.
-! Voices of a part must agree; the change is part-wide.
-:: (measure-key) ( segments -- key/f )
-    segments [ key>> ] map sift :> keys
-    keys empty? [ f ] [
-        keys [ keys first key=? ] all?
-        [ "conflicting key changes in part" throw ] unless
-        keys first
+! A part-wide change at this measure (key or meter), from
+! any voice's segment. Voices of a part must agree.
+:: (measure-attribute) ( segments quot eq message -- value/f )
+    segments [ quot call( segment -- value ) ] map sift :> values
+    values empty? [ f ] [
+        values [ values first swap eq call( a b -- ? ) ] all?
+        [ message throw ] unless
+        values first
+    ] if ;
+
+: (measure-key) ( segments -- key/f )
+    [ key>> ] [ key=? ] "conflicting key changes in part"
+    (measure-attribute) ;
+
+: (measure-time) ( segments -- time/f )
+    [ time>> ] [ = ] "conflicting time changes in part"
+    (measure-attribute) ;
+
+! Clef changes declared at this measure, by staff number.
+! Voices of one staff must agree; staves may differ.
+:: (measure-clefs) ( voices segments -- assoc )
+    H{ } clone :> clefs
+    voices segments zip [| pair |
+        pair second clef>> :> clef
+        clef [
+            pair first staff-num>> :> staff
+            staff clefs at :> existing
+            existing [
+                existing clef =
+                [ "conflicting clef changes in part" throw ]
+                unless
+            ] [ clef staff clefs set-at ] if
+        ] when
+    ] each
+    clefs ;
+
+:: (effective-clefs) ( part declared -- clefs )
+    part staves>> [| staff index |
+        index 1 + declared at [ ] [ staff clef>> ] if*
+    ] map-index ;
+
+:: (record-key) ( ctx key -- )
+    key key-fifths (key-alters) "key-alters" ctx state>> set-at
+    key "key" ctx state>> set-at ;
+
+! Attributes for one measure, updating export state. Bar 0
+! emits the full initial attributes with any bar-0 change
+! folded in; later bars emit one attributes element
+! carrying just the key/time/clef changes that differ
+! from the state in force, or nothing.
+:: (measure-attributes>xml) ( ctx part voices segments index -- string )
+    segments (measure-key) :> new-key
+    ! Meter is score-wide: a change declared in another
+    ! part reaches this measure by onset (see
+    ! (score-time-changes)), even if no segment here
+    ! declares it.
+    segments (measure-time)
+    ctx "onset" (state-at) ctx time-changes>> at or
+    :> new-time
+    voices segments (measure-clefs) :> declared
+    index 0 = [
+        new-key ctx score>> score-key or :> key
+        new-time ctx score>> time>> or :> time
+        part declared (effective-clefs) :> clefs
+        ctx key (record-key)
+        time "time" ctx state>> set-at
+        clefs [| clef i |
+            clef i 1 + ctx "clefs" (state-at) set-at
+        ] each-index
+        part key time clefs (attributes>xml)
+    ] [
+        "" :> inner!
+        new-key [
+            new-key ctx "key" (state-at) key=? not [
+                inner new-key (key>xml) append inner!
+                ctx new-key (record-key)
+            ] when
+        ] when
+        new-time [
+            new-time ctx "time" (state-at) = not [
+                inner new-time (time>xml) append inner!
+                new-time "time" ctx state>> set-at
+            ] when
+        ] when
+        part staves>> length <iota> [| i |
+            i 1 + :> staff
+            staff declared at :> clef
+            clef [
+                staff ctx "clefs" (state-at) at clef = not [
+                    inner clef staff part staves>> length
+                    (clef>xml) append inner!
+                    clef staff ctx "clefs" (state-at) set-at
+                ] when
+            ] when
+        ] each
+        inner empty? [ "" ] [
+            "<attributes>" inner append "</attributes>" append
+        ] if
     ] if ;
 
 :: (measure>xml) ( ctx part voices segment-seqs index -- string )
     segment-seqs [ index swap ?nth ] map
-    [ f { } f f segment boa or ] map :> segments
-    ctx segments (measure-units) :> units
+    [ f { } f f f f { } { } segment boa or ] map
+    :> segments
+    segments (measure-time)
+    ctx "onset" (state-at) ctx time-changes>> at or
+    ctx "time" (state-at) or :> time
+    segments time (measure-units) :> units
     H{ } clone "accidentals" ctx state>> set-at
     "<measure number=\"" :> out!
     index 0 = ctx score>> partial>> and [
@@ -710,23 +879,13 @@ DEFER: (events>xml)
         out index ctx score>> partial>> [ 0 ] [ 1 ] if +
         number>string append "\">" append out!
     ] if
-    index 0 = [
-        out ctx part (attributes>xml) append out!
-    ] when
-    segments (measure-key) :> new-key
-    new-key [
-        new-key ctx "key" (state-at) key=? not [
-            out "<attributes>" append
-            new-key (key>xml) append
-            "</attributes>" append out!
-            new-key key-fifths (key-alters)
-            "key-alters" ctx state>> set-at
-            new-key "key" ctx state>> set-at
-        ] when
-    ] when
+    out ctx part voices segments index
+    (measure-attributes>xml) append out!
     segments [ left>> ] map sift ?first [
         out swap "left" (barline>xml) append out!
     ] when*
+    out segments [ jumps-left>> ] (measure-jumps>xml)
+    append out!
     voices segments zip [| pair vindex |
         vindex 0 > [
             out "<backup>" append
@@ -736,6 +895,8 @@ DEFER: (events>xml)
         out ctx pair first pair second units
         (voice-measure>xml) append out!
     ] each-index
+    out segments [ jumps-right>> ] (measure-jumps>xml)
+    append out!
     segments [ right>> ] map sift ?first [
         out swap "right" (barline>xml) append out!
     ] [
@@ -744,6 +905,8 @@ DEFER: (events>xml)
             "right" (barline>xml) append out!
         ] when
     ] if*
+    ctx "onset" (state-at) units divisions / +
+    "onset" ctx state>> set-at
     out "</measure>" append ;
 
 :: (part>xml) ( ctx part index -- string )
@@ -763,9 +926,87 @@ DEFER: (events>xml)
     append "part-name" part index (part-name) (escape) (el)
     append "</score-part>\n" append ;
 
-:: (part-entry>xml) ( score pair -- string )
-    score dup (new-state) export-ctx boa
+! Meter changes from every voice as onset-beats -> meter,
+! deduplicated by onset; conflicting declarations at one
+! onset are an error. Onsets use expanded duration
+! (repeats play every alternative), matching the measure
+! onsets a part accumulates, so a change declared in one
+! part is written into every part at the right measure.
+DEFER: (expanded-duration)
+
+:: (expanded-duration) ( event -- duration )
+    {
+        { [ event grace-event? ] [ 0 ] }
+        { [ event tuplet-group? ]
+          [ event events>> [ (expanded-duration) ] map sum
+            event scale>> * ] }
+        { [ event repeat-section? ]
+          [ event body>> [ (expanded-duration) ] map sum :> body
+            event alternatives>>
+            [ [ (expanded-duration) ] map sum body + ] map sum ] }
+        { [ event note-event? event chord-event? or
+            event rest-event? or ]
+          [ event duration>> ] }
+        [ 0 ]
+    } cond ;
+
+:: (score-time-changes) ( score -- assoc )
+    H{ } clone :> table
+    score score-voices [| voice |
+        0 :> onset!
+        voice bars>> [| bar |
+            bar bar-time :> time
+            time [
+                onset table at :> existing
+                existing [
+                    existing time =
+                    [ "conflicting time changes in score" throw ]
+                    unless
+                ] [ time onset table set-at ] if
+            ] when
+            onset bar events>> [ (expanded-duration) ] map
+            sum 4 * + onset!
+        ] each
+    ] each
+    table ;
+
+:: (part-entry>xml) ( score time-changes pair -- string )
+    score pair first score swap (new-state) time-changes
+    export-ctx boa
     pair first pair second (part>xml) "\n" append ;
+
+! Score header: title is both work-title and
+! movement-title, opus is work-number (the MusicXML opus
+! element is a link, not text), composer is an
+! identification creator. Paper is raw LilyPond and has no
+! MusicXML counterpart here. All unset: byte-identical to
+! a headerless score.
+:: (work>xml) ( score -- string )
+    score opus>> score title>> or [
+        "<work>"
+        score opus>> [
+            "work-number" score opus>> (escape) (el) append
+        ] when
+        score title>> [
+            "work-title" score title>> (escape) (el) append
+        ] when
+        "</work>\n" append
+    ] [ "" ] if ;
+
+:: (movement-title>xml) ( score -- string )
+    score title>> [
+        "movement-title" score title>> (escape) (el)
+        "\n" append
+    ] [ "" ] if ;
+
+:: (identification>xml) ( score -- string )
+    "<identification>"
+    score composer>> [
+        "<creator type=\"composer\">" append
+        score composer>> (escape) append "</creator>" append
+    ] when
+    "<encoding><software>Factor Music Words</software>" append
+    "</encoding></identification>\n" append ;
 
 PRIVATE>
 
@@ -774,6 +1015,7 @@ PRIVATE>
 ! are written with backup between them. See the file header
 ! for spacer, ottava and repeat conventions.
 :: >musicxml ( score -- string )
+    score (score-time-changes) :> time-changes
     score (score>parts) :> parts
     parts parts length <iota> zip :> indexed
     "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
@@ -781,11 +1023,12 @@ PRIVATE>
     "\"-//Recordare//DTD MusicXML 4.0 Partwise//EN\" " append
     "\"http://www.musicxml.org/dtds/partwise.dtd\">\n" append
     "<score-partwise version=\"4.0\">\n" append
-    "<identification><encoding>" append
-    "<software>Factor Music Words</software>" append
-    "</encoding></identification>\n" append
+    score (work>xml) append
+    score (movement-title>xml) append
+    score (identification>xml) append
     "<part-list>\n" append
     indexed [ first2 (score-part>xml) ] map concat append
     "</part-list>\n" append
-    indexed [ score swap (part-entry>xml) ] map concat append
+    indexed [ score time-changes rot (part-entry>xml) ]
+    map concat append
     "</score-partwise>\n" append ;

@@ -1,7 +1,7 @@
 USING: accessors arrays kernel make music.notation
        music.notation.lilypond music.notation.model
-       music.notation.pitches quotations sequences splitting
-       tools.test ;
+       music.notation.pitches music.notation.tuning quotations
+       sequences splitting tools.test ;
 IN: music.notation.lilypond.tests
 
 { "c'4~ c'4 d'8.-- e'4" }
@@ -116,3 +116,147 @@ unit-test
 [ [ a3 "minor" key-change , a4 q , ] voice 1array treble-staff
   1array <score> a3 >>tonic "minor" >>mode >lilypond ]
 unit-test
+
+! meter and clef changes at bar boundaries, standalone voice
+{ "c'4 | \\clef bass \\time 3/4 c4 | \\clef treble \\time 4/4 c'4" }
+[ [ c4 q , barline , 3 4 time-change , "bass" clef-change ,
+    c3 q , barline , 4 4 time-change , "treble" clef-change ,
+    c4 q , ] voice >lilypond ] unit-test
+
+! multi-voice staff prints a meter change once, in the
+! earliest voice, even when both voices declare it
+{ "\\new Staff { \\clef treble \\key c \\major \\time 4/4 << { c'4 | \\time 3/4 c'4 } \\\\ { c2 | c2 } >> }" }
+[ [ c4 q , barline , 3 4 time-change , c4 q , ] voice
+  [ c3 h , barline , 3 4 time-change , c3 h , ] voice
+  2array treble-staff 1array <score> >lilypond ] unit-test
+
+! changes repeating the state in force are suppressed
+{ "\\new Staff { \\clef treble \\key c \\major \\time 4/4 { c'4 } }" }
+[ [ 4 4 time-change , "treble" clef-change , c4 q , ] voice
+  1array treble-staff 1array <score> >lilypond ] unit-test
+
+! clef is per staff, meter prints once per staff: the
+! right hand drops to bass clef, the left hand does not
+{ "\\new PianoStaff << \\new Staff { \\clef treble \\key c \\major \\time 4/4 { c'4 | \\clef bass \\time 3/4 c4 } } \\new Staff { \\clef bass \\key c \\major \\time 4/4 { c4 | \\time 3/4 c4 } } >>" }
+[ [ c4 q , barline , "bass" clef-change , 3 4 time-change ,
+    c3 q , ] voice 1array treble-staff
+  [ c3 q , barline , 3 4 time-change , c3 q , ] voice
+  1array bass-staff 2array piano-staff 1array <score>
+  >lilypond ] unit-test
+
+! conflicting clef/meter declarations are errors: within a
+! staff, and meter across staves (score-wide)
+[ [ c4 q , barline , "bass" clef-change , c3 q , ] voice
+  [ c3 h , barline , "tenor" clef-change , c3 h , ] voice
+  2array treble-staff >lilypond ] must-fail
+[ [ c4 q , barline , 3 4 time-change , c4 q , ] voice
+  [ c3 h , barline , 2 4 time-change , c3 h , ] voice
+  2array treble-staff >lilypond ] must-fail
+[ [ c4 q , barline , 3 4 time-change , c4 q , ] voice
+  1array treble-staff
+  [ c3 q , barline , 2 4 time-change , c3 q , ] voice
+  1array bass-staff 2array piano-staff 1array <score>
+  >lilypond ] must-fail
+
+! score header and paper, only when set (unset output is
+! pinned by the exact-string tests above)
+{ "\\header { title = \"T\" composer = \"C\" opus = \"Op. 1\" }\n\\paper { #(set-paper-size \"a4\") }\n\\new Staff { \\clef treble \\key c \\major \\time 4/4 { c'4 } }" }
+[ [ c4 q , ] voice 1array treble-staff 1array <score>
+  "T" score-title "C" score-composer "Op. 1" score-opus
+  "#(set-paper-size \"a4\")" score-paper >lilypond ] unit-test
+
+{ "\\paper { #(set-paper-size \"a5\") }\n\\new Staff { \\clef treble \\key c \\major \\time 4/4 { c'4 } }" }
+[ [ c4 q , ] voice 1array treble-staff 1array <score>
+  "#(set-paper-size \"a5\")" score-paper >lilypond ] unit-test
+
+! header strings are escaped: quote, backslash, newline
+{ "\\header { title = \"A \\\"B\\\" \\\\ C\\nD\" }\n\\new Staff { \\clef treble \\key c \\major \\time 4/4 { c'4 } }" }
+[ [ c4 q , ] voice 1array treble-staff 1array <score>
+  "A \"B\" \\ C\nD" score-title >lilypond ] unit-test
+
+! meter is score-wide: declared in the right hand only, it
+! still prints once in the left-hand staff too
+{ "\\new PianoStaff << \\new Staff { \\clef treble \\key c \\major \\time 4/4 { c'4 | \\time 3/4 c'4 } } \\new Staff { \\clef bass \\key c \\major \\time 4/4 { c4 | \\time 3/4 c4 } } >>" }
+[ [ c4 q , barline , 3 4 time-change , c4 q , ] voice
+  1array treble-staff
+  [ c3 q , barline , c3 q , ] voice 1array bass-staff
+  2array piano-staff 1array <score> >lilypond ] unit-test
+
+! text marks: markup above/below, escaped; a hand-built
+! mark with placement f renders above as before
+{ "c'4^\\markup { \"dolce\" } d'4_\\markup { \"a tempo\" }" }
+[ [ c4 q "dolce" text-above , d4 "a tempo" text-below , ]
+  cmn >lilypond ]
+unit-test
+
+{ "c'4^\\markup { \"say \\\"hi\\\" \\\\ end\" }" }
+[ [ c4 q "say \"hi\" \\ end" text-above , ] cmn >lilypond ]
+unit-test
+
+{ "c'4^\\markup { \"dolce\" }" }
+[ [ c4 q , ] cmn first clone
+  "text" "dolce" f mark boa 1array >>marks >lilypond ]
+unit-test
+
+! jump signs: segno/coda marks head their bar, text end
+! marks tail theirs
+{ "c'4 \\textEndMark \"Fine\" | \\segnoMark \\default d'4 \\textEndMark \"To Coda\" | e'4 \\textEndMark \"D.S. al Coda\" | \\codaMark \\default f'4" }
+[ [ c4 q , fine , barline , segno , d4 q , to-coda ,
+    barline , e4 q , ds-al-coda , barline , coda , f4 q , ]
+  voice >lilypond ] unit-test
+
+{ "c'4 \\textEndMark \"Fine\" | d'4 \\textEndMark \"D.C. al Fine\"" }
+[ [ c4 q , fine , barline , d4 q , dc-al-fine , ] voice
+  >lilypond ] unit-test
+
+! a sign declared in both voices of a staff prints once,
+! in the earliest voice
+{ "\\new Staff { \\clef treble \\key c \\major \\time 4/4 << { c'4 \\textEndMark \"Fine\" | d'4 } \\\\ { c2 | d2 } >> }" }
+[ [ c4 q , fine , barline , d4 q , ] voice
+  [ c3 h , fine , barline , d3 h , ] voice
+  2array treble-staff 1array <score> >lilypond ] unit-test
+
+! cents annotation: opt-in, default threshold 5 cents, sign is
+! the deviation's (positive = sharper than spelled). The just
+! third/sixth annotate; tonic and fifth (+2) do not. Default
+! >lilypond output above is pinned byte-identical.
+{ "c'4 e'4^\\markup { \"-14¢\" } g'4 a'4^\\markup { \"-16¢\" }" }
+[ [ c4 q , e4 , g4 , a4 , ] cmn >lilypond-cents ] unit-test
+
+{ "c'4 e'4 g'4 a'4" }
+[ [ c4 q , e4 , g4 , a4 , ] cmn >lilypond ] unit-test
+
+! a comma-up third crosses to the sharp side: +8 cents
+{ "e'4^\\markup { \"+8¢\" }" }
+[ [ e4 comma-up q , ] cmn >lilypond-cents ] unit-test
+
+! custom threshold: the third deviates 13.7 cents, so 14
+! suppresses it and 13 keeps it (strictly more than)
+{ "e'4" } [ [ e4 q , ] cmn 14 >lilypond-cents-with ] unit-test
+{ "e'4^\\markup { \"-14¢\" }" }
+[ [ e4 q , ] cmn 13 >lilypond-cents-with ] unit-test
+
+! chord heads are named by letter in one markup after the
+! duration (LilyPond drops text scripts on chord heads)
+{ "<c' e' g'>4^\\markup { \"e -14¢\" }" }
+[ [ [ c4 , e4 , g4 , ] cmn-raw chord q , ] cmn
+  >lilypond-cents ] unit-test
+
+{ "<e' a'>4^\\markup { \"e -14¢, a -16¢\" }" }
+[ [ [ e4 , a4 , ] cmn-raw chord q , ] cmn >lilypond-cents ]
+unit-test
+
+! grace notes annotate inside the grace braces; rests do not
+{ "\\grace { e'8^\\markup { \"-14¢\" } } c'4 r4" }
+[ [ e4 e grace , c4 q , r q , ] cmn >lilypond-cents ]
+unit-test
+
+! annotation precedes other marks; a score renders the same
+{ "e'4^\\markup { \"-14¢\" }\\mf" }
+[ [ e4 q mf , ] cmn >lilypond-cents ] unit-test
+
+{ "\\new Staff { \\clef treble \\key c \\major \\time 4/4 { e'4^\\markup { \"-14¢\" } } }" }
+[ [ e4 q , ] voice 1array treble-staff 1array <score>
+  >lilypond-cents ] unit-test
+
+[ [ e4 q , ] cmn -1 >lilypond-cents-with ] must-fail

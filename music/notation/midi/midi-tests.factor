@@ -1,6 +1,8 @@
-USING: arrays kernel locals math.order music.notation
-       music.notation.midi music.notation.pitches
-       music.notation.tuning sequences sets tools.test ;
+USING: arrays combinators generalizations kernel locals math
+       math.order
+       music.notation music.notation.midi
+       music.notation.pitches music.notation.tuning
+       sequences sets sorting tools.test vectors ;
 IN: music.notation.midi.tests
 
 ! VLQ encoding
@@ -80,4 +82,290 @@ IN: music.notation.midi.tests
   one-voice-score a3 >>tonic "minor" >>mode >midi-bytes
   dup B{ 255 89 2 0 1 } contains-bytes?
   swap B{ 135 64 255 89 2 3 0 } contains-bytes? ]
+unit-test
+
+! --- SMF decoding for performance assertions ---
+! Events as { track tick status data1 data2 } (data2 f for
+! one-data-byte messages); meta and sysex are skipped. The
+! writer always emits a status byte, so no running status.
+
+:: u16-at ( bytes pos -- n )
+    pos bytes nth 256 * pos 1 + bytes nth + ;
+
+:: u32-at ( bytes pos -- n )
+    bytes pos u16-at 65536 * bytes pos 2 + u16-at + ;
+
+:: read-vlq ( bytes pos -- value pos' )
+    0 :> value! pos :> p!
+    [ p bytes nth 128 >= ] [
+        value 128 * p bytes nth 128 - + value!
+        p 1 + p!
+    ] while
+    value 128 * p bytes nth + p 1 + ;
+
+:: parse-track ( bytes start length track -- events )
+    start :> pos! start length + :> end
+    0 :> tick! V{ } clone :> events
+    [ pos end < ] [
+        bytes pos read-vlq :> next :> delta
+        tick delta + tick! next pos!
+        pos bytes nth :> status
+        pos 1 + pos!
+        status 255 = status 240 = or status 247 = or [
+            status 255 = [ pos 1 + pos! ] when
+            bytes pos read-vlq :> data :> meta-length
+            data meta-length + pos!
+        ] [
+            pos bytes nth :> data1
+            status -4 shift 12 = status -4 shift 13 = or
+            [ f pos 1 + ]
+            [ pos 1 + bytes nth pos 2 + ] if
+            :> next-pos :> data2
+            track tick status data1 data2 5 narray events push
+            next-pos pos!
+        ] if
+    ] while
+    events >array ;
+
+:: midi-events ( bytes -- events )
+    bytes 10 u16-at :> ntracks
+    14 :> pos! V{ } clone :> events!
+    ntracks <iota> [| track |
+        bytes pos 4 + u32-at :> length
+        bytes pos 8 + length track parse-track
+        events swap append >vector events!
+        pos 8 + length + pos!
+    ] each
+    events >array ;
+
+: status-kind ( event -- kind ) third -4 shift ;
+
+! { tick note velocity } sorted, and { tick note } for offs
+: note-ons ( bytes -- ons )
+    midi-events [ status-kind 9 = ] filter
+    [ [ second ] [ fourth ] [ 4 swap nth ] tri 3array ] map
+    sort ;
+
+: note-offs ( bytes -- offs )
+    midi-events [ status-kind 8 = ] filter
+    [ [ second ] [ fourth ] bi 2array ] map sort ;
+
+: velocities ( bytes -- velocities )
+    note-ons [ third ] map >array ;
+
+! { tick channel value } in file order (conductor track)
+: pedal-events ( bytes -- pedals )
+    midi-events
+    [ dup status-kind 11 = swap 3 swap nth 64 = and ] filter
+    [ [ second ] [ third 15 bitand ] [ 4 swap nth ] tri
+      3array ] map ;
+
+! --- performance layer ---
+
+! dynamic-velocity mapping; sfz is not a standing dynamic
+{ 32 112 f }
+[ "pp" dynamic-velocity "ff" dynamic-velocity
+  "sfz" dynamic-velocity ] unit-test
+
+! pp..ff velocities, standing until changed (last note ff)
+{ { 32 48 64 80 96 112 112 } }
+[ [ c4 q pp , d4 piano , e4 mp , f4 mf , g4 forte ,
+    a4 ff , b4 , ] voice one-voice-score >midi-bytes
+  velocities ] unit-test
+
+! performance on by default; plain export is fixed velocity
+{ { 96 96 } { 80 80 } }
+[ [ c4 q forte , d4 , ] voice one-voice-score
+  dup >midi-bytes velocities
+  swap 112 f score>midi-bytes-with velocities ] unit-test
+
+! an unmarked score exports byte-identically either way
+{ t }
+[ [ c4 q , d4 , ] voice one-voice-score
+  dup >midi-bytes swap 112 f score>midi-bytes-with = ]
+unit-test
+
+! hairpin midpoint: pp to ff over 4 beats, middle note 72
+{ { 32 72 112 } }
+[ [ c4 h pp cresc-start , d4 , e4 ff , ] voice
+  one-voice-score >midi-bytes velocities ] unit-test
+
+{ { 112 72 32 } }
+[ [ c4 h ff dim-start , d4 , e4 pp , ] voice
+  one-voice-score >midi-bytes velocities ] unit-test
+
+! hairpin interpolation at thirds, rounded
+{ { 32 59 85 112 } }
+[ [ c4 q pp cresc-start , d4 , e4 , f4 ff , ] voice
+  one-voice-score >midi-bytes velocities ] unit-test
+
+! cresc-end without a dynamic steps up 16 and stands
+{ { 80 96 96 } }
+[ [ c4 q mf cresc-start , d4 cresc-end , e4 , ] voice
+  one-voice-score >midi-bytes velocities ] unit-test
+
+! a hairpin left open closes stepped at the voice end
+{ { 80 88 } }
+[ [ c4 q mf cresc-start , d4 , ] voice one-voice-score
+  >midi-bytes velocities ] unit-test
+
+! accent +16, marcato +24, sfz +32 momentary, clamp at 127
+{ { 96 104 112 80 127 } }
+[ [ c4 q accent , d4 marcato , e4 sfz , f4 ,
+    g4 ff marcato , ] voice one-voice-score >midi-bytes
+  velocities ] unit-test
+
+! dynamics reapply when a repeat expands
+{ { 32 32 96 32 32 32 } }
+[ [ [ c4 q pp , d4 , ] [ e4 forte , ] [ f4 , ]
+    repeat-volta , ] voice one-voice-score >midi-bytes
+  velocities ] unit-test
+
+! staccato halves the duration, onsets unmoved
+{ { { 0 60 80 } { 960 62 80 } } { { 480 60 } { 1920 62 } } }
+[ [ c4 q staccato , d4 , ] voice one-voice-score
+  >midi-bytes dup note-ons swap note-offs ] unit-test
+
+! chord dynamics and staccato reach every head
+{ { 32 32 } { { 480 60 } { 480 64 } } }
+[ [ [ c4 , e4 , ] cmn-raw chord q pp staccato , ] voice
+  one-voice-score >midi-bytes dup velocities
+  swap note-offs ] unit-test
+
+! fermata doubles its note and shifts the next onset
+{ { { 0 60 80 } { 1920 62 80 } }
+  { { 1920 60 } { 2880 62 } } }
+[ [ c4 q fermata , d4 , ] voice one-voice-score
+  >midi-bytes dup note-ons swap note-offs ] unit-test
+
+! fermata on a rest is a pause of the same length again
+{ { { 0 60 80 } { 2880 62 80 } } }
+[ [ c4 q , r fermata , d4 , ] voice one-voice-score
+  >midi-bytes note-ons ] unit-test
+
+! fermata shifts every voice, and the same onset in two
+! voices inserts the extra time only once
+{ { { 0 52 80 } { 0 60 80 } { 1920 53 80 } { 1920 62 80 } } }
+[ [ c4 q fermata , d4 , ] voice
+  [ e3 q fermata , f3 , ] voice 2array treble-staff
+  1array <score> >midi-bytes note-ons ] unit-test
+
+{ { { 0 52 80 } { 0 60 80 } { 1920 53 80 } { 1920 62 80 } } }
+[ [ c4 q fermata , d4 , ] voice
+  [ e3 q , f3 , ] voice 2array treble-staff
+  1array <score> >midi-bytes note-ons ] unit-test
+
+! a key change after a fermata shifts with the music:
+! delta 1920 ticks (VLQ 143 0) to the A-major meta event
+{ t }
+[ [ c4 q fermata , barline , a3 "major" key-change ,
+    d4 q , ] voice one-voice-score a3 >>tonic "minor" >>mode
+  >midi-bytes B{ 143 0 255 89 2 3 0 } contains-bytes? ]
+unit-test
+
+! pedal CC64 on every used channel (0 and 1 here; the
+! third note reuses channel 0), 127 at the pedal-start
+! onset, 0 at the pedal-end onset
+{ { { 0 0 127 } { 0 1 127 } { 960 0 0 } { 960 1 0 } } }
+[ [ c4 q pedal-start , d4 pedal-end , e4 , ] voice
+  one-voice-score >midi-bytes pedal-events ] unit-test
+
+{ t t }
+[ [ c4 q pedal-start , d4 pedal-end , ] voice
+  one-voice-score >midi-bytes
+  dup B{ 176 64 127 } contains-bytes?
+  swap B{ 176 64 0 } contains-bytes? ] unit-test
+
+! a pedal left open is released at the end of its voice
+{ { { 0 0 127 } { 0 1 127 } { 1920 0 0 } { 1920 1 0 } } }
+[ [ c4 q pedal-start , d4 , ] voice one-voice-score
+  >midi-bytes pedal-events ] unit-test
+
+! pedal change on one event: off before on at that tick,
+! in file order on both used channels
+{ { { 0 0 127 } { 0 1 127 }
+    { 960 0 0 } { 960 1 0 } { 960 0 127 } { 960 1 127 }
+    { 1920 0 0 } { 1920 1 0 } } }
+[ [ c4 q pedal-start , d4 pedal-end pedal-start ,
+    e4 pedal-end , ] voice one-voice-score >midi-bytes
+  pedal-events ] unit-test
+
+! accent boosts the interpolated hairpin velocity
+{ { 32 88 112 } }
+[ [ c4 h pp cresc-start , d4 accent , e4 ff , ] voice
+  one-voice-score >midi-bytes velocities ] unit-test
+
+! fermata overrides staccato on the same event
+{ { { 1920 60 } { 2880 62 } } }
+[ [ c4 q fermata staccato , d4 , ] voice one-voice-score
+  >midi-bytes note-offs ] unit-test
+
+! pedal release after a fermata shifts with the music
+{ { { 0 0 127 } { 0 1 127 } { 1920 0 0 } { 1920 1 0 } } }
+[ [ c4 q fermata pedal-start , d4 pedal-end , ] voice
+  one-voice-score >midi-bytes pedal-events ] unit-test
+
+! time signature meta events: initial 4/4 at tick 0, 3/4
+! after one quarter (960 ticks, VLQ 135 64); a change
+! declared in both voices lands once at that tick
+{ t t }
+[ [ c4 q , barline , 3 4 time-change , c4 q , ] voice
+  one-voice-score >midi-bytes
+  dup B{ 255 88 4 4 2 24 8 } contains-bytes?
+  swap B{ 135 64 255 88 4 3 2 24 8 } contains-bytes? ]
+unit-test
+
+{ t }
+[ [ c4 q , barline , 3 4 time-change , c4 q , ] voice
+  [ e3 q , barline , 3 4 time-change , e3 q , ] voice
+  2array treble-staff 1array <score> >midi-bytes
+  B{ 135 64 255 88 4 3 2 24 8 } contains-bytes? ] unit-test
+
+! conflicting meter declarations at one onset are an error
+[ [ c4 q , barline , 3 4 time-change , c4 q , ] voice
+  [ e3 q , barline , 2 4 time-change , e3 q , ] voice
+  2array treble-staff 1array <score> >midi-bytes ] must-fail
+
+! a meter change after a fermata shifts with the music:
+! delta 1920 ticks (VLQ 143 0) to the 3/4 meta event
+{ t }
+[ [ c4 q fermata , barline , 3 4 time-change , d4 q , ]
+  voice one-voice-score >midi-bytes
+  B{ 143 0 255 88 4 3 2 24 8 } contains-bytes? ] unit-test
+
+! clef and header have no MIDI representation: bytes are
+! identical with and without them
+{ t }
+[ [ c4 q , barline , "bass" clef-change , c3 q , ] voice
+  one-voice-score "T" score-title "C" score-composer
+  >midi-bytes
+  [ c4 q , barline , c3 q , ] voice one-voice-score
+  >midi-bytes = ] unit-test
+
+! D.C. al Fine expands in MIDI: c d e, back to c, stop
+{ { { 0 60 } { 960 62 } { 1920 64 } { 2880 60 } } }
+[ [ c4 q , fine , barline , d4 q , barline , e4 q ,
+    dc-al-fine , ] voice one-voice-score >midi-bytes
+  note-ons [ first2 2array ] map ] unit-test
+
+! D.S. al Coda expands; internal repeat not re-taken on
+! the jumped-back pass (volta body plus last ending)
+{ { 60 62 64 62 65 } { 60 62 60 64 65 60 64 } }
+[ [ c4 q , barline , segno , d4 q , to-coda , barline ,
+    e4 q , ds-al-coda , barline , coda , f4 q , ] voice
+  one-voice-score >midi-bytes note-ons [ second ] map
+  [ [ c4 q , ] [ d4 q , ] [ e4 q , ] repeat-volta ,
+    fine , barline , f4 q , dc-al-fine , ] voice
+  one-voice-score >midi-bytes note-ons [ second ] map ]
+unit-test
+
+! a key change in the repeated section lands again on
+! the jumped-back pass: A major at tick 960 and, after
+! c d e c, again 2880 ticks later (VLQ 150 64)
+{ t t }
+[ [ c4 q , barline , a3 "major" key-change , d4 q , fine ,
+    barline , e4 q , dc-al-fine , ] voice
+  one-voice-score >midi-bytes
+  dup B{ 135 64 255 89 2 3 0 } contains-bytes?
+  swap B{ 150 64 255 89 2 3 0 } contains-bytes? ]
 unit-test

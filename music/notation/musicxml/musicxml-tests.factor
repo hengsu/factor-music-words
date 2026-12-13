@@ -1,7 +1,8 @@
 USING: accessors arrays kernel make music.musicxml
        music.notation music.notation.model
-       music.notation.musicxml music.notation.pitches
-       sequences tools.test ;
+       music.notation.microtonal music.notation.musicxml
+       music.notation.pitches
+       sequences splitting tools.test ;
 IN: music.notation.musicxml.tests
 
 : one-voice-score ( voice -- score )
@@ -183,3 +184,137 @@ unit-test
   swap "<accidental cautionary=\"yes\" parentheses=\"yes\">sharp</accidental>"
   contains? ]
 unit-test
+
+! meter and clef change: one attributes element carrying
+! key, time and clef in schema order
+{ t }
+[ [ c4 q , barline , a3 "major" key-change , 3 4 time-change ,
+    "bass" clef-change , c3 q , ] voice one-voice-score
+  a3 >>tonic "minor" >>mode >musicxml
+  "<attributes><key><fifths>3</fifths><mode>major</mode></key><time><beats>3</beats><beat-type>4</beat-type></time><clef><sign>F</sign><line>4</line></clef></attributes>"
+  contains? ] unit-test
+
+! a repeated change equal to the state in force emits no
+! second attributes element
+{ t t }
+[ [ c4 q , barline , 3 4 time-change , c4 q ,
+    barline , 3 4 time-change , "treble" clef-change , c4 q , ]
+  voice one-voice-score >musicxml
+  dup "<measure number=\"2\"><attributes><time><beats>3</beats>"
+  contains?
+  swap "<measure number=\"3\"><note>" contains? ] unit-test
+
+! a change at bar 0 folds into the initial attributes
+{ t f }
+[ [ 3 4 time-change , "bass" clef-change , c3 q , ]
+  voice one-voice-score >musicxml
+  dup "<time><beats>3</beats><beat-type>4</beat-type></time><clef><sign>F</sign>"
+  contains?
+  swap "<beats>4</beats>" contains? ] unit-test
+
+! piano part: clef change is numbered for its staff only,
+! meter change is part-wide
+{ t f }
+[ [ c4 q , barline , "bass" clef-change , 3 4 time-change ,
+    c3 q , ] voice 1array treble-staff
+  [ c3 q , barline , 3 4 time-change , c3 q , ] voice
+  1array bass-staff 2array piano-staff 1array <score>
+  >musicxml
+  dup "<attributes><time><beats>3</beats><beat-type>4</beat-type></time><clef number=\"1\"><sign>F</sign><line>4</line></clef></attributes>"
+  contains?
+  swap "<beat-type>4</beat-type></time><clef number=\"2\">"
+  contains? ] unit-test
+
+! conflicting meter/clef declarations in a part are errors
+[ [ c4 q , barline , 3 4 time-change , c4 q , ] voice
+  [ c3 h , barline , 2 4 time-change , c3 h , ] voice
+  2array treble-staff 1array <score> >musicxml ] must-fail
+[ [ c4 q , barline , "bass" clef-change , c3 q , ] voice
+  [ c3 h , barline , "tenor" clef-change , c3 h , ] voice
+  2array treble-staff 1array <score> >musicxml ] must-fail
+
+! score header: work-number/title, movement-title,
+! creator, all escaped; unset emits none of them
+{ t t t t }
+[ [ c4 q , ] voice one-voice-score
+  "T & <x>" score-title "M & C" score-composer
+  "K. 331" score-opus >musicxml
+  dup "<work><work-number>K. 331</work-number><work-title>T &amp; &lt;x&gt;</work-title></work>"
+  contains?
+  swap dup "<movement-title>T &amp; &lt;x&gt;</movement-title>"
+  contains?
+  swap dup "<identification><creator type=\"composer\">M &amp; C</creator><encoding>"
+  contains?
+  swap "<work>" contains? ] unit-test
+
+{ f f }
+[ [ c4 q , ] xml-of
+  dup "<work>" contains?
+  swap "<movement-title>" contains? ] unit-test
+
+! meter is score-wide across parts: declared in one part
+! only, it is written into both (the C3 note identifies
+! part 2's measure 2); conflicting declarations in
+! different parts are an error
+{ t }
+[ [ c4 q , barline , 3 4 time-change , c4 q , ] voice
+  1array treble-staff 1array
+  [ c3 q , barline , c3 q , ] voice 1array bass-staff
+  1array append <score> >musicxml
+  "<measure number=\"2\"><attributes><time><beats>3</beats><beat-type>4</beat-type></time></attributes><note><pitch><step>C</step><octave>3</octave>"
+  contains? ] unit-test
+
+[ [ c4 q , barline , 3 4 time-change , c4 q , ] voice
+  1array treble-staff 1array
+  [ c3 q , barline , 2 4 time-change , c3 q , ] voice
+  1array bass-staff 1array append <score> >musicxml ]
+must-fail
+
+! text marks become direction/words with placement, escaped
+{ t t f }
+[ [ c4 q "dolce" text-above , d4 q "a & <tempo>" text-below , ]
+  xml-of
+  dup "<direction placement=\"above\"><direction-type><words>dolce</words>"
+  contains?
+  swap dup "<direction placement=\"below\"><direction-type><words>a &amp; &lt;tempo&gt;</words>"
+  contains?
+  swap "<words>a & <tempo></words>" contains? ]
+unit-test
+
+! jump signs: segno/coda direction-types at the left
+! edge, words plus sound at the right edge
+{ t t t t t t }
+[ [ c4 q , fine , barline , segno , d4 q , to-coda ,
+    barline , e4 q , ds-al-coda , barline , coda , f4 q , ]
+  xml-of
+  dup "<words>Fine</words></direction-type><sound fine=\"fine\"/>" contains?
+  swap dup "<segno/></direction-type><sound segno=\"segno\"/>" contains?
+  swap dup "<words>To Coda</words></direction-type><sound tocoda=\"coda\"/>" contains?
+  swap dup "<words>D.S. al Coda</words></direction-type><sound dalsegno=\"segno\"/>" contains?
+  swap dup "<coda/></direction-type><sound coda=\"coda\"/>" contains?
+  swap "<sound dacapo=" contains? not ] unit-test
+
+{ t }
+[ [ c4 q , to-coda , barline , d4 q , dc-al-coda ,
+    barline , coda , e4 q , ] xml-of
+  "<words>D.C. al Coda</words></direction-type><sound dacapo=\"yes\"/>"
+  contains? ] unit-test
+
+! a sign declared in both voices of a part emits once
+{ 2 }
+[ [ c4 q , fine , barline , d4 q , ] voice
+  [ c3 h , fine , barline , d3 h , ] voice
+  2array treble-staff 1array <score> >musicxml
+  "<words>Fine</words>" split-subseq length ] unit-test
+
+! quarter-tone alters: decimal <alter> and the MusicXML
+! quarter-sharp / three-quarters-flat accidental names;
+! integer alters stay integer ("1", not "1.0")
+{ t t t t t }
+[ [ cih4 q , ceseh4 , cis4 , ] xml-of
+  dup "<step>C</step><alter>0.5</alter>" contains?
+  swap dup "<accidental>quarter-sharp</accidental>" contains?
+  swap dup "<alter>-1.5</alter>" contains?
+  swap dup "<accidental>three-quarters-flat</accidental>"
+  contains?
+  swap "<alter>1</alter>" contains? ] unit-test

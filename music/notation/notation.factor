@@ -10,8 +10,9 @@
 ! explicit duration inherit the most recent one (initially a
 ! quarter), scoped through nested groups. voice additionally folds
 ! barline markers into bars. See NOTATION-DESIGN.md.
-USING: accessors arrays combinators kernel locals make math
-       music.notation.model music.notation.tuning sequences ;
+USING: accessors arrays assocs combinators kernel locals make
+       math music.notation.model music.notation.tuning
+       sequences strings ;
 IN: music.notation
 
 ! --- collection ---
@@ -73,6 +74,8 @@ PRIVATE>
 : cresc-end ( event -- event' ) "cresc-end" <mark> (add-mark) ;
 : dim-start ( event -- event' ) "dim-start" <mark> (add-mark) ;
 : dim-end ( event -- event' ) "dim-end" <mark> (add-mark) ;
+: pedal-start ( event -- event' ) "pedal-start" <mark> (add-mark) ;
+: pedal-end ( event -- event' ) "pedal-end" <mark> (add-mark) ;
 : beam-start ( event -- event' ) "beam-start" <mark> (add-mark) ;
 : beam-end ( event -- event' ) "beam-end" <mark> (add-mark) ;
 : grace ( event -- event' ) "grace" <mark> (add-mark) ;
@@ -92,9 +95,33 @@ PRIVATE>
 : mf ( event -- event' ) "mf" <mark> (add-mark) ;
 : forte ( event -- event' ) "f" <mark> (add-mark) ;
 : ff ( event -- event' ) "ff" <mark> (add-mark) ;
+! sfz is a momentary accent, not a standing dynamic level.
+: sfz ( event -- event' ) "sfz" <mark> (add-mark) ;
 
 :: fingering ( event n -- event' )
     event "fingering" n <mark-value> (add-mark) ;
+
+! Text marks: free text attached to an event, above or
+! below the staff: c4 q "dolce" text-above , . The model
+! stores the plain string as the mark value and the
+! placement in the mark's placement slot; each projection
+! escapes it (LilyPond ^\markup / _\markup, MusicXML
+! direction/words with placement). A text mark built by
+! hand with placement f renders above, as before.
+<PRIVATE
+
+:: (text-mark) ( event string placement -- event' )
+    string string? string empty? not and
+    [ "text mark needs a non-empty string" throw ] unless
+    event "text" string placement mark boa (add-mark) ;
+
+PRIVATE>
+
+:: text-above ( event string -- event' )
+    event string "above" (text-mark) ;
+
+:: text-below ( event string -- event' )
+    event string "below" (text-mark) ;
 
 ! Ottava spans. The model pitch is always the sounding pitch;
 ! engraving shifts the display: level 1 is 8va (written an
@@ -152,6 +179,47 @@ PRIVATE>
 ! not a tonic shift. Only the tonic spelling matters.
 : key-change ( tonic mode -- marker ) key-change-marker boa ;
 
+! time-change declares a new meter from the bar it heads:
+! [ ... , barline , 3 4 time-change , c4 q , ... ] voice.
+! Meter is score-wide: voices that declare a change at the
+! same bar must agree, and engraving/MIDI take it from any
+! voice. Bar totals are not re-checked by authoring; see
+! voice-bars-valid? / score-bars-valid? in the model.
+:: time-change ( beats beat-type -- marker )
+    beats beat-type 2array check-time-signature
+    time-change-marker boa ;
+
+! clef-change declares a new clef for this staff from the
+! bar it heads: "bass" clef-change , at a bar boundary.
+! Clef is per staff: other staves keep theirs, voices of
+! one staff must agree at a bar. Any non-empty name is
+! stored; LilyPond passes it through, MusicXML knows
+! treble/bass/alto/tenor/soprano/mezzo-soprano/baritone.
+: clef-change ( clef -- marker )
+    check-clef clef-change-marker boa ;
+
+! Jump signs (D.C./D.S./Coda/Fine) are stream markers
+! folded into the attributes of their bar, like the
+! -change markers. segno and coda head their bar:
+! [ ... , barline , segno , d4 q , ... ] voice. fine,
+! to-coda and the four instructions tail theirs:
+! [ c4 q , fine , barline , ... , g4 q , dc-al-fine , ]
+! voice. A tail sign right after a barline tails the bar
+! before it, so a final barline may precede dc-al-fine.
+! One instruction per score; sounding jumps back once
+! and does not re-take internal repeats on the way
+! (jump-performance-plan in the model). Declare the
+! signs in any or all voices; identical declarations
+! merge and the plan governs every voice.
+: segno ( -- marker ) "segno" jump-marker boa ;
+: coda ( -- marker ) "coda" jump-marker boa ;
+: fine ( -- marker ) "fine" jump-marker boa ;
+: to-coda ( -- marker ) "to-coda" jump-marker boa ;
+: dc-al-fine ( -- marker ) "dc-al-fine" jump-marker boa ;
+: dc-al-coda ( -- marker ) "dc-al-coda" jump-marker boa ;
+: ds-al-fine ( -- marker ) "ds-al-fine" jump-marker boa ;
+: ds-al-coda ( -- marker ) "ds-al-coda" jump-marker boa ;
+
 ! --- normalization ---
 ! Duration inheritance: an event with no explicit duration takes
 ! the most recent explicit one. Nested groups inherit at entry;
@@ -204,49 +272,154 @@ PRIVATE>
 
 <PRIVATE
 
-! Fold state is { bars current key }: a key-change marker at a
-! bar boundary sets the pending key, which the next bar
-! carries in its attributes. A second marker at the same
-! boundary replaces the first.
-:: (make-bar) ( events key -- bar )
-    events f bar boa key [ bar-with-key ] when* ;
+! Fold state is { bars current pending }: a change marker
+! (key/time/clef) at a bar boundary records into the pending
+! attributes assoc, which the next bar carries. A second
+! marker of the same kind at one boundary replaces the
+! first; different kinds accumulate, so key, meter and
+! clef can all change at one barline.
+:: (make-bar) ( events pending -- bar )
+    events pending dup assoc-empty? [ drop f ] [ clone ] if
+    bar boa ;
+
+: (change-marker?) ( event -- ? )
+    dup key-change-marker? swap dup time-change-marker?
+    swap clef-change-marker? or or ;
+
+: (change-name) ( event -- string )
+    {
+        { [ dup key-change-marker? ] [ drop "key-change" ] }
+        { [ dup time-change-marker? ] [ drop "time-change" ] }
+        [ drop "clef-change" ]
+    } cond ;
+
+:: (record-change) ( pending event -- pending )
+    {
+        { [ event key-change-marker? ]
+          [ event tonic>> event mode>> key-signature boa
+            "key" pending set-at ] }
+        { [ event time-change-marker? ]
+          [ event time>> check-time-signature
+            "time" pending set-at ] }
+        [ event clef>> check-clef "clef" pending set-at ]
+    } cond pending ;
+
+! Jump signs record into the pending attributes under
+! "jumps", in authored order. Head signs (segno, coda)
+! must head their bar; tail signs (fine, to-coda, the
+! instructions) must tail theirs -- no event may follow
+! one in the same bar. A tail sign right after a
+! barline, with nothing pending for the next bar, tails
+! the bar before it instead.
+: (pending-jumps) ( pending -- kinds )
+    "jumps" swap at { } or ;
+
+: (pending-tail) ( pending -- kind/f )
+    (pending-jumps) [ jump-tail-kind? ] find nip ;
+
+:: (record-jump) ( pending event -- pending )
+    pending (pending-jumps) >array event kind>> suffix
+    "jumps" pending set-at pending ;
+
+:: (fold-jump) ( bars current pending event -- state' )
+    event kind>> :> kind
+    kind jump-head-kind? [
+        current empty? [
+            kind " must be at a bar boundary" append throw
+        ] unless
+        pending (pending-tail) [
+            kind " after a tail jump sign in the same bar"
+            append throw
+        ] when
+        bars current pending event (record-jump) 3array
+    ] [
+        current empty? pending assoc-empty? and
+        bars empty? not and [
+            bars unclip-last :> last-bar :> rest
+            rest last-bar kind bar-with-jump-marker suffix
+            current pending 3array
+        ] [
+            bars current pending event (record-jump) 3array
+        ] if
+    ] if ;
 
 :: (fold-step) ( state event -- state' )
-    state first3 :> key :> current :> bars
+    state first3 :> pending :> current :> bars
     {
         { [ event barline-marker? ]
-          [ bars current key (make-bar) suffix { } f 3array ] }
-        { [ event key-change-marker? ]
-          [ current empty?
-            [ "key-change must be at a bar boundary" throw ]
-            unless
-            bars current
-            event tonic>> event mode>> key-signature boa 3array ] }
-        [ bars current event suffix key 3array ]
+          [ bars current pending (make-bar) suffix
+            { } H{ } clone 3array ] }
+        { [ event jump-marker? ]
+          [ bars current pending event (fold-jump) ] }
+        { [ event (change-marker?) ]
+          [ current empty? [
+                event (change-name)
+                " must be at a bar boundary" append throw
+            ] unless
+            pending (pending-tail) [
+                event (change-name)
+                " after a tail jump sign in the same bar"
+                append throw
+            ] when
+            bars current pending event (record-change) 3array ] }
+        [ pending (pending-tail) dup [
+              " must tail its bar; events follow it"
+              append throw
+          ] [ drop ] if
+          bars current event suffix pending 3array ]
     } cond ;
 
 :: (finish-bars) ( state -- bars )
-    state first3 :> key :> current :> bars
-    current empty? bars empty? not and [
-        key [ "key-change with no following bar" throw ] when
-        bars
-    ] [ bars current key (make-bar) suffix ] if ;
+    state first3 :> pending :> current :> bars
+    current empty? [
+        pending assoc-empty? not [
+            { "key" "time" "clef" }
+            [ pending key? ] find nip
+            [ "-change" append ]
+            [ pending (pending-jumps) first ] if*
+            " with no following bar" append throw
+        ] when
+        bars empty? [ bars current pending (make-bar) suffix ]
+        [ bars ] if
+    ] [ bars current pending (make-bar) suffix ] if ;
 
 PRIVATE>
 
 : fold-bars ( events -- bars )
-    { { } { } f } [ (fold-step) ] reduce (finish-bars) ;
+    { } { } H{ } clone 3array [ (fold-step) ] reduce
+    (finish-bars) ;
 
-! key-change-at sets the key signature taking effect at bar
-! index of an already-built voice (programmatic counterpart of
-! the key-change authoring marker, for converted scores).
-:: key-change-at ( voice index tonic mode -- voice' )
+! The -change-at words set a change taking effect at bar
+! index of an already-built voice (programmatic
+! counterparts of the authoring markers, for converted
+! scores). The original voice is not mutated.
+<PRIVATE
+
+:: (change-at) ( voice index quot -- voice' )
     voice clone
     voice bars>> clone :> bars
-    index bars nth
-    tonic mode key-signature boa bar-with-key
+    index bars nth quot call( bar -- bar' )
     index bars set-nth
     bars >>bars ;
+
+PRIVATE>
+
+:: key-change-at ( voice index tonic mode -- voice' )
+    voice index
+    [ tonic mode key-signature boa bar-with-key ] (change-at) ;
+
+:: time-change-at ( voice index beats beat-type -- voice' )
+    voice index
+    [ beats beat-type 2array bar-with-time ] (change-at) ;
+
+:: clef-change-at ( voice index clef -- voice' )
+    voice index [ clef bar-with-clef ] (change-at) ;
+
+! jump-marker-at declares a jump sign on bar index of a
+! built voice (kind is a jump-kinds string); the
+! original voice is not mutated.
+:: jump-marker-at ( voice index kind -- voice' )
+    voice index [ kind bar-with-jump-marker ] (change-at) ;
 
 : voice ( quot: ( -- ) -- voice-part )
     cmn fold-bars f voice-part boa ; inline
@@ -267,12 +440,31 @@ PRIVATE>
     "PianoStaff" swap make-staff-group ;
 
 ! A score with defaults: C major, triadic tuning, A4 = 440,
-! 4/4, no pickup. Adjust with the score slot writers (>>tonic,
-! >>mode, >>tuning-name, >>reference, >>time, >>partial).
+! 4/4, no pickup, no header. Adjust with the score slot
+! writers (>>tonic, >>mode, >>tuning-name, >>reference,
+! >>time, >>partial, >>title, >>composer, >>opus, >>paper).
 :: <score> ( staves -- score )
-    28 0 spelled "major" "triadic" 440 { 4 4 } f staves score boa ;
+    28 0 spelled "major" "triadic" 440 { 4 4 } f staves
+    f f f f score boa ;
 
 ! pickup declares an anacrusis: the first bar lasts duration
 ! (a fraction of a whole note, e.g. 1/4) instead of a full bar.
 :: pickup ( score duration -- score' )
     score clone duration >>partial ;
+
+! Score header: title/composer/opus are plain strings
+! (escaped by each projection); paper is raw LilyPond
+! paper-block contents passed through verbatim, e.g.
+! "#(set-paper-size \"a4\")" score-paper. Each returns a
+! clone; unset header slots emit nothing anywhere.
+:: score-title ( score title -- score' )
+    score clone title >>title ;
+
+:: score-composer ( score composer -- score' )
+    score clone composer >>composer ;
+
+:: score-opus ( score opus -- score' )
+    score clone opus >>opus ;
+
+:: score-paper ( score paper -- score' )
+    score clone paper >>paper ;

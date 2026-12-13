@@ -12,8 +12,21 @@
 ! engraving, ratio drives sounding. Interval is the same triple
 ! read as a difference; pitches form an affine space over the
 ! interval group Z x Z x Q>0.
-USING: accessors arrays assocs combinators kernel locals math
-       math.functions sequences strings ;
+!
+! semi is a multiple of 1/2, not just an integer: a half-integer
+! semi is a quarter-tone spelling (C half-sharp is step 28,
+! semi 1/2; pitch-alter 1/2), and dsemi likewise. Every
+! componentwise operation above is unchanged by this -- the
+! group is Z x (1/2)Z x Q>0 -- and pitch-cents-deviation reads
+! semi*100 as the 24-TET spelling position. What stays integer
+! is a key signature's tonic alter (key-fifths throws
+! otherwise) and the tuning table's degree grid; quarter-tone
+! ratios resolve through music.notation.tuning's
+! quarter-tone-factor. Projections that cannot spell a
+! half-integer alter (ABC export) throw rather than round.
+USING: accessors arrays assocs combinators continuations
+       kernel locals math math.functions math.order math.parser
+       sequences sorting strings ;
 IN: music.notation.model
 
 TUPLE: pitch step semi ratio ;
@@ -37,6 +50,25 @@ TUPLE: key-signature tonic mode ;
 ! Authoring marker, folded into bar attributes by voice
 ! normalization, like barline-marker folds into bars.
 TUPLE: key-change-marker tonic mode ;
+! A time change is a { beats beat-type } pair (the same
+! shape as the score time slot) under the "time" attribute
+! key; a clef change is a clef name string under "clef".
+! Meter is score-wide, clef is per staff; both take effect
+! at the bar carrying them.
+TUPLE: time-change-marker time ;
+TUPLE: clef-change-marker clef ;
+! Authoring marker for a D.C./D.S./Coda/Fine jump sign,
+! folded into bar attributes by voice normalization under
+! the "jumps" key, as a sequence of kind strings in
+! authored order. Kinds: "segno" and "coda" stand at the
+! head of their bar; "fine", "to-coda" and the four jump
+! instructions "dc-al-fine", "dc-al-coda", "ds-al-fine",
+! "ds-al-coda" stand at the tail of theirs. The jump
+! structure is score-wide (like the meter): markers may be
+! declared in any or all voices, identical declarations
+! merge, and sounding/MIDI apply one performance plan to
+! every voice. See jump-performance-plan below.
+TUPLE: jump-marker kind ;
 TUPLE: bar events attributes ;
 TUPLE: voice-part bars stem ;
 TUPLE: staff clef voices ;
@@ -46,7 +78,16 @@ TUPLE: staff clef voices ;
 TUPLE: staff-group kind staves ;
 ! partial is the pickup (anacrusis) duration as a fraction of a
 ! whole note, or f for none; the first bar is then that long.
-TUPLE: score tonic mode tuning-name reference time partial staves ;
+! title/composer/opus are header strings or f; paper is f
+! or raw LilyPond paper-block contents, passed through
+! verbatim by the LilyPond projection (trusted, unescaped).
+TUPLE: score tonic mode tuning-name reference time partial staves
+       title composer opus paper ;
+! One finding from validate-voice / validate-score (below):
+! severity is "error" or "warning", kind a stable string tag
+! (e.g. "unbalanced-span"), voice and bar are 0-based indices
+! or f when not applicable, message is human-readable detail.
+TUPLE: validation-issue severity kind voice bar message ;
 
 ! --- pitch spelling ---
 
@@ -85,6 +126,8 @@ CONSTANT: mode-fifths-offsets
 ! Fifths count of a key signature: sharps positive, flats
 ! negative. A major is 3, A minor is 0, F major is -1.
 :: key-fifths ( key -- n )
+    key tonic>> pitch-alter integer?
+    [ "key tonic alter is not an integer" throw ] unless
     key mode>> mode-fifths-offsets at [
         key tonic>> step>> 7 floored-mod letter-fifths nth
         key tonic>> pitch-alter 7 * + +
@@ -100,14 +143,241 @@ CONSTANT: mode-fifths-offsets
 : score-key ( score -- key )
     [ tonic>> ] [ mode>> ] bi key-signature boa ;
 
-! The key change taking effect at this bar, or f.
-: bar-key ( bar -- key/f )
-    attributes>> dup [ "key" swap at ] when ;
+<PRIVATE
 
-:: bar-with-key ( bar key -- bar' )
+: (bar-attribute) ( bar key -- value/f )
+    swap attributes>> dup [ at ] [ 2drop f ] if ;
+
+:: (bar-with-attribute) ( bar value key -- bar' )
     bar clone
     bar attributes>> [ clone ] [ H{ } clone ] if*
-    dup key "key" rot set-at >>attributes ;
+    dup value key rot set-at >>attributes ;
+
+PRIVATE>
+
+! The key change taking effect at this bar, or f.
+: bar-key ( bar -- key/f ) "key" (bar-attribute) ;
+
+: bar-with-key ( bar key -- bar' ) "key" (bar-with-attribute) ;
+
+! --- meter and clef changes ---
+! A time signature is { beats beat-type }: beats a positive
+! count (a MIDI byte, so at most 255), beat-type a power of
+! two up to 64. A clef is a non-empty name string; which
+! names engrave is the projection's business (LilyPond
+! passes any name through, MusicXML knows a fixed set).
+
+:: valid-time-signature? ( time -- ? )
+    time sequence? [
+        time length 2 = [
+            time first2 :> beat-type :> beats
+            beats integer? beat-type integer? and
+            beats 1 255 between? and
+            beat-type { 1 2 4 8 16 32 64 } member? and
+        ] [ f ] if
+    ] [ f ] if ;
+
+:: check-time-signature ( time -- time )
+    time valid-time-signature?
+    [ time ] [ "invalid time signature" throw ] if ;
+
+:: check-clef ( clef -- clef )
+    clef string? clef empty? not and
+    [ clef ] [ "invalid clef" throw ] if ;
+
+! Whole-note duration of one bar in this meter: 3/4 is 3/4.
+: time-signature-duration ( time -- duration ) first2 / ;
+
+! The meter / clef change taking effect at this bar, or f.
+: bar-time ( bar -- time/f ) "time" (bar-attribute) ;
+: bar-clef ( bar -- clef/f ) "clef" (bar-attribute) ;
+
+:: bar-with-time ( bar time -- bar' )
+    bar time check-time-signature "time" (bar-with-attribute) ;
+
+:: bar-with-clef ( bar clef -- bar' )
+    bar clef check-clef "clef" (bar-with-attribute) ;
+
+! --- jump markers (D.C./D.S./Coda/Fine) ---
+! Canonical order doubles as print order within a bar:
+! head signs first, then tail signs, instruction last.
+
+CONSTANT: jump-kinds
+    { "segno" "coda" "fine" "to-coda"
+      "dc-al-fine" "dc-al-coda" "ds-al-fine" "ds-al-coda" }
+CONSTANT: jump-head-kinds { "segno" "coda" }
+CONSTANT: jump-tail-kinds
+    { "fine" "to-coda"
+      "dc-al-fine" "dc-al-coda" "ds-al-fine" "ds-al-coda" }
+CONSTANT: jump-instruction-kinds
+    { "dc-al-fine" "dc-al-coda" "ds-al-fine" "ds-al-coda" }
+
+: jump-kind? ( kind -- ? ) jump-kinds member? ;
+: jump-head-kind? ( kind -- ? ) jump-head-kinds member? ;
+: jump-tail-kind? ( kind -- ? ) jump-tail-kinds member? ;
+
+: jump-instruction-kind? ( kind -- ? )
+    jump-instruction-kinds member? ;
+
+:: check-jump-kind ( kind -- kind )
+    kind jump-kind?
+    [ kind ] [ "unknown jump marker" throw ] if ;
+
+! The jump marker kinds declared on this bar, in authored
+! order (empty when none).
+: bar-jump-markers ( bar -- kinds )
+    "jumps" (bar-attribute) { } or ;
+
+:: bar-with-jump-marker ( bar kind -- bar' )
+    bar bar bar-jump-markers >array kind check-jump-kind suffix
+    "jumps" (bar-with-attribute) ;
+
+! Marker declarations of a voice as { kind bar } pairs,
+! bar 0-based, in authored order.
+:: voice-jump-markers ( voice -- pairs )
+    voice bars>> [| bar index |
+        bar bar-jump-markers [ index 2array ] map
+    ] map-index concat ;
+
+<PRIVATE
+
+: (dedupe-pairs) ( pairs -- pairs' )
+    { } [| kept pair |
+        kept pair member? [ kept ] [ kept pair suffix ] if
+    ] reduce ;
+
+PRIVATE>
+
+! Marker declarations of several voices merged: identical
+! { kind bar } declarations (the same sign written in
+! every voice) collapse to one.
+: voices-jump-markers ( voices -- pairs )
+    [ voice-jump-markers ] map concat (dedupe-pairs) ;
+
+<PRIVATE
+
+:: (jump-bar) ( markers kind -- bar/f )
+    markers [ first kind = ] find nip
+    [ second ] [ f ] if* ;
+
+:: (check-jump-duplicate) ( markers kind -- )
+    markers [ first kind = ] filter length 1 >
+    [ "duplicate jump marker: " kind append throw ] when ;
+
+! The one jump instruction in markers, or f. Throws when
+! the structure cannot be performed as written: several
+! instructions, a duplicated sign the instruction uses, a
+! missing segno/fine/to-coda/coda target, or a target
+! outside the repeated section. Signs the instruction
+! does not use are inert here (validate-score warns).
+:: (jump-instruction) ( markers -- pair/f )
+    markers [ first jump-instruction-kind? ] filter :> found
+    found length 1 >
+    [ "multiple D.C./D.S. instructions" throw ] when
+    found empty? [ f ] [
+        found first :> instruction
+        instruction first :> kind
+        instruction second :> jump-bar
+        kind { "ds-al-fine" "ds-al-coda" } member? :> ds?
+        kind { "dc-al-fine" "ds-al-fine" } member? :> al-fine?
+        ds? [
+            markers "segno" (check-jump-duplicate)
+            markers "segno" (jump-bar) [
+                dup jump-bar >
+                [ "segno after the D.S. instruction" throw ]
+                when drop
+            ] [ "D.S. without a segno" throw ] if*
+        ] when
+        ds? [ markers "segno" (jump-bar) ] [ 0 ] if :> start
+        al-fine? [
+            markers "fine" (check-jump-duplicate)
+            markers "fine" (jump-bar) [
+                dup start < swap jump-bar > or
+                [ "Fine outside the repeated section" throw ]
+                when
+            ] [ "al Fine without a Fine" throw ] if*
+        ] [
+            markers "to-coda" (check-jump-duplicate)
+            markers "coda" (check-jump-duplicate)
+            markers "to-coda" (jump-bar) [
+                dup start < swap jump-bar > or
+                [ "To Coda outside the repeated section" throw ]
+                when
+            ] [ "al Coda without a To Coda" throw ] if*
+            markers "coda" (jump-bar) [
+                jump-bar <=
+                [ "coda sign must follow the D.C./D.S. instruction"
+                  throw ] when
+            ] [ "al Coda without a coda sign" throw ] if*
+        ] if
+        instruction
+    ] if ;
+
+:: (plan-range) ( from to repeats? -- entries )
+    to from - 1 + <iota>
+    [ from + repeats? 2array ] map ;
+
+: (written-plan) ( bar-count -- entries )
+    dup 0 > [ 0 swap 1 - t (plan-range) ] [ drop { } ] if ;
+
+PRIVATE>
+
+! jump-performance-plan turns marker declarations
+! ({ kind bar } pairs, as voice-jump-markers returns) and
+! a bar count into the performed bar sequence: entries
+! { bar-index repeats? } in playing order. With no jump
+! instruction the plan is the written order, repeats
+! taken. With one, the music plays to the instruction
+! bar, jumps back to the start (D.C.) or the segno
+! (D.S.), and plays to Fine (stop) or to To Coda, then
+! the coda section to the end. The jump happens once.
+! repeats? is f only on the jumped-back pass: internal
+! repeat-sections are not re-taken there (the standard
+! convention without con replica) -- a volta repeat plays
+! its body with its last ending, a plain repeat its body
+! once. Repeats in the coda section, not yet played, are
+! taken. Bars between the instruction and the coda sign,
+! and bars after an al Fine instruction, never play
+! (validate-score warns). Throws on a structure that
+! cannot be performed; see (jump-instruction).
+:: jump-performance-plan ( markers bar-count -- entries )
+    markers (dedupe-pairs) :> markers
+    markers (jump-instruction) [
+        :> instruction
+        instruction first :> kind
+        instruction second :> jump-bar
+        kind { "ds-al-fine" "ds-al-coda" } member?
+        [ markers "segno" (jump-bar) ] [ 0 ] if :> start
+        kind { "dc-al-fine" "ds-al-fine" } member? :> al-fine?
+        al-fine?
+        [ markers "fine" (jump-bar) ]
+        [ markers "to-coda" (jump-bar) ] if :> end-bar
+        0 jump-bar t (plan-range)
+        start end-bar f (plan-range) append
+        al-fine? [
+            markers "coda" (jump-bar) :> coda-bar
+            coda-bar bar-count < [
+                coda-bar bar-count 1 - t (plan-range) append
+            ] when
+        ] unless
+    ] [ bar-count (written-plan) ] if* ;
+
+: voice-performance-plan ( voice -- entries )
+    [ voice-jump-markers ] [ bars>> length ] bi
+    jump-performance-plan ;
+
+! The score-wide plan for several voices: declarations
+! merge across voices and the bar count is the longest
+! voice. Voices are assumed bar-aligned; a voice shorter
+! than the plan simply has no bar at the missing indices.
+:: voices-performance-plan ( voices -- entries )
+    voices voices-jump-markers
+    voices [ bars>> length ] map
+    dup empty? [ drop 0 ] [ supremum ] if
+    jump-performance-plan ;
+
+: staff-performance-plan ( staff -- entries )
+    voices>> voices-performance-plan ;
 
 ! --- interval algebra ---
 ! transpose/compose/pitch-interval are componentwise
@@ -152,8 +422,10 @@ CONSTANT: mode-fifths-offsets
 : ratio-cents ( ratio -- cents )
     >float log 2 log / 1200 * ;
 
-! Deviation of the exact ratio from the 12-TET pitch the spelling
-! names. Over about 50 cents suggests spelling/ratio mismatch.
+! Deviation of the exact ratio from the equal-tempered pitch
+! the spelling names (12-TET, or 24-TET when semi is a
+! half-integer): positive is sharper than the spelling. Over
+! about 50 cents suggests spelling/ratio mismatch.
 :: pitch-cents-deviation ( p -- cents )
     p ratio>> ratio-cents p semi>> 100 * - ;
 
@@ -226,16 +498,35 @@ CONSTANT: span-kinds
         ] [ counts t ] if
     ] if ;
 
-:: (spans-valid?) ( marks counts -- ? )
-    marks empty? [ counts values [ 0 = ] all? ] [
-        counts marks first (span-step)
-        [ marks rest swap (spans-valid?) ] [ drop f ] if
-    ] if ;
+! Simulate span counts over marks. ok? is f when an end mark
+! has no matching start; counts then floors that family at 0
+! so later marks still simulate. A dynamic resets the
+! hairpin counts to 0 (it closes an open hairpin).
+:: (span-simulate) ( marks -- counts ok? )
+    H{ } clone :> counts t :> ok!
+    marks [| mark |
+        counts mark (span-step) :> step-ok drop
+        step-ok ok and ok!
+    ] each
+    counts ok ;
 
 PRIVATE>
 
+! Open span counts after marks, by family ("slur", "cresc",
+! ...). Stray ends floor at 0; see (span-simulate).
+: span-open-counts ( marks -- counts )
+    (span-simulate) drop ;
+
+! Marks are span-balanced when no end lacks a start and no
+! span is left open. This is the relative check: a span
+! opened before these marks and closed inside them is not
+! balanced here, which is what fold-repeats needs.
+:: marks-span-balanced? ( marks -- ? )
+    marks (span-simulate) :> ok :> counts
+    ok counts values [ 0 = ] all? and ;
+
 : spans-valid? ( events -- ? )
-    events-marks H{ } clone (spans-valid?) ;
+    events-marks marks-span-balanced? ;
 
 ! --- durations ---
 ! Notated duration is a fraction of a whole note (quarter = 1/4).
@@ -274,3 +565,915 @@ PRIVATE>
 ! All events of a voice as one flat sequence (bars concatenated).
 : voice-events ( voice -- events )
     bars>> [ events>> ] map concat ;
+
+! --- bar totals against the meter ---
+! The meter in force at each bar of a voice: the initial
+! time signature, replaced from any bar carrying a time
+! change on. An entry is f while no meter is known yet
+! (initial-time f and no change so far).
+
+:: effective-bar-times ( voice initial-time -- times )
+    initial-time :> current!
+    voice bars>> [| bar |
+        bar bar-time [ current! ] when* current
+    ] map ;
+
+<PRIVATE
+
+:: (expected-bar-duration) ( index partial time -- duration/f )
+    index 0 = partial and [ partial ] [
+        time [ time-signature-duration ] [ f ] if*
+    ] if ;
+
+DEFER: (item-voices)
+
+: (item-voices) ( item -- voices )
+    dup staff-group?
+    [ staves>> [ (item-voices) ] map concat ] [ voices>> ] if ;
+
+PRIVATE>
+
+! Every voice of a score, staff groups flattened, in order.
+: score-voices ( score -- voices )
+    staves>> [ (item-voices) ] map concat ;
+
+! Jump declarations of a whole score, merged across
+! voices, and the one performance plan every voice of
+! the score follows.
+: score-jump-markers ( score -- pairs )
+    score-voices voices-jump-markers ;
+
+: score-performance-plan ( score -- entries )
+    score-voices voices-performance-plan ;
+
+! Bar validation against the meter: each bar's total must
+! equal the meter in force at that bar, except a pickup
+! first bar, which must equal partial. Bars before any
+! known meter are unchecked. This is a strict check, not a
+! repair: a deliberately incomplete final bar, a volta
+! ending sharing a bar, or a repeat bar whose total counts
+! one pass (see event-duration) can all fail it; compare
+! voice-bar-totals with effective-bar-times to inspect.
+:: voice-bars-valid? ( voice initial-time partial -- ? )
+    voice initial-time effective-bar-times :> times
+    voice bars>> times zip [| pair index |
+        index partial pair second (expected-bar-duration)
+        [ pair first bar-total = ] [ t ] if*
+    ] map-index [ ] all? ;
+
+:: score-bars-valid? ( score -- ? )
+    score score-voices
+    [ score time>> score partial>> voice-bars-valid? ] map
+    [ ] all? ;
+
+! --- structured validation report ---
+! validate-events / validate-voice / validate-score return a
+! sequence of validation-issue tuples instead of a boolean,
+! so a caller can show every problem with its location
+! (0-based voice and bar indices, f when not applicable).
+! Severity policy:
+!   error   -- the score cannot engrave or sound as written:
+!              unbalanced span, bar total against the meter,
+!              conflicting key/meter/clef declarations at one
+!              bar, tie to a different pitch or to nothing,
+!              empty repeat body/alternatives, invalid
+!              key/meter/clef/partial/duration/ratio values,
+!              a jump structure that cannot be performed
+!              (duplicate sign, several instructions,
+!              missing or misplaced segno/fine/to-coda/coda
+!              target, jump marker inside events).
+!   warning -- it engraves and sounds, but is probably not
+!              what was meant: ratio more than 50 cents from
+!              the spelling (12-TET, or 24-TET for a
+!              quarter-tone spelling), nonstandard duration,
+!              alter outside -2..2 or not a multiple of 1/2,
+!              unknown mark kind, empty
+!              volta ending among non-empty ones, degenerate
+!              repeat, respelled (enharmonic) tie, a jump
+!              sign no instruction uses, bars that never
+!              play under a jump instruction.
+! Bar totals are errors because the meter is a declared
+! contract, with the musical exceptions: a pickup first bar
+! must equal partial, a final bar may complete the pickup
+! (meter - partial), bars before any known meter are
+! unchecked, and a bar containing a repeat-section is
+! unchecked (its total spans several written bars, e.g.
+! after fold-repeats). voice-bars-valid? / score-bars-valid?
+! stay the strict predicates without the final-bar and
+! repeat-bar exceptions. Span marks are checked in authored
+! order (as spans-valid?); ties are checked in played order
+! (repeats expanded), because a tie's target is the next
+! sounded note. Validation assumes tuple shapes are as
+! authored; it checks musical consistency, not arbitrary
+! garbage, and never throws on the values it checks.
+
+<PRIVATE
+
+:: (issue) ( severity kind voice bar message -- issue )
+    severity kind voice bar message validation-issue boa ;
+
+CONSTANT: known-mark-kinds
+    { "tie" "tenuto" "staccato" "accent" "marcato" "fermata"
+      "slur-start" "slur-end" "phrase-slur-start"
+      "phrase-slur-end" "cresc-start" "cresc-end" "dim-start"
+      "dim-end" "beam-start" "beam-end" "pedal-start"
+      "pedal-end" "ottava-start" "ottava-end" "grace"
+      "forced-accidental" "cautionary-accidental" "fingering"
+      "text" "spacer" "pp" "p" "mp" "mf" "f" "ff" "sfz" }
+
+! Located events are { event bar } pairs, containers
+! (tuplet/repeat) included before their contents, in
+! authored order.
+DEFER: (flatten-located)
+
+:: (flatten-located) ( events bar -- located )
+    events [| event |
+        {
+            { [ event tuplet-group? ]
+              [ event bar 2array 1array
+                event events>> bar (flatten-located) append ] }
+            { [ event repeat-section? ]
+              [ event bar 2array 1array
+                event body>> bar (flatten-located) append
+                event alternatives>>
+                [ bar (flatten-located) ] map concat append ] }
+            [ event bar 2array 1array ]
+        } cond
+    ] map concat ;
+
+! Played order: repeats expanded (body before each
+! alternative; all-empty alternatives replay the body).
+! With repeats? f -- the jumped-back pass of a D.C./D.S.
+! -- a repeat-section plays its body with its last
+! alternative once. Containers themselves are omitted.
+DEFER: (played-located)
+
+:: (played-located) ( events bar repeats? -- located )
+    events [| event |
+        {
+            { [ event tuplet-group? ]
+              [ event events>> bar repeats? (played-located) ] }
+            { [ event repeat-section? ]
+              [ repeats? [
+                    event alternatives>> [| alt |
+                        event body>> bar repeats? (played-located)
+                        alt bar repeats? (played-located) append
+                    ] map concat
+                ] [
+                    event body>> bar repeats? (played-located)
+                    event alternatives>> dup empty?
+                    [ drop { } ] [ last ] if
+                    bar repeats? (played-located) append
+                ] if ] }
+            [ event bar 2array 1array ]
+        } cond
+    ] map concat ;
+
+! Played order of a whole voice under a performance plan
+! (jump-performance-plan entries). A plan index past the
+! voice's bars contributes nothing.
+:: (voice-played-located) ( voice plan -- located )
+    plan [| entry |
+        entry first voice bars>> ?nth [
+            events>> entry first entry second (played-located)
+        ] [ { } ] if*
+    ] map concat ;
+
+! The plan for validation: an unperformable jump
+! structure falls back to written order for the tie
+! check (the structure itself is reported as issues;
+! validation never throws).
+:: (tolerant-plan) ( markers bar-count -- entries )
+    [ markers bar-count jump-performance-plan ]
+    [ drop bar-count (written-plan) ] recover ;
+
+:: (voice-located) ( voice quot -- located )
+    voice bars>> [| bar index |
+        bar events>> index quot call( events bar -- located )
+    ] map-index concat ;
+
+: (located-marks) ( located -- pairs )
+    [| pair |
+        pair first event-marks
+        [ pair second 2array ] map
+    ] map concat ;
+
+:: (span-issues) ( located voice -- issues )
+    H{ } clone :> open { } :> issues!
+    located (located-marks) [| pair |
+        pair first :> mark pair second :> bar
+        mark kind>> :> kind
+        kind dynamic-kinds member? [
+            { } "cresc" open set-at { } "dim" open set-at
+        ] [
+            kind span-kinds at :> family
+            family [
+                family open at { } or :> stack
+                kind start-mark? [
+                    stack bar suffix family open set-at
+                ] [
+                    stack empty? [
+                        issues "error" "unbalanced-span" voice bar
+                        kind " with no matching start" append
+                        (issue) suffix issues!
+                    ] [
+                        stack but-last family open set-at
+                    ] if
+                ] if
+            ] when
+        ] if
+    ] each
+    open [| family stack |
+        stack [| bar |
+            issues "error" "unbalanced-span" voice bar
+            "unclosed " family append " span" append
+            (issue) suffix issues!
+        ] each
+    ] assoc-each
+    issues ;
+
+:: (pitch-issues) ( pitch voice bar -- issues )
+    pitch pitch? not [
+        "error" "invalid-pitch" voice bar
+        "event pitch is missing" (issue) 1array
+    ] [
+    { } :> issues!
+    pitch ratio>> dup number? [ 0 > ] [ drop f ] if [
+        pitch pitch-cents-deviation abs 50 > [
+            issues "warning" "cents-deviation" voice bar
+            "ratio is "
+            pitch pitch-cents-deviation round >integer
+            number>string append
+            " cents from 12-TET spelling" append
+            (issue) suffix issues!
+        ] when
+    ] [
+        issues "error" "invalid-ratio" voice bar
+        "pitch ratio is not positive" (issue) suffix issues!
+    ] if
+    pitch pitch-alter abs 2 > [
+        issues "warning" "alter-out-of-range" voice bar
+        "alter outside -2..2; projections may reject it"
+        (issue) suffix issues!
+    ] when
+    pitch pitch-alter 2 * integer? [
+        issues "warning" "alter-not-half-integer" voice bar
+        "alter is not a multiple of 1/2; projections may reject it"
+        (issue) suffix issues!
+    ] unless
+    issues ] if ;
+
+:: (standard-duration?) ( duration -- ? )
+    { 1 1/2 1/4 1/8 1/16 1/32 1/64 }
+    [| base | duration base / { 1 3/2 7/4 } member? ] any? ;
+
+:: (duration-issues) ( duration voice bar -- issues )
+    duration dup number? [ 0 > ] [ drop f ] if [
+        duration (standard-duration?) [ { } ] [
+            "warning" "nonstandard-duration" voice bar
+            "duration " duration number>string append
+            " is not a single note value; use tied notes" append
+            (issue) 1array
+        ] if
+    ] [
+        "error" "invalid-duration" voice bar
+        "duration is missing or not positive" (issue) 1array
+    ] if ;
+
+:: (mark-issues) ( mark voice bar -- issues )
+    { } :> issues!
+    mark kind>> :> kind
+    kind known-mark-kinds member? not [
+        issues "warning" "unknown-mark" voice bar
+        "unknown mark kind " kind append
+        (issue) suffix issues!
+    ] when
+    kind "text" = [
+        mark value>> dup string? [ empty? not ] [ drop f ] if
+        not [
+            issues "error" "invalid-text-mark" voice bar
+            "text mark value is not a non-empty string"
+            (issue) suffix issues!
+        ] when
+        mark placement>> { f "above" "below" } member? not [
+            issues "warning" "invalid-placement" voice bar
+            "text placement is not above or below"
+            (issue) suffix issues!
+        ] when
+    ] when
+    kind "ottava-start" = [
+        mark value>> { -2 -1 1 2 } member? not [
+            issues "warning" "invalid-ottava" voice bar
+            "ottava level is not -2, -1, 1 or 2"
+            (issue) suffix issues!
+        ] when
+    ] when
+    kind "fingering" = [
+        mark value>> dup integer? [ 0 5 between? ]
+        [ drop f ] if not [
+            issues "warning" "invalid-fingering" voice bar
+            "fingering is not an integer in 0..5"
+            (issue) suffix issues!
+        ] when
+    ] when
+    issues ;
+
+:: (marks-issues) ( marks voice bar -- issues )
+    marks [| mark | mark voice bar (mark-issues) ] map concat ;
+
+:: (repeat-issues) ( event voice bar -- issues )
+    { } :> issues!
+    event body>> empty? [
+        issues "error" "empty-repeat-body" voice bar
+        "repeat body is empty" (issue) suffix issues!
+    ] when
+    event alternatives>> :> alts
+    alts empty? [
+        issues "error" "empty-repeat-alternatives" voice bar
+        "repeat has no alternatives; it never plays"
+        (issue) suffix issues!
+    ] [
+        alts [ empty? ] any?
+        alts [ empty? ] all? not and [
+            issues "warning" "empty-repeat-alternative"
+            voice bar
+            "empty volta ending among non-empty endings"
+            (issue) suffix issues!
+        ] when
+        alts length 1 = alts first empty? and [
+            issues "warning" "degenerate-repeat" voice bar
+            "repeat plays its body once" (issue)
+            suffix issues!
+        ] when
+    ] if
+    issues ;
+
+:: (tuplet-issues) ( event voice bar -- issues )
+    { } :> issues!
+    event events>> empty? [
+        issues "error" "empty-tuplet" voice bar
+        "tuplet has no events" (issue) suffix issues!
+    ] when
+    event scale>> dup number? [ 0 > ] [ drop f ] if not [
+        issues "error" "invalid-tuplet-scale" voice bar
+        "tuplet scale is not positive" (issue) suffix issues!
+    ] when
+    issues ;
+
+:: (event-issues) ( event voice bar -- issues )
+    {
+        { [ event note-event? ]
+          [ event pitch>> voice bar (pitch-issues)
+            event duration>> voice bar (duration-issues) append
+            event marks>> voice bar (marks-issues) append ] }
+        { [ event chord-event? ]
+          [ event heads>> empty?
+            [ "error" "empty-chord" voice bar
+              "chord has no heads" (issue) 1array ]
+            [ { } ] if
+            event heads>> [| head |
+                head pitch>> voice bar (pitch-issues)
+                head marks>> voice bar (marks-issues) append
+            ] map concat append
+            event duration>> voice bar (duration-issues) append
+            event marks>> voice bar (marks-issues) append ] }
+        { [ event rest-event? ]
+          [ event duration>> voice bar (duration-issues)
+            event marks>> voice bar (marks-issues) append
+            event marks>> "tie" has-mark?
+            [ "warning" "tie-on-rest" voice bar
+              "tie mark on a rest" (issue) 1array ]
+            [ { } ] if append ] }
+        { [ event tuplet-group? ]
+          [ event voice bar (tuplet-issues) ] }
+        { [ event repeat-section? ]
+          [ event voice bar (repeat-issues) ] }
+        { [ event jump-marker? ]
+          [ "error" "misplaced-jump-marker" voice bar
+            "jump marker " event kind>> append
+            " inside events; it belongs on a bar" append
+            (issue) 1array ] }
+        [ { } ]
+    } cond ;
+
+:: (located-event-issues) ( located voice -- issues )
+    located [| pair |
+        pair first voice pair second (event-issues)
+    ] map concat ;
+
+:: (slot?) ( pair -- ? )
+    pair first :> event
+    event note-event? event chord-event? or
+    event rest-event? or event grace-event? not and ;
+
+:: (tied-pitches) ( event -- pitches )
+    {
+        { [ event note-event? ]
+          [ event marks>> "tie" has-mark?
+            [ event pitch>> 1array ] [ { } ] if ] }
+        { [ event chord-event? ]
+          [ event heads>> [| head |
+                head marks>> "tie" has-mark?
+                event marks>> "tie" has-mark? or
+            ] filter [ pitch>> ] map ] }
+        [ { } ]
+    } cond ;
+
+:: (target-pitches) ( event -- pitches )
+    {
+        { [ event note-event? ] [ event pitch>> 1array ] }
+        { [ event chord-event? ]
+          [ event heads>> [ pitch>> ] map ] }
+        [ { } ]
+    } cond ;
+
+:: (tie-issues) ( located voice -- issues )
+    located [ (slot?) ] filter :> slots
+    { } :> issues!
+    slots [| pair index |
+        pair first (tied-pitches) :> tied
+        tied empty? not [
+            index 1 + slots length < [
+                index 1 + slots nth :> next
+                next first rest-event? [
+                    issues "error" "tie-without-target"
+                    voice pair second "tie into a rest"
+                    (issue) suffix issues!
+                ] [
+                    tied [| pitch |
+                        next first (target-pitches) [| target |
+                            target pitch? pitch pitch? and [
+                                target semi>> pitch semi>> =
+                                target ratio>> pitch ratio>> =
+                                and
+                            ] [ f ] if
+                        ] find nip :> match
+                        match [
+                            match step>> pitch step>> = not [
+                                issues "warning" "tie-respelled"
+                                voice pair second
+                                "tie respells the pitch enharmonically"
+                                (issue) suffix issues!
+                            ] when
+                        ] [
+                            issues "error" "tie-pitch-mismatch"
+                            voice pair second
+                            "tie to a different pitch"
+                            (issue) suffix issues!
+                        ] if
+                    ] each
+                ] if
+            ] [
+                issues "error" "tie-without-target"
+                voice pair second
+                "tie with no following note"
+                (issue) suffix issues!
+            ] if
+        ] when
+    ] each-index
+    issues ;
+
+: (valid-key?) ( key -- ? )
+    dup key-signature?
+    [ [ tonic>> dup pitch?
+        [ pitch-alter integer? ] [ drop f ] if ]
+      [ mode>> mode-fifths-offsets key? ] bi and ]
+    [ drop f ] if ;
+
+: (valid-clef?) ( clef -- ? )
+    dup string? [ empty? not ] [ drop f ] if ;
+
+! Jump declarations as { kind bar voice } triples from
+! { voice index } pairs. Identical { kind bar }
+! declarations in several voices are one sign.
+:: (jump-declarations) ( voice-pairs -- declarations )
+    voice-pairs [| pair |
+        pair first bars>> [| bar index |
+            bar bar-jump-markers
+            [ index pair second 3array ] map
+        ] map-index concat
+    ] map concat ;
+
+:: (find-decl) ( declarations kind -- decl/f )
+    declarations [ first kind = ] find nip ;
+
+! Jump structure issues over merged declarations.
+! Errors: a sign declared at two bars, several jump
+! instructions, a missing segno/fine/to-coda/coda
+! target, a target outside the repeated section.
+! Warnings: a sign no instruction uses, and bars that
+! never play (after an al Fine instruction, or between
+! the instruction and the coda sign).
+:: (jump-issues) ( declarations bar-count -- issues )
+    declarations [ first jump-kind? ] filter
+    { } [| kept decl |
+        kept [ first2 2array decl first2 2array = ] any?
+        [ kept ] [ kept decl suffix ] if
+    ] reduce :> decls
+    { } :> issues!
+    jump-kinds [| kind |
+        decls [ first kind = ] filter dup length 1 > [
+            rest [| decl |
+                issues "error" "duplicate-jump-marker"
+                decl third decl second
+                "jump marker " kind append
+                " declared at more than one bar" append
+                (issue) suffix issues!
+            ] each
+        ] [ drop ] if
+    ] each
+    decls [ first jump-instruction-kind? ] filter
+    :> instructions
+    instructions length 1 > [
+        instructions rest [| decl |
+            issues "error" "multiple-jump-instructions"
+            decl third decl second
+            "more than one D.C./D.S. instruction"
+            (issue) suffix issues!
+        ] each
+    ] when
+    instructions length 1 = [
+        instructions first :> instruction
+        instruction first :> kind
+        instruction second :> jump-bar
+        kind { "ds-al-fine" "ds-al-coda" } member? :> ds?
+        kind { "dc-al-fine" "ds-al-fine" } member? :> al-fine?
+        ds? [
+            decls "segno" (find-decl) [
+                :> decl
+                decl second jump-bar > [
+                    issues "error" "jump-target-order"
+                    decl third decl second
+                    "segno after the D.S. instruction"
+                    (issue) suffix issues!
+                ] when
+            ] [
+                issues "error" "missing-jump-target"
+                instruction third jump-bar
+                kind " without a segno" append
+                (issue) suffix issues!
+            ] if*
+        ] when
+        ds? decls "segno" (find-decl) and
+        [ decls "segno" (find-decl) second ] [ 0 ] if :> start
+        al-fine? [
+            decls "fine" (find-decl) [
+                :> decl
+                decl second start < decl second jump-bar > or [
+                    issues "error" "jump-target-order"
+                    decl third decl second
+                    "Fine outside the repeated section"
+                    (issue) suffix issues!
+                ] when
+            ] [
+                issues "error" "missing-jump-target"
+                instruction third jump-bar
+                kind " without a Fine" append
+                (issue) suffix issues!
+            ] if*
+            jump-bar bar-count 1 - < [
+                issues "warning" "unplayed-bars"
+                instruction third jump-bar
+                "bars after the al Fine instruction never play"
+                (issue) suffix issues!
+            ] when
+        ] [
+            decls "to-coda" (find-decl) [
+                :> decl
+                decl second start < decl second jump-bar > or [
+                    issues "error" "jump-target-order"
+                    decl third decl second
+                    "To Coda outside the repeated section"
+                    (issue) suffix issues!
+                ] when
+            ] [
+                issues "error" "missing-jump-target"
+                instruction third jump-bar
+                kind " without a To Coda" append
+                (issue) suffix issues!
+            ] if*
+            decls "coda" (find-decl) [
+                :> decl
+                decl second jump-bar <= [
+                    issues "error" "jump-target-order"
+                    decl third decl second
+                    "coda sign must follow the instruction"
+                    (issue) suffix issues!
+                ] when
+                decl second jump-bar 1 + > [
+                    issues "warning" "unplayed-bars"
+                    instruction third jump-bar 1 +
+                    "bars between the instruction and the coda sign never play"
+                    (issue) suffix issues!
+                ] when
+            ] [
+                issues "error" "missing-jump-target"
+                instruction third jump-bar
+                kind " without a coda sign" append
+                (issue) suffix issues!
+            ] if*
+        ] if
+        { kind }
+        ds? [ "segno" suffix ] when
+        al-fine? [ "fine" suffix ]
+        [ "to-coda" suffix "coda" suffix ] if :> used
+        decls [| decl |
+            decl first used member? not
+            decls decl first (find-decl) decl eq? and [
+                issues "warning" "unused-jump-marker"
+                decl third decl second
+                "jump marker " decl first append
+                " is not used by the instruction" append
+                (issue) suffix issues!
+            ] when
+        ] each
+    ] when
+    instructions empty? [
+        decls [| decl |
+            decls decl first (find-decl) decl eq? [
+                issues "warning" "unused-jump-marker"
+                decl third decl second
+                "jump marker " decl first append
+                " with no D.C./D.S. instruction" append
+                (issue) suffix issues!
+            ] when
+        ] each
+    ] when
+    issues ;
+
+:: (bar-attribute-issues) ( bar voice index -- issues )
+    { } :> issues!
+    bar bar-time dup [ valid-time-signature? not ] [ drop f ]
+    if [
+        issues "error" "invalid-time" voice index
+        "invalid time signature in bar attributes"
+        (issue) suffix issues!
+    ] when
+    bar bar-key dup [ (valid-key?) not ] [ drop f ] if [
+        issues "error" "invalid-key" voice index
+        "invalid key signature in bar attributes"
+        (issue) suffix issues!
+    ] when
+    bar bar-clef dup [ (valid-clef?) not ] [ drop f ] if [
+        issues "error" "invalid-clef" voice index
+        "invalid clef in bar attributes"
+        (issue) suffix issues!
+    ] when
+    bar attributes>> dup [ "jumps" swap at ] [ drop f ] if
+    :> jumps
+    jumps [
+        jumps sequence? jumps string? not and
+        [ jumps [ dup string? [ jump-kind? ] [ drop f ] if ]
+          all? ] [ f ] if [
+            jump-kinds [| kind |
+                jumps [ kind = ] filter length 1 >
+            ] any? [
+                issues "error" "duplicate-jump-marker"
+                voice index
+                "same jump marker twice on one bar"
+                (issue) suffix issues!
+            ] when
+        ] [
+            issues "error" "invalid-jump-marker" voice index
+            "invalid jump markers in bar attributes"
+            (issue) suffix issues!
+        ] if
+    ] when
+    issues ;
+
+:: (bar-duration-issue) ( bar index bar-count voice-index time pickup -- issues )
+    time time valid-time-signature? and
+    bar events>> [ repeat-section? ] any? not and [
+        index 0 = pickup and
+        [ pickup ] [ time time-signature-duration ] if
+        :> expected
+        bar bar-total :> total
+        total expected = :> ok!
+        index bar-count 1 - = index 0 > and pickup and [
+            total time time-signature-duration pickup - =
+            ok or ok!
+        ] when
+        ok [
+            { }
+        ] [
+            "error" "bar-duration" voice-index index
+            "bar total " total number>string append
+            ", expected " append expected number>string append
+            (issue) 1array
+        ] if
+    ] [ { } ] if ;
+
+:: (bar-duration-issues) ( voice voice-index initial-time partial -- issues )
+    partial dup number? [ ] [ drop f ] if :> pickup
+    voice initial-time effective-bar-times :> times
+    voice bars>> [| bar index |
+        bar index voice bars>> length voice-index
+        index times nth pickup (bar-duration-issue)
+    ] map-index concat ;
+
+:: (header-issues) ( initial-time partial -- issues )
+    { } :> issues!
+    initial-time initial-time valid-time-signature? not and [
+        issues "error" "invalid-time" f f
+        "invalid initial time signature" (issue)
+        suffix issues!
+    ] when
+    partial [
+        partial dup number? [ 0 > ] [ drop f ] if not
+        initial-time valid-time-signature?
+        partial number? and
+        [ partial initial-time time-signature-duration >= ]
+        [ f ] if or [
+            issues "error" "invalid-partial" f f
+            "pickup is not a positive part of a bar"
+            (issue) suffix issues!
+        ] when
+    ] when
+    issues ;
+
+:: (issue=?) ( a b -- ? )
+    a severity>> b severity>> =
+    a kind>> b kind>> = and
+    a voice>> b voice>> = and
+    a bar>> b bar>> = and
+    a message>> b message>> = and ;
+
+: (dedupe-issues) ( issues -- issues' )
+    { } [| kept issue |
+        kept [ issue (issue=?) ] any?
+        [ kept ] [ kept issue suffix ] if
+    ] reduce ;
+
+: (sort-issues) ( issues -- issues' )
+    [ [ voice>> -1 or ] [ bar>> -1 or ] bi 2array ] sort-by ;
+
+: (finish-issues) ( issues -- issues' )
+    (dedupe-issues) (sort-issues) ;
+
+! plan is the performance plan the tie check follows
+! (the score plan in validate-score, so a jump declared
+! in one voice governs every voice); jump? adds this
+! voice's own jump-structure issues (validate-score
+! checks the merged declarations instead).
+:: (validate-voice-at) ( voice index initial-time partial header? plan jump? -- issues )
+    voice [ (flatten-located) ] (voice-located) :> located
+    located index (span-issues)
+    located index (located-event-issues) append
+    voice plan (voice-played-located) index
+    (tie-issues) append
+    jump? [
+        voice index 2array 1array (jump-declarations)
+        voice bars>> length (jump-issues) append
+    ] when
+    voice bars>> [| bar bar-index |
+        bar index bar-index (bar-attribute-issues)
+    ] map-index concat append
+    voice index initial-time partial (bar-duration-issues)
+    append
+    voice bars>> empty?
+    [ "warning" "empty-voice" index f "voice has no bars"
+      (issue) 1array ]
+    [ { } ] if append
+    header?
+    [ initial-time partial (header-issues) append ] when ;
+
+PRIVATE>
+
+! Span, tie, pitch, duration, mark and repeat checks over a
+! flat event sequence; locations carry bar f. No meter or
+! bar checks (there are no bars).
+:: validate-events ( events -- issues )
+    events f (flatten-located) :> located
+    located f (span-issues)
+    located f (located-event-issues) append
+    events f t (played-located) f (tie-issues) append
+    (finish-issues) ;
+
+! All checks for one voice against the meter in force
+! (initial-time, replaced by bar time changes) and pickup
+! partial. Issue voice indices are f; validate-score fills
+! them in.
+:: validate-voice ( voice initial-time partial -- issues )
+    voice f initial-time partial t
+    voice voice-jump-markers voice bars>> length
+    (tolerant-plan) t (validate-voice-at)
+    (finish-issues) ;
+
+<PRIVATE
+
+DEFER: (item-staves)
+
+: (item-staves) ( item -- staves )
+    dup staff-group?
+    [ staves>> [ (item-staves) ] map concat ]
+    [ 1array ] if ;
+
+! { { staff { { voice index } ... } } ... } in score order.
+:: (score-staff-voices) ( score -- staffs )
+    0 :> next!
+    score staves>> [ (item-staves) ] map concat [| staff |
+        staff staff voices>> [| voice |
+            voice next 2array next 1 + next!
+        ] map 2array
+    ] map ;
+
+! Declarations of one attribute kind: { voice bar value }
+! triples for bars where quot ( bar -- value/f ) is truthy.
+:: (declarations) ( voice-pairs quot -- declarations )
+    voice-pairs [| pair |
+        pair first bars>> [| bar index |
+            bar quot call( bar -- value/f ) :> value
+            value [ pair second index value 3array ] [ f ] if
+        ] map-index sift
+    ] map concat ;
+
+! A declaration conflicting with the first declaration at
+! the same bar is an error at the conflicting voice/bar.
+:: (conflict-issues) ( declarations kind message eq -- issues )
+    { } :> issues!
+    declarations [| decl |
+        declarations [ second decl second = ] find nip
+        :> first-decl
+        decl first-decl eq? not [
+            decl third first-decl third eq call( a b -- ? )
+            not [
+                issues "error" kind decl first decl second
+                message (issue) suffix issues!
+            ] when
+        ] when
+    ] each
+    issues ;
+
+:: (score-header-issues) ( score -- issues )
+    score time>> score partial>> (header-issues) :> issues!
+    score score-key (valid-key?) not [
+        issues "error" "invalid-key" f f
+        "invalid initial key signature" (issue)
+        suffix issues!
+    ] when
+    score reference>> dup
+    [ dup number? [ 0 > ] [ drop f ] if not ] [ drop f ] if [
+        issues "warning" "invalid-reference" f f
+        "reference pitch is not positive" (issue)
+        suffix issues!
+    ] when
+    issues ;
+
+PRIVATE>
+
+! All checks for a score: per-voice checks with voice
+! indices filled in, plus score header checks and
+! conflicting declarations -- meter score-wide, key and
+! clef per staff (voices of one staff must agree at a bar;
+! different staves may differ).
+:: validate-score ( score -- issues )
+    score (score-staff-voices) :> staffs
+    staffs [ second ] map concat :> voice-pairs
+    score (score-header-issues)
+    staffs [| staff-pair |
+        staff-pair first clef>> (valid-clef?)
+        [ { } ]
+        [ "error" "invalid-clef" f f
+          "invalid staff clef" (issue) 1array ] if
+    ] map concat append
+    voice-pairs
+    [ bar-time dup valid-time-signature? [ ] [ drop f ] if ]
+    (declarations)
+    "conflicting-time-change"
+    "conflicting time changes at this bar" [ = ]
+    (conflict-issues) append
+    staffs [| staff-pair |
+        staff-pair second
+        [ bar-key dup (valid-key?) [ ] [ drop f ] if ]
+        (declarations)
+        "conflicting-key-change"
+        "conflicting key changes in staff at this bar"
+        [ key=? ] (conflict-issues)
+        staff-pair second
+        [ bar-clef dup (valid-clef?) [ ] [ drop f ] if ]
+        (declarations)
+        "conflicting-clef-change"
+        "conflicting clef changes in staff at this bar"
+        [ = ] (conflict-issues) append
+    ] map concat append
+    voice-pairs [ first bars>> length ] map
+    dup empty? [ drop 0 ] [ supremum ] if :> bar-count
+    voice-pairs (jump-declarations) bar-count
+    (jump-issues) append
+    score score-jump-markers bar-count (tolerant-plan)
+    :> plan
+    voice-pairs [| pair |
+        pair first pair second score time>> score partial>>
+        f plan f (validate-voice-at)
+    ] map concat append
+    (finish-issues) ;
+
+: validation-errors ( issues -- errors )
+    [ severity>> "error" = ] filter ;
+
+: validation-warnings ( issues -- warnings )
+    [ severity>> "warning" = ] filter ;
+
+! True when the report has no errors (warnings may remain).
+: validation-ok? ( issues -- ? )
+    validation-errors empty? ;

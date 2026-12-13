@@ -3,7 +3,7 @@ USING: help.markup help.syntax kernel math music.notation.model
 IN: music.notation.model
 
 HELP: pitch
-{ $class-description "A pitch triple { step, semi, ratio }: diatonic index (C4 = 28), chromatic position relative to C4 = 0, and exact just-intonation ratio relative to C4 = 1. Spelling drives engraving, ratio drives sounding." } ;
+{ $class-description "A pitch triple { step, semi, ratio }: diatonic index (C4 = 28), chromatic position relative to C4 = 0, and exact just-intonation ratio relative to C4 = 1. semi is a multiple of 1/2: a half-integer semi is a quarter-tone spelling (C half-sharp is step 28, semi 1/2). Spelling drives engraving, ratio drives sounding." } ;
 
 HELP: interval
 { $class-description "An interval triple { dstep, dsemi, ratio }, the difference of two pitches. Pitches form an affine space over the interval group." } ;
@@ -25,11 +25,11 @@ HELP: pitch-interval
 
 HELP: pitch-alter
 { $values { "pitch" "a pitch" } { "alter" "semitones from the natural" } }
-{ $description "Derives the accidental: semi minus the natural chromatic position of the step. Sharp is 1, flat is -1." } ;
+{ $description "Derives the accidental: semi minus the natural chromatic position of the step. Sharp is 1, flat is -1, half-sharp is 1/2, three-quarter-flat is -3/2." } ;
 
 HELP: pitch-cents-deviation
-{ $values { "p" "a pitch" } { "cents" "deviation from 12-TET spelling" } }
-{ $description "How far the exact ratio sits from the equal-tempered pitch the spelling names, in cents. Beyond about 50 cents suggests a spelling/ratio mismatch." } ;
+{ $values { "p" "a pitch" } { "cents" "deviation from the spelling" } }
+{ $description "How far the exact ratio sits from the equal-tempered pitch the spelling names (12-TET, or 24-TET for a quarter-tone spelling), in cents; positive is sharper than spelled. Beyond about 50 cents suggests a spelling/ratio mismatch." } ;
 
 HELP: spans-valid?
 { $values { "events" "a sequence of events" } { "?" "a boolean" } }
@@ -44,10 +44,53 @@ HELP: key-signature
 
 HELP: bar-key
 { $values { "bar" "a bar" } { "key/f" "key change at this bar, or f" } }
-{ $description "The key-signature change taking effect at this bar, or f." } ;
+{ $description "The key-signature change taking effect at this bar, or f. bar-with-key sets it on a clone." } ;
+
+HELP: bar-time
+{ $values { "bar" "a bar" }
+    { "time/f" "meter change { beats beat-type }, or f" } }
+{ $description "The meter change taking effect at this bar, or f. Meter is score-wide. bar-with-time sets it on a clone, validating the pair (see valid-time-signature?)." } ;
+
+HELP: bar-clef
+{ $values { "bar" "a bar" } { "clef/f" "clef change name, or f" } }
+{ $description "The clef change taking effect at this bar, or f. Clef is per staff. bar-with-clef sets it on a clone." } ;
+
+HELP: bar-jump-markers
+{ $values { "bar" "a bar" } { "kinds" "jump sign kind strings" } }
+{ $description "The D.C./D.S./Coda/Fine sign kinds declared on a bar, in authored order, from its jumps attribute: segno and coda head the bar, fine, to-coda and the four instructions (dc-al-fine, dc-al-coda, ds-al-fine, ds-al-coda) tail it. bar-with-jump-marker adds one (kind checked against jump-kinds); voice-jump-markers, voices-jump-markers and score-jump-markers collect { kind bar } declarations, identical declarations across voices merging." } ;
+
+HELP: jump-performance-plan
+{ $values { "markers" "{ kind bar } declaration pairs" }
+    { "bar-count" "number of bars" }
+    { "entries" "{ bar-index repeats? } in playing order" } }
+{ $description "The performed bar sequence for a jump structure. With no instruction, written order with repeats taken. With one, play to the instruction bar, jump back once to the start (D.C.) or the segno (D.S.), then to Fine (stop) or To Coda and on to the coda section. repeats? is f only on the jumped-back pass: internal repeat-sections are not re-taken there (volta body plus last ending, plain repeat body once), while coda repeats are taken. Throws on several instructions, a duplicated sign the instruction uses, a missing target, or a target outside the repeated section; unused signs are inert. voice-performance-plan, voices-performance-plan, staff-performance-plan and score-performance-plan apply it to voices (declarations merged, longest voice sets the bar count, voices assumed bar-aligned)." } ;
+
+HELP: valid-time-signature?
+{ $values { "time" "a { beats beat-type } pair" } { "?" "a boolean" } }
+{ $description "True when beats is an integer in 1..255 and beat-type is a power of two up to 64." } ;
+
+HELP: effective-bar-times
+{ $values { "voice" "a voice-part" }
+    { "initial-time" "meter in force at bar 0, or f" }
+    { "times" "meter in force at each bar" } }
+{ $description "The meter in force at each bar: initial-time, replaced from any bar carrying a time change on. Entries are f while no meter is known yet." } ;
+
+HELP: voice-bars-valid?
+{ $values { "voice" "a voice-part" }
+    { "initial-time" "meter in force at bar 0, or f" }
+    { "partial" "pickup duration, or f" } { "?" "a boolean" } }
+{ $description "Strict bar validation against the meter: each bar total equals the meter in force at that bar (see effective-bar-times), except a pickup first bar, which must equal partial. Bars before any known meter are unchecked. A deliberately incomplete final bar or a repeat bar (whose total counts one pass) can fail; compare voice-bar-totals with effective-bar-times to inspect." } ;
+
+HELP: score-bars-valid?
+{ $values { "score" "a score" } { "?" "a boolean" } }
+{ $description "voice-bars-valid? for every voice of the score, using its time and partial slots." } ;
+
+HELP: score-voices
+{ $values { "score" "a score" } { "voices" "all voices, in order" } }
+{ $description "Every voice of a score with staff groups flattened." } ;
 
 HELP: staff-group
-{ $class-description "A bundle of staves engraving as one unit, e.g. kind PianoStaff for a grand staff. A score's staves sequence may mix staff and staff-group values; its partial slot holds the pickup duration or f." } ;
+{ $class-description "A bundle of staves engraving as one unit, e.g. kind PianoStaff for a grand staff. A score's staves sequence may mix staff and staff-group values; The score tuple carries the pickup (partial), the initial meter (time), and the header slots title/composer/opus/paper (strings or f; paper is raw LilyPond paper-block contents)." } ;
 
 HELP: spacer-event?
 { $values { "event" "an event" } { "?" "a boolean" } }
@@ -57,8 +100,35 @@ HELP: voice-events
 { $values { "voice" "a voice-part" } { "events" "flat event sequence" } }
 { $description "All events of a voice with bars concatenated." } ;
 
+HELP: validation-issue
+{ $class-description "One finding from validate-events, validate-voice or validate-score: severity is \"error\" or \"warning\", kind a stable string tag such as \"unbalanced-span\", voice and bar are 0-based indices or f when not applicable, and message is human-readable detail." } ;
+
+HELP: validate-score
+{ $values { "score" "a score" } { "issues" "validation-issue sequence" } }
+{ $description "Structured validation report for a score: per-voice checks with voice indices filled in, plus header checks and conflicting declarations (meter score-wide, key and clef per staff). Errors are what cannot engrave or sound as written: unbalanced spans, bar totals against the meter (pickup first bar and a final bar completing the pickup excepted, repeat-containing bars unchecked), conflicting key/meter/clef declarations at one bar, ties to a different pitch or to nothing, empty repeat body or alternatives, invalid key/meter/clef/partial/duration/ratio values, and a jump structure that cannot be performed (duplicated sign, several D.C./D.S. instructions, missing or misplaced segno/fine/to-coda/coda target, jump marker inside events). Warnings engrave and sound but are probably unintended: a ratio more than 50 cents from its spelling, a nonstandard duration, an alter outside -2..2 or not a multiple of 1/2, an unknown mark kind, an empty volta ending among non-empty ones, a degenerate repeat, an enharmonically respelled tie, a jump sign no instruction uses, and bars that never play under a jump instruction. Spans are checked in authored order, ties in played order with repeats expanded and D.C./D.S. jumps followed (internal repeats not re-taken on the jumped-back pass). Jump declarations merge across voices, so a sign declared in one voice satisfies an instruction in another. Issues are deduplicated and sorted by voice and bar. validation-errors, validation-warnings and validation-ok? filter the report. The strict boolean predicates spans-valid?, voice-bars-valid? and score-bars-valid? remain, without the report's final-bar and repeat-bar exceptions." } ;
+
+HELP: validate-voice
+{ $values { "voice" "a voice-part" }
+    { "initial-time" "meter in force at bar 0, or f" }
+    { "partial" "pickup duration, or f" }
+    { "issues" "validation-issue sequence" } }
+{ $description "The per-voice part of validate-score, against the meter in force and pickup partial. Issue voice indices are f; validate-score fills them in." } ;
+
+HELP: validate-events
+{ $values { "events" "a sequence of events" }
+    { "issues" "validation-issue sequence" } }
+{ $description "Span, tie, pitch, duration, mark and repeat checks over a flat event sequence, with bar f in every issue. No meter or bar checks." } ;
+
+HELP: validation-ok?
+{ $values { "issues" "a validation report" } { "?" "a boolean" } }
+{ $description "True when the report has no errors; warnings may remain. validation-errors and validation-warnings split a report by severity." } ;
+
+HELP: marks-span-balanced?
+{ $values { "marks" "a sequence of marks" } { "?" "a boolean" } }
+{ $description "True when span marks balance relative to this sequence alone: no end without a start and nothing left open, a dynamic closing an open hairpin. A span opened before the sequence and closed inside it is not balanced here, which is the check fold-repeats applies to a candidate block. span-open-counts gives the per-family open counts after a mark sequence, stray ends flooring at zero." } ;
+
 ARTICLE: "music.notation.model" "Factor Music Words: notation model"
 "The " { $vocab-link "music.notation.model" } " vocabulary is the canonical score model for the notation DSL: score, staff, staff-group, voice-part, bar, events (note-event, chord-event, rest-event, tuplet-group, repeat-section), note-head, mark, pitch, and interval. Authoring quotations execute into these tuples; " { $vocab-link "music.notation.lilypond" } " and " { $vocab-link "music.notation.sounding" } " are projections out of them. Nothing here knows about a rendering target."
-{ $subsections pitch interval transpose compose pitch-interval pitch-alter pitch-cents-deviation spans-valid? bar-total key-signature bar-key staff-group spacer-event? voice-events } ;
+{ $subsections pitch interval transpose compose pitch-interval pitch-alter pitch-cents-deviation spans-valid? bar-total key-signature bar-key bar-time bar-clef bar-jump-markers jump-performance-plan valid-time-signature? effective-bar-times voice-bars-valid? score-bars-valid? score-voices staff-group spacer-event? voice-events validation-issue validate-score validate-voice validate-events validation-ok? marks-span-balanced? } ;
 
 ABOUT: "music.notation.model"

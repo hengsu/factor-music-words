@@ -1,4 +1,4 @@
-USING: accessors arrays combinators kernel locals math music.notation.model sequences
+USING: accessors arrays assocs combinators kernel locals math music.notation.model sequences
        tools.test ;
 IN: music.notation.model.tests
 
@@ -87,3 +87,323 @@ unit-test
 [ { "slur-end" } [ mark-note ] map
   spans-valid? ]
 unit-test
+
+! meter/clef bar attributes and time-signature validity
+:: bar-of-duration ( duration -- bar )
+    28 0 1 pitch boa duration { } note-event boa
+    1array f bar boa ;
+
+{ { 3 4 } "bass" }
+[ 1/4 bar-of-duration { 3 4 } bar-with-time "bass" bar-with-clef
+  [ bar-time ] [ bar-clef ] bi ] unit-test
+
+{ t f f f f }
+[ { 3 4 } valid-time-signature?
+  { 3 3 } valid-time-signature?
+  { 0 4 } valid-time-signature?
+  { 3 } valid-time-signature?
+  f valid-time-signature? ] unit-test
+
+[ 1/4 bar-of-duration { 3 3 } bar-with-time ] must-fail
+[ 1/4 bar-of-duration "" bar-with-clef ] must-fail
+
+! effective meter follows time changes; bar totals validate
+! against it, with a pickup first bar checked as partial
+{ { { 4 4 } { 3 4 } { 3 4 } } t f }
+[| | 1 bar-of-duration
+    3/4 bar-of-duration { 3 4 } bar-with-time
+    3/4 bar-of-duration 3array f voice-part boa :> v
+  v { 4 4 } effective-bar-times
+  v { 4 4 } f voice-bars-valid?
+  1 bar-of-duration 1 bar-of-duration { 3 4 } bar-with-time
+  2array f voice-part boa { 4 4 } f voice-bars-valid? ] unit-test
+
+{ t }
+[ 1/4 bar-of-duration 1/2 bar-of-duration 2array f voice-part boa
+  { 2 4 } 1/4 voice-bars-valid? ] unit-test
+
+! score-level validation flattens staff groups
+{ t }
+[| | 1 bar-of-duration
+    3/4 bar-of-duration { 3 4 } bar-with-time 2array
+  f voice-part boa 1array "treble" swap staff boa 1array
+  "PianoStaff" swap staff-group boa 1array :> staves
+  28 0 1 pitch boa "major" "triadic" 440 { 4 4 } f staves
+  f f f f score boa score-bars-valid? ] unit-test
+
+! --- structured validation report ---
+
+: issue-kinds ( issues -- kinds ) [ kind>> ] map ;
+
+:: pitched ( semi ratio duration marks -- event )
+    28 semi ratio pitch boa duration marks note-event boa ;
+
+: plain-note ( -- event ) 0 1 1/4 { } pitched ;
+
+:: score-of ( staves -- score )
+    28 0 1 pitch boa "major" "triadic" 440 { 4 4 } f staves
+    f f f f score boa ;
+
+: voice-of ( bars -- voice ) f voice-part boa ;
+
+! relative span balance and open counts (fold-repeats basis)
+{ t f t 1 1 }
+[ { "slur-start" "cresc-start" "slur-end" "f" }
+  [ <mark> ] map marks-span-balanced?
+  { "slur-end" } [ <mark> ] map marks-span-balanced?
+  { "cresc-start" "f" } [ <mark> ] map marks-span-balanced?
+  { "slur-start" "cresc-start" } [ <mark> ] map
+  span-open-counts dup "slur" swap at swap "cresc" swap at ]
+unit-test
+
+! unbalanced span is an error; a clean sequence reports
+! nothing and validates ok
+{ { "unbalanced-span" } "error" f { } t }
+[ 0 1 1/4 "slur-start" <mark> 1array pitched 1array
+  validate-events
+  dup issue-kinds swap dup first severity>>
+  swap first bar>> { } validate-events
+  dup issue-kinds swap validation-ok? ]
+unit-test
+
+! tie to a different pitch, tie with no target, tie into a
+! rest: errors. A respelled tie only warns.
+{ { "tie-pitch-mismatch" } { "tie-without-target" }
+  { "tie-without-target" } { "tie-respelled" } t }
+[ 0 1 1/4 "tie" <mark> 1array pitched
+  2 9/8 1/4 { } pitched 2array validate-events issue-kinds
+  0 1 1/4 "tie" <mark> 1array pitched 1array
+  validate-events issue-kinds
+  0 1 1/4 "tie" <mark> 1array pitched
+  1/4 { } rest-event boa 2array validate-events issue-kinds
+  31 6 45/32 pitch boa 1/4 "tie" <mark> 1array
+  note-event boa
+  32 6 45/32 pitch boa 1/4 { } note-event boa
+  2array validate-events dup issue-kinds
+  swap validation-ok? ]
+unit-test
+
+! tie check expands repeats in played order and dedupes:
+! body tie mismatches both endings, reported once
+{ { "tie-pitch-mismatch" } }
+[ 0 1 1/4 "tie" <mark> 1array pitched 1array
+  2 9/8 1/4 { } pitched 1array dup 2array
+  repeat-section boa 1array validate-events issue-kinds ]
+unit-test
+
+! cents deviation over 50 warns (still ok); a non-positive
+! ratio is an error. Nonstandard duration warns, missing
+! duration errors.
+{ { "cents-deviation" } t { "invalid-ratio" }
+  { "nonstandard-duration" } { "invalid-duration" } }
+[ 0 3/2 1/4 { } pitched 1array validate-events
+  dup issue-kinds swap validation-ok?
+  0 -1 1/4 { } pitched 1array validate-events issue-kinds
+  0 1 5/16 { } pitched 1array validate-events issue-kinds
+  0 1 f { } pitched 1array validate-events issue-kinds ]
+unit-test
+
+! unknown mark warns; text mark with a bad value errors,
+! a bad placement warns
+{ { "unknown-mark" } { "invalid-text-mark" }
+  { "invalid-placement" } }
+[ 0 1 1/4 "bogus" <mark> 1array pitched 1array
+  validate-events issue-kinds
+  0 1 1/4 "text" 123 "above" mark boa 1array pitched
+  1array validate-events issue-kinds
+  0 1 1/4 "text" "dolce" "sideways" mark boa 1array pitched
+  1array validate-events issue-kinds ]
+unit-test
+
+! repeat structure: empty body/alternatives error, empty
+! volta ending and one-play repeat warn, plain repeat clean
+{ { "empty-repeat-body" "empty-repeat-alternatives" }
+  { "empty-repeat-alternative" } { "degenerate-repeat" } { } }
+[ { } { } repeat-section boa 1array
+  validate-events issue-kinds
+  plain-note 1array { } plain-note 1array 2array
+  repeat-section boa 1array validate-events issue-kinds
+  plain-note 1array { { } } repeat-section boa 1array
+  validate-events issue-kinds
+  plain-note 1array { { } { } } repeat-section boa 1array
+  validate-events issue-kinds ]
+unit-test
+
+! bar total against the meter is an error at that bar;
+! pickup plus final complement bar is clean; a bar holding
+! a repeat-section is unchecked in the report while the
+! strict predicate still fails it
+{ { "bar-duration" } 1 { } { } f }
+[ 1 bar-of-duration 1/4 bar-of-duration 2array voice-of
+  { 4 4 } f validate-voice dup issue-kinds
+  swap first bar>>
+  1/4 bar-of-duration 1 bar-of-duration
+  3/4 bar-of-duration 3array voice-of
+  { 4 4 } 1/4 validate-voice issue-kinds
+  0 1 1 { } pitched 0 1 1 { } pitched 2array
+  { { } { } } repeat-section boa 1array f bar boa
+  1array voice-of dup { 4 4 } f validate-voice issue-kinds
+  swap { 4 4 } f voice-bars-valid? ]
+unit-test
+
+! conflicting declarations: meter score-wide, key and clef
+! per staff; the error locates the conflicting voice/bar
+{ { "conflicting-time-change" } 1 1
+  { "conflicting-key-change" } { "conflicting-clef-change" } }
+[ 1 bar-of-duration
+  3/4 bar-of-duration { 3 4 } bar-with-time 2array voice-of
+  1 bar-of-duration
+  1/2 bar-of-duration { 2 4 } bar-with-time 2array voice-of
+  2array "treble" swap staff boa 1array score-of
+  validate-score dup issue-kinds
+  swap dup first voice>> swap first bar>>
+  1 bar-of-duration 33 9 1 pitch boa "major" key-signature boa
+  bar-with-key 1array voice-of
+  1 bar-of-duration 33 9 1 pitch boa "minor" key-signature boa
+  bar-with-key 1array voice-of
+  2array "treble" swap staff boa 1array score-of
+  validate-score issue-kinds
+  1 bar-of-duration "bass" bar-with-clef 1array voice-of
+  1 bar-of-duration "tenor" bar-with-clef 1array voice-of
+  2array "treble" swap staff boa 1array score-of
+  validate-score issue-kinds ]
+unit-test
+
+! key/clef may differ across staves; invalid header values
+! are errors, not throws
+{ { } { "invalid-time" } { "invalid-partial" }
+  { "invalid-key" } }
+[ 1 bar-of-duration "bass" bar-with-clef 1array voice-of
+  1array "treble" swap staff boa
+  1 bar-of-duration "tenor" bar-with-clef 1array voice-of
+  1array "bass" swap staff boa 2array score-of
+  validate-score issue-kinds
+  { } score-of { 3 3 } >>time validate-score issue-kinds
+  { } score-of 2 >>partial validate-score issue-kinds
+  { } score-of "bogus" >>mode validate-score issue-kinds ]
+unit-test
+
+! severity filters split the report
+{ 1 1 f }
+[ 0 3/2 1/4 "tie" <mark> 1array pitched 1array
+  validate-events dup validation-errors length
+  swap dup validation-warnings length
+  swap validation-ok? ]
+unit-test
+
+! --- jump markers: performance plan ---
+! D.C. al Fine: to the instruction, back to the start,
+! stop after Fine; repeats off on the jumped-back pass
+{ { { 0 t } { 1 t } { 2 t } { 3 t } { 0 f } { 1 f } } }
+[ { { "fine" 1 } { "dc-al-fine" 3 } } 4
+  jump-performance-plan ] unit-test
+
+! D.S. al Coda: intro once, segno to To Coda twice,
+! then the coda section with repeats taken again
+{ { { 0 t } { 1 t } { 2 t } { 3 t } { 1 f } { 2 f }
+    { 4 t } { 5 t } } }
+[ { { "segno" 1 } { "to-coda" 2 } { "ds-al-coda" 3 }
+    { "coda" 4 } } 6 jump-performance-plan ] unit-test
+
+! no instruction: written order, signs inert
+{ { { 0 t } { 1 t } { 2 t } } }
+[ { { "segno" 1 } } 3 jump-performance-plan ] unit-test
+
+! unperformable structures throw: missing Fine, missing
+! segno, duplicated Fine, two instructions, coda sign
+! before the instruction
+[ { { "dc-al-fine" 2 } } 3 jump-performance-plan ] must-fail
+[ { { "fine" 1 } { "ds-al-fine" 2 } } 3
+  jump-performance-plan ] must-fail
+[ { { "fine" 0 } { "fine" 1 } { "dc-al-fine" 2 } } 3
+  jump-performance-plan ] must-fail
+[ { { "fine" 0 } { "dc-al-fine" 1 } { "ds-al-fine" 2 } }
+  3 jump-performance-plan ] must-fail
+[ { { "to-coda" 0 } { "coda" 1 } { "dc-al-coda" 2 } } 3
+  jump-performance-plan ] must-fail
+
+! bar jump markers round-trip through attributes
+{ { "segno" "fine" } { } }
+[ 1 bar-of-duration "segno" bar-with-jump-marker
+  "fine" bar-with-jump-marker bar-jump-markers
+  1 bar-of-duration bar-jump-markers ] unit-test
+
+[ 1 bar-of-duration "bogus" bar-with-jump-marker ] must-fail
+
+! --- jump validation ---
+! missing target and duplicated sign are errors; an
+! unused sign and unplayed bars only warn
+{ { "missing-jump-target" } { "duplicate-jump-marker" }
+  { "unused-jump-marker" } t { "unplayed-bars" } }
+[ 1 bar-of-duration
+  1 bar-of-duration "dc-al-fine" bar-with-jump-marker
+  2array voice-of { 4 4 } f validate-voice issue-kinds
+  1 bar-of-duration "segno" bar-with-jump-marker
+  1 bar-of-duration "segno" bar-with-jump-marker
+  1 bar-of-duration "fine" bar-with-jump-marker
+  1 bar-of-duration "ds-al-fine" bar-with-jump-marker
+  4array voice-of { 4 4 } f validate-voice issue-kinds
+  1 bar-of-duration "segno" bar-with-jump-marker
+  1array voice-of { 4 4 } f validate-voice
+  dup issue-kinds swap validation-ok?
+  1 bar-of-duration "fine" bar-with-jump-marker
+  1 bar-of-duration "dc-al-fine" bar-with-jump-marker
+  1 bar-of-duration
+  3array voice-of { 4 4 } f validate-voice issue-kinds ]
+unit-test
+
+! Fine before the segno is outside the repeated section
+{ { "jump-target-order" } }
+[ 1 bar-of-duration "fine" bar-with-jump-marker
+  1 bar-of-duration "segno" bar-with-jump-marker
+  1 bar-of-duration "ds-al-fine" bar-with-jump-marker
+  3array voice-of { 4 4 } f validate-voice issue-kinds ]
+unit-test
+
+! score-wide: Fine declared in the second voice only
+! satisfies the first voice's instruction; the same
+! segno at two bars across voices is a duplicate
+{ { } { "unused-jump-marker" "duplicate-jump-marker" } }
+[ 1 bar-of-duration
+  1 bar-of-duration "dc-al-fine" bar-with-jump-marker
+  2array voice-of
+  1 bar-of-duration "fine" bar-with-jump-marker
+  1 bar-of-duration
+  2array voice-of
+  2array "treble" swap staff boa 1array score-of
+  validate-score issue-kinds
+  1 bar-of-duration "segno" bar-with-jump-marker
+  1 bar-of-duration
+  2array voice-of
+  1 bar-of-duration
+  1 bar-of-duration "segno" bar-with-jump-marker
+  2array voice-of
+  2array "treble" swap staff boa 1array score-of
+  validate-score issue-kinds ] unit-test
+
+! a jump marker inside events is misplaced; invalid or
+! duplicated kinds in bar attributes are errors
+{ { "misplaced-jump-marker" } { "invalid-jump-marker" }
+  { "unused-jump-marker" "duplicate-jump-marker" } }
+[ "fine" jump-marker boa 1array validate-events issue-kinds
+  1 bar-of-duration clone
+  H{ { "jumps" { "bogus" } } } clone >>attributes
+  1array voice-of { 4 4 } f validate-voice issue-kinds
+  1 bar-of-duration clone
+  H{ { "jumps" { "fine" "fine" } } } clone >>attributes
+  1array voice-of { 4 4 } f validate-voice issue-kinds ]
+unit-test
+
+! quarter-tone spelling: half-integer semi/alter, deviation
+! measured from the 24-TET position, validates clean; an
+! alter that is not a multiple of 1/2 warns
+{ 1/2 t { } { "alter-not-half-integer" } }
+[ 28 1/2 35/34 pitch boa dup pitch-alter
+  swap pitch-cents-deviation 0.184 - abs 0.001 <
+  1/2 35/34 1/4 { } pitched 1array validate-events issue-kinds
+  1/3 1 1/4 { } pitched 1array validate-events issue-kinds ]
+unit-test
+
+! a key tonic must keep an integer alter
+[ 28 1/2 35/34 pitch boa "major" key-signature boa
+  key-fifths ] must-fail

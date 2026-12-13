@@ -1,0 +1,522 @@
+! Factor Music Words -- ABC notation export projection.
+!
+! Renders a score as ABC text (abcnotation.com), the reverse
+! direction of the music.abc importer, and verified against
+! it by round-trip tests. Header X/T/C/M/L/V/K comes from the
+! score (title/composer only when set, L: fixed at 1/8 so a
+! quarter note is length 2, an eighth length 1, a sixteenth
+! /2); every voice of every staff becomes one V: voice in
+! staff order, declared with its staff clef. Accidentals
+! follow the usual state machine -- key signature plus
+! bar-local memory per exact step, reset at barlines -- so a
+! note carries an accidental only when its alter differs from
+! the effective one, or when forced/cautionary marks demand
+! it (cautionary in parentheses). Chords, tuplets (nested
+! tuplets flattened to one marker with the combined scale),
+! rests (spacer = x), ties, grace notes ({..}, {/..} for an
+! acciaccatura), repeats with first/second endings, and
+! mid-score key/meter/clef changes ([K:..], [M:..],
+! [V:n clef=..], emitted in every voice they govern, as the
+! LilyPond projection prints them in every staff) all render.
+! Jump signs render as !segno!/!coda! decorations and quoted
+! annotations ("^D.C. al Fine").
+!
+! Documented losses. ABC has no just-intonation ratio,
+! tuning table, reference pitch, opus, paper block, pickup
+! declaration (the first bar is simply short), stem
+! direction, or staff grouping: voices flatten to V:1..n.
+! A quarter-tone (half-integer) alter cannot be spelled and
+! throws rather than rounding. A plain repeat played other
+! than twice, a volta with other than two endings or an
+! empty ending, and a nested repeat are written out
+! textually (sounding events preserved, repeat notation
+! lost), because ABC repeat barlines and the importer only
+! expand the two-playing forms. A tie on some but not all
+! chord heads is written inside the chord ([C-E-G]2), which
+! the importer does not read back. Pedal, ottava and beam
+! marks are dropped; the importer additionally skips grace
+! notes, decorations, annotations and jump signs, ignores
+! [M:..] and clef changes, and reads a cautionary
+! accidental's following length as unit length, so those do
+! not survive a round trip through music.abc (pitches,
+! durations, bars and repeat expansion otherwise do).
+USING: accessors arrays ascii assocs combinators kernel locals
+       math math.parser music.notation.model
+       sequences sets splitting strings vectors ;
+IN: music.notation.abc
+
+<PRIVATE
+
+! Rendering state for one voice: the key/meter/clef in force
+! and the bar-local accidental memory (step -> alter).
+TUPLE: abc-state key time clef memory ;
+
+! Score-wide declarations collected by bar index: key and
+! meter and jump signs govern every voice, clef governs the
+! voices of one staff (clefs maps staff index to such a map).
+TUPLE: abc-unions key time jumps clefs ;
+
+! --- header fields ---
+
+: (field-text) ( string -- string' )
+    "\n" " " replace "\r" " " replace ;
+
+:: (key>abc) ( key -- string )
+    key tonic>> pitch-alter :> alter
+    alter { -1 0 1 } member?
+    [ "key tonic alter outside -1..1; ABC export cannot spell it"
+      throw ] unless
+    key mode>> H{
+        { "major" "" } { "ionian" "" } { "minor" "m" }
+        { "aeolian" "m" } { "dorian" "dor" }
+        { "mixolydian" "mix" } { "lydian" "lyd" }
+        { "phrygian" "phr" } { "locrian" "loc" }
+    } at [ "unknown mode" throw ] unless* :> suffix
+    key tonic>> pitch-letter >upper
+    alter { { -1 "b" } { 0 "" } { 1 "#" } } at append
+    suffix append ;
+
+: (time>abc) ( time -- string )
+    [ first number>string ] [ second number>string ] bi
+    "/" glue ;
+
+! --- pitches and lengths ---
+
+! The alter the key signature gives a letter.
+:: (key-alter) ( key letter -- alter )
+    key key-fifths :> fifths
+    fifths 0 > [
+        letter first "fcgdaeb" fifths head member? 1 0 ?
+    ] [
+        fifths 0 < [
+            letter first "beadgcf" fifths neg head member? -1 0 ?
+        ] [ 0 ] if
+    ] if ;
+
+:: (effective-alter) ( state pitch -- alter )
+    pitch step>> state memory>> at [
+        state key>> pitch pitch-letter (key-alter)
+    ] unless* ;
+
+:: (accidental>abc) ( alter -- string )
+    alter H{
+        { -2 "__" } { -1 "_" } { 0 "=" } { 1 "^" } { 2 "^^" }
+    } at [ "alter outside -2..2 in half steps; ABC export "
+           "cannot spell it" append throw ] unless* ;
+
+:: (pitch-name>abc) ( pitch -- string )
+    pitch pitch-letter :> letter
+    pitch pitch-octave :> octave
+    octave 5 >= [
+        letter octave 5 - "'" <repetition> concat append
+    ] [
+        letter >upper 4 octave - "," <repetition> concat append
+    ] if ;
+
+! One pitch with its accidental decided against the state;
+! the bar memory updates to this alter (the importer updates
+! its map the same way, chord heads included).
+:: (pitch>abc) ( pitch marks state -- string )
+    pitch pitch-alter :> alter
+    alter integer? alter abs 2 <= and
+    [ "alter outside -2..2 in half steps; ABC export "
+      "cannot spell it" append throw ] unless
+    marks "cautionary-accidental" has-mark? :> cautionary?
+    cautionary?
+    marks "forced-accidental" has-mark? or
+    alter state pitch (effective-alter) = not or :> show?
+    show? [ alter (accidental>abc) ] [ "" ] if :> accidental
+    accidental pitch (pitch-name>abc) append
+    cautionary? show? and
+    [ "(" swap append ")" append ] when
+    alter pitch step>> state memory>> set-at ;
+
+! Length multiplier against L:1/8: a quarter is 2, an eighth
+! is omitted, a sixteenth is /2, a dotted quarter is 3.
+:: (length>abc) ( duration -- string )
+    duration dup number? [ 0 > ] [ drop f ] if
+    [ "event duration missing; normalize before ABC export"
+      throw ] unless
+    duration 8 * :> multiplier
+    multiplier 1 = [ "" ] [
+        multiplier integer? [ multiplier number>string ] [
+            multiplier numerator 1 = [
+                "/" multiplier denominator number>string append
+            ] [
+                multiplier numerator number>string "/"
+                append multiplier denominator number>string
+                append
+            ] if
+        ] if
+    ] if ;
+
+! --- marks ---
+
+:: (mark>abc) ( mark -- string )
+    mark kind>> :> kind
+    kind "fingering" = [
+        "!" mark value>> number>string append "!" append
+    ] [
+        kind "text" = [
+            mark placement>> "below" = "\"_" "\"^" ?
+            mark value>> (field-text) "\"" "" replace append
+            "\"" append
+        ] [
+            kind H{
+                { "staccato" "." } { "tenuto" "!tenuto!" }
+                { "accent" "!>!" } { "marcato" "!^!" }
+                { "fermata" "!fermata!" }
+                { "slur-start" "(" } { "slur-end" ")" }
+                { "phrase-slur-start" "((" }
+                { "phrase-slur-end" "))" }
+                { "cresc-start" "!crescendo(!" }
+                { "cresc-end" "!crescendo)!" }
+                { "dim-start" "!diminuendo(!" }
+                { "dim-end" "!diminuendo)!" }
+                { "pp" "!pp!" } { "p" "!p!" } { "mp" "!mp!" }
+                { "mf" "!mf!" } { "f" "!f!" } { "ff" "!ff!" }
+                { "sfz" "!sfz!" }
+            } at "" or
+        ] if
+    ] if ;
+
+: (decorations>abc) ( marks -- string )
+    [ (mark>abc) ] map "" join ;
+
+PRIVATE>
+
+<PRIVATE
+
+DEFER: (event>abc)
+DEFER: (events>abc)
+
+:: (note>abc) ( event state -- string )
+    event marks>> (decorations>abc)
+    event pitch>> event marks>> state (pitch>abc) append
+    event duration>> (length>abc) append
+    event marks>> "tie" has-mark? [ "-" append ] when ;
+
+:: (chord>abc) ( event state -- string )
+    ! a tie mark on the chord event ties every head; a tie
+    ! on a head ties that head alone
+    event marks>> "tie" has-mark? :> event-tied?
+    event heads>>
+    [ marks>> "tie" has-mark? event-tied? or ] map :> tied
+    tied [ ] all? tied empty? not and :> all-tied?
+    event marks>> (decorations>abc) "[" append
+    event heads>> tied zip [| pair |
+        pair first pitch>> pair first marks>> state (pitch>abc)
+        pair second all-tied? not and [ "-" append ] when
+    ] map "" join append "]" append
+    event duration>> (length>abc) append
+    all-tied? [ "-" append ] when ;
+
+:: (rest>abc) ( event state -- string )
+    event marks>> (decorations>abc)
+    event spacer-event? "x" "z" ? append
+    event duration>> (length>abc) append ;
+
+:: (clone-into) ( saved memory -- )
+    memory clear-assoc
+    saved [| key value | value key memory set-at ] assoc-each ;
+
+! Grace notes render in braces; their accidentals are
+! explicit in effect (the bar memory is restored after, so
+! a following note re-decides against the pre-grace state,
+! matching the importer, which skips grace notes entirely).
+:: (grace>abc) ( event state depth -- string )
+    state memory>> clone :> saved
+    event clone dup marks>>
+    [ kind>> "grace" = not ] filter >>marks :> inner
+    "{" event marks>> "grace" find-mark value>>
+    "acciaccatura" = [ "/" append ] when
+    inner state depth (event>abc) append "}" append
+    saved state memory>> (clone-into) ;
+
+! A tuplet flattens to { event scale } leaves with the
+! combined scale per leaf, so nested tuplets become a run
+! of (p:q:r markers, one per run of equal scale: p notes in
+! the time of q, r sounding leaves (grace leaves do not
+! count). Durations survive nesting exactly.
+:: (tuplet-leaves) ( event scale -- pairs )
+    event tuplet-group? [
+        event events>> [| sub |
+            sub scale event scale>> * (tuplet-leaves)
+        ] map concat
+    ] [
+        event repeat-section? event barline-marker? or
+        [ "repeat or barline inside a tuplet; ABC export "
+          "cannot spell it" append throw ] when
+        event scale 2array 1array
+    ] if ;
+
+:: (tuplet-groups) ( pairs -- groups )
+    { } :> groups!
+    pairs [| pair |
+        groups dup empty? [ drop f ]
+        [ last first pair second = ] if [
+            groups unclip-last :> group :> rest
+            group first group second pair first suffix 2array
+            :> group'
+            rest group' suffix groups!
+        ] [
+            groups pair second pair first 1array 2array
+            suffix groups!
+        ] if
+    ] each
+    groups ;
+
+:: (tuplet-group>abc) ( group state depth -- string )
+    group first2 :> events :> scale
+    events [ grace-event? not ] count :> count
+    scale 1 = [ "" ] [
+        "(" scale denominator number>string append ":"
+        append scale numerator number>string append ":"
+        append count number>string append
+    ] if
+    events state depth (events>abc) append ;
+
+:: (tuplet>abc) ( event state depth -- string )
+    event 1 (tuplet-leaves) (tuplet-groups)
+    [| group | group state depth (tuplet-group>abc) ] map
+    " " join ;
+
+! One ending of a volta repeat: the label repeats at every
+! bar of the ending, so a multi-bar ending stays an ending
+! for the importer (which resets its ending state per bar).
+:: (ending>abc) ( events state depth label -- string )
+    { } :> segments! { } :> current!
+    events [| event |
+        event barline-marker? [
+            segments current suffix segments! { } current!
+        ] [ current event suffix current! ] if
+    ] each
+    segments current suffix segments!
+    segments [| segment |
+        label segment state depth (events>abc)
+        2array [ empty? not ] filter " " join
+    ] map " | " join ;
+
+! Textual expansion: body+alternative per alternative, bars
+! separated so accidental memory resets between passes.
+:: (repeat-expanded>abc) ( event state depth -- string )
+    event alternatives>> dup empty? [
+        drop event body>> state depth (events>abc)
+    ] [
+        [| alt |
+            event body>> alt append state depth (events>abc)
+        ] map " | " join
+    ] if ;
+
+:: (repeat>abc) ( event state depth -- string )
+    event alternatives>> :> alts
+    alts [ empty? ] all? :> plain?
+    depth 0 > alts length 2 > or
+    plain? not alts [ empty? ] any? and or [
+        event state depth (repeat-expanded>abc)
+    ] [
+        H{ } clone state memory>> (clone-into)
+        plain? [
+            alts length 1 = [
+                event body>> state depth 1 + (events>abc)
+            ] [
+                "|: " event body>> state depth 1 + (events>abc)
+                append " :|" append
+            ] if
+        ] [
+            "|: " event body>> state depth 1 + (events>abc)
+            append " | " append
+            alts first state depth 1 + "[1" (ending>abc) append
+            " :| " append
+            alts second state depth 1 + "[2" (ending>abc) append
+        ] if
+        H{ } clone state memory>> (clone-into)
+    ] if ;
+
+:: (event>abc) ( event state depth -- string )
+    {
+        { [ event grace-event? ]
+          [ event state depth (grace>abc) ] }
+        { [ event note-event? ] [ event state (note>abc) ] }
+        { [ event chord-event? ]
+          [ event marks>> "grace" has-mark?
+            [ event state depth (grace>abc) ]
+            [ event state (chord>abc) ] if ] }
+        { [ event rest-event? ] [ event state (rest>abc) ] }
+        { [ event tuplet-group? ]
+          [ event state depth (tuplet>abc) ] }
+        { [ event repeat-section? ]
+          [ event state depth (repeat>abc) ] }
+        { [ event barline-marker? ]
+          [ H{ } clone state memory>> (clone-into) "|" ] }
+        [ "" ]
+    } cond ;
+
+:: (events>abc) ( events state depth -- string )
+    events [ state depth (event>abc) ] map
+    [ empty? not ] filter " " join ;
+
+PRIVATE>
+
+<PRIVATE
+
+! --- score-wide declarations by bar index ---
+
+:: (collect-changes) ( voices quot eq message -- assoc )
+    H{ } clone :> map
+    voices [| voice |
+        voice bars>> [| bar index |
+            bar quot call( bar -- value/f ) :> value
+            value [
+                index map at :> existing
+                existing [
+                    existing value eq call( a b -- ? )
+                    [ message throw ] unless
+                ] [ value index map set-at ] if
+            ] when
+        ] each-index
+    ] each
+    map ;
+
+:: (collect-jumps) ( voices -- assoc )
+    H{ } clone :> map
+    voices [| voice |
+        voice bars>> [| bar index |
+            bar bar-jump-markers :> kinds
+            kinds empty? [
+                jump-kinds [| kind |
+                    kind kinds member?
+                    kind index map at { } or member? or
+                ] filter index map set-at
+            ] unless
+        ] each-index
+    ] each
+    map ;
+
+! Flatten staves/groups to { voice clef staff-index } entries
+! in staff order; the staff index groups voices for clef
+! declarations.
+:: (collect-item) ( item index0 entries -- staff-index' )
+    index0 :> staff-index!
+    item staff-group? [
+        item staves>> [| sub |
+            sub staff-index entries (collect-item) staff-index!
+        ] each
+        staff-index
+    ] [
+        item voices>> [| voice |
+            voice item clef>> staff-index 3array entries push
+        ] each
+        staff-index 1 +
+    ] if ;
+
+:: (score-entries) ( score -- entries )
+    V{ } clone :> entries
+    0 :> staff-index!
+    score staves>> [| item |
+        item staff-index entries (collect-item) staff-index!
+    ] each
+    entries >array ;
+
+:: (collect-unions) ( entries -- unions )
+    entries [ first ] map :> voices
+    voices [ bar-key ] [ key=? ]
+    "conflicting key changes in score" (collect-changes)
+    voices [ bar-time ] [ = ]
+    "conflicting time changes in score" (collect-changes)
+    voices (collect-jumps)
+    H{ } clone :> clefs
+    entries [ third ] map members [| staff-index |
+        entries [ third staff-index = ] filter [ first ] map
+        [ bar-clef ] [ = ]
+        "conflicting clef changes in staff" (collect-changes)
+        staff-index clefs set-at
+    ] each
+    clefs abc-unions boa ;
+
+! --- bars and voices ---
+
+:: (jump-annotation) ( kind -- string )
+    kind H{
+        { "fine" "\"^Fine\"" }
+        { "to-coda" "\"^To Coda\"" }
+        { "dc-al-fine" "\"^D.C. al Fine\"" }
+        { "dc-al-coda" "\"^D.C. al Coda\"" }
+        { "ds-al-fine" "\"^D.S. al Fine\"" }
+        { "ds-al-coda" "\"^D.S. al Coda\"" }
+    } at "" or ;
+
+:: (bar>abc) ( bar index id staff-index state unions -- string )
+    H{ } clone state memory>> (clone-into)
+    V{ } clone :> parts
+    index staff-index unions clefs>> at at :> clef
+    clef clef state clef>> = not and [
+        "[V:" id number>string append " clef=" append
+        clef append "]" append parts push
+        state clef >>clef drop
+    ] when
+    index unions time>> at :> time
+    time time state time>> = not and [
+        "[M:" time (time>abc) append "]" append parts push
+        state time >>time drop
+    ] when
+    index unions key>> at :> key
+    key [ key state key>> key=? not ] [ f ] if [
+        "[K:" key (key>abc) append "]" append parts push
+        state key >>key drop
+    ] when
+    index unions jumps>> at { } or :> jumps
+    jumps [ jump-head-kind? ] filter
+    [ "!" swap append "!" append parts push ] each
+    bar events>> empty? [
+        "z" state time>> [ time-signature-duration ]
+        [ 1 ] if* (length>abc) append parts push
+    ] [
+        bar events>> state 0 (events>abc) parts push
+    ] if
+    jumps [ jump-head-kind? not ] filter
+    [ (jump-annotation) parts push ] each
+    parts >array [ empty? not ] filter " " join ;
+
+:: (voice>abc) ( entry id score unions -- string )
+    entry first3 :> staff-index :> clef :> voice
+    score score-key score time>> clef H{ } clone
+    abc-state boa :> state
+    voice bars>> [| bar index |
+        bar index id staff-index state unions (bar>abc)
+    ] map-index :> bars
+    "V:" id number>string append
+    bars empty? [ ] [
+        "\n" append bars " | " join append
+        dup ":|" tail? [ "]" append ] [ " |]" append ] if
+    ] if ;
+
+:: (header>abc) ( score entries -- lines )
+    V{ } clone :> lines
+    "X:1" lines push
+    score title>> [ "T:" swap (field-text) append lines push ]
+    when*
+    score composer>>
+    [ "C:" swap (field-text) append lines push ] when*
+    "M:" score time>> [ (time>abc) ] [ "none" ] if* append
+    lines push
+    "L:1/8" lines push
+    entries [| entry index |
+        "V:" index 1 + number>string append " clef=" append
+        entry second append lines push
+    ] each-index
+    "K:" score score-key (key>abc) append lines push
+    lines >array ;
+
+PRIVATE>
+
+! >abc renders a score as ABC text. See the file header for
+! what ABC cannot carry and what is written out textually.
+:: >abc ( score -- string )
+    score score? [ ">abc needs a score" throw ] unless
+    score (score-entries) :> entries
+    entries (collect-unions) :> unions
+    score entries (header>abc)
+    entries [| entry index |
+        entry index 1 + score unions (voice>abc)
+    ] map-index append "\n" join "\n" append ;

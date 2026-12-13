@@ -70,7 +70,9 @@ USE: turkish-march
 : piece ( -- score )
     rh-voices treble-staff
     lh-voices bass-staff 2array piano-staff 1array <score>
-    a3 >>tonic "minor" >>mode { 2 4 } >>time 1/4 pickup ;
+    a3 >>tonic "minor" >>mode { 2 4 } >>time 1/4 pickup
+    "Rondo alla Turca" score-title
+    "Wolfgang Amadeus Mozart" score-composer ;
 
 ! --- expected events, normalized as the converter does ---
 
