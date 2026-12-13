@@ -77,6 +77,7 @@ music/notation/forms/        notation-level formatters (IN: music.notation.forms
 music/notation/musicxml/     MusicXML text projection (IN: music.notation.musicxml)
 music/notation/midi/         MIDI export with JI pitch bend (IN: music.notation.midi)
 NOTATION-DESIGN.md       design notes for the notation DSL
+lean/NotationAlgebra.lean  interval-algebra laws proved in Lean 4 (core only)
 factor/lean/lean.factor     Factor-to-Lean translator (IN: factor.lean)
 factor/lean/lean-tests.factor   unit tests for the translator
 factor/lean/lean-docs.factor    help documentation for the translator
@@ -306,6 +307,16 @@ channels pooled excluding drums, A4 reference anchor from the
 score header), verified by re-importing the Turkish March
 phrase (92 events) and decoding the bends (max error
 0.012 cents).
+
+The interval algebra itself (compose/transpose/pitch-interval as
+componentwise operations on the triple) is also stated and proved
+in Lean 4 in `lean/NotationAlgebra.lean`: group laws, the
+affine-space laws, fifth+fourth=octave, thirds summing to a fifth,
+and the Pythagorean and syntonic commas as computed values, with
+`#print axioms` showing no `sorryAx`.  It is hand-written rather
+than bridge-generated because the bridge subset excludes tuples;
+differential `#eval` checks tie its concrete values to the Factor
+model.  Check it with `lean lean/NotationAlgebra.lean`.
 
 ## Lean translation (`factor.lean` vocabulary)
 
