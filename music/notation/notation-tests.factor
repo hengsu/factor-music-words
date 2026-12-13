@@ -61,3 +61,16 @@ unit-test
 [ { } <score>
   [ mode>> ] [ tuning-name>> ] [ reference>> ] [ time>> ] quad ]
 unit-test
+
+! spacer is a marked rest; duration inheritance applies
+{ t 1/16 }
+[ [ c4 s , spacer , ] cmn second
+  [ spacer-event? ] [ duration>> ] bi ]
+unit-test
+
+! piano-staff groups staves; pickup sets the partial slot
+{ "PianoStaff" 2 1/4 }
+[ [ { } treble-staff { } bass-staff 2array piano-staff
+    [ kind>> ] [ staves>> length ] bi
+    { } <score> 1/4 pickup partial>> ] ]
+unit-test

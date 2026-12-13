@@ -43,12 +43,27 @@ HELP: fingering
     { "event'" "the marked event" } }
 { $description "Attaches a fingering mark." } ;
 
+HELP: spacer
+{ $values { "rest-event" "an invisible rest" } }
+{ $description "A spacer rest: occupies time, prints nothing (LilyPond s). Duration modifiers and inheritance apply as for r. Put one after end-of-bar grace notes to repay the time they stole, so the bar is full and sounding onsets do not drift; delayed canon voices use spacers so printed rests do not collide." } ;
+
+HELP: piano-staff
+{ $values { "staves" "a sequence of staves" }
+    { "staff-group" "a grand-staff group" } }
+{ $description "Groups staves into a piano grand staff, engraved as one unit with a brace. A score's staves sequence may mix staff and staff-group values; make-staff-group builds other group kinds." } ;
+
+HELP: pickup
+{ $values { "score" "a score" }
+    { "duration" "pickup length, fraction of a whole note" }
+    { "score'" "the score with an anacrusis" } }
+{ $description "Declares a pickup (anacrusis): the first bar lasts duration instead of a full bar. Engraving emits \\partial in every staff, so bar numbering starts at the first full bar." } ;
+
 HELP: <score>
-{ $values { "staves" "a sequence of staves" } { "score" "a score" } }
-{ $description "A score with defaults: C major, triadic tuning, A4 = 440, 4/4. Adjust with the score slot writers >>tonic, >>mode, >>tuning-name, >>reference, >>time." } ;
+{ $values { "staves" "a sequence of staves and staff-groups" } { "score" "a score" } }
+{ $description "A score with defaults: C major, triadic tuning, A4 = 440, 4/4, no pickup. Adjust with the score slot writers >>tonic, >>mode, >>tuning-name, >>reference, >>time, >>partial, or declare a pickup with pickup." } ;
 
 ARTICLE: "music.notation" "Factor Music Words: notation authoring"
-"The " { $vocab-link "music.notation" } " vocabulary is the CMN-style authoring DSL. Pitch words from " { $vocab-link "music.notation.pitches" } " return pitches; modifier words promote them to events; commas collect events in a quotation. Durations are w h q e s with dotted forms w. h. q. e. s.; r is a rest. Expression modifiers include tenuto, staccato, accent, marcato, fermata, tie, slur-start/slur-end, cresc-start, dim-start, grace, forced-accidental, cautionary-accidental, and dynamics pp, piano, mp, mf, forte, ff. Modifier order is free."
-{ $subsections cmn cmn-raw normalize voice chord triplet repeat-volta barline fingering <score> } ;
+"The " { $vocab-link "music.notation" } " vocabulary is the CMN-style authoring DSL. Pitch words from " { $vocab-link "music.notation.pitches" } " return pitches; modifier words promote them to events; commas collect events in a quotation. Durations are w h q e s with dotted forms w. h. q. e. s.; r is a rest and spacer an invisible rest. Expression modifiers include tenuto, staccato, accent, marcato, fermata, tie, slur-start/slur-end, cresc-start, dim-start, grace, forced-accidental, cautionary-accidental, and dynamics pp, piano, mp, mf, forte, ff. Modifier order is free."
+{ $subsections cmn cmn-raw normalize voice chord triplet repeat-volta barline fingering spacer piano-staff pickup <score> } ;
 
 ABOUT: "music.notation"

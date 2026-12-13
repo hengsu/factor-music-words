@@ -3,9 +3,9 @@ USING: help.markup help.syntax kernel music.notation.sounding
 IN: music.notation.sounding
 
 HELP: >sounding
-{ $values { "x" "score, staff, voice, bar, or events" }
+{ $values { "x" "score, staff-group, staff, voice, bar, or events" }
     { "sounding" "events { onset-beats ratio beats }" } }
-{ $description "Projects notation to sounding events with exact rational onsets and beats. Ties merge per chord head, tuplets scale real time, grace notes are excluded, repeats expand with alternatives, rests advance the clock, and voices merge sorted by onset. Dynamics and articulations belong to an optional performance layer and are ignored." } ;
+{ $description "Projects notation to sounding events with exact rational onsets and beats. Ties merge per chord head, tuplets scale real time, grace notes are excluded, repeats expand with alternatives, rests and spacer rests advance the clock (a spacer after end-of-bar grace notes repays their stolen time, so onsets do not drift), and voices merge sorted by onset. Dynamics and articulations belong to an optional performance layer and are ignored." } ;
 
 HELP: >phrase
 { $values { "x" "score, staff, voice, bar, or events" }

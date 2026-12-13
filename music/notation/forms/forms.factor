@@ -147,19 +147,20 @@ CONSTANT: rest-values { 1 1/2 1/4 1/8 1/16 1/32 1/64 }
     ] if ;
 
 ! Split a whole-note fraction into leading bars of at most a
-! whole note each, so a long delay does not pile several whole
-! rests into one bar (LilyPond warns about colliding rests).
+! whole note each. The rests are spacers: printed rests from
+! several delayed voices collide (LilyPond warns), spacers
+! occupy the same time invisibly.
 :: (delay-bars) ( fraction -- bars )
     fraction zero? [ { } ] [
         fraction 1 min :> chunk
         chunk (rest-durations)
-        [ { } rest-event boa ] map f bar boa
+        [ "spacer" <mark> 1array rest-event boa ] map f bar boa
         fraction chunk - (delay-bars) swap prefix
     ] if ;
 
 PRIVATE>
 
-! delay-voice prepends rests totalling beats (quarter-note beats)
+! delay-voice prepends spacer rests totalling beats (quarter-note beats)
 ! as their own leading bars (at most a whole note per bar),
 ! leaving the theme's bars untouched. Barlines between canon
 ! voices then show the entry offset explicitly instead of

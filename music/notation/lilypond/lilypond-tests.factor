@@ -46,3 +46,18 @@ unit-test
 [ [ [ d4 h , ] voice 1array treble-staff 1array <score>
     g4 >>tonic { 2 4 } >>time >lilypond ] ]
 unit-test
+
+! grand staff grouping with pickup in each staff
+{ "\\new PianoStaff << \\new Staff { \\clef treble \\key a \\minor \\time 2/4 \\partial 4 { b'4 | c''2 } } \\new Staff { \\clef bass \\key a \\minor \\time 2/4 \\partial 4 { r4 | a2 } } >>" }
+[ [ [ b4 q , barline , c5 h , ] voice 1array treble-staff
+    [ r q , barline , a3 h , ] voice 1array bass-staff
+    2array piano-staff 1array <score>
+    a3 >>tonic "minor" >>mode { 2 4 } >>time 1/4 pickup
+    >lilypond ] ]
+unit-test
+
+! spacer rest prints as s and repays grace time
+{ "c'4 \\grace { d'16 } s16 | e'2" }
+[ [ c4 q , d4 s grace , spacer , barline , e4 h , ] voice
+  >lilypond ]
+unit-test

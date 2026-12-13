@@ -39,3 +39,10 @@ unit-test
 
 { { { 1 1 } { 10/9 2 } } }
 [ [ c4 q , r q , d4 h , ] cmn >phrase ] unit-test
+
+! spacer advances the clock without an event; grace plus
+! spacer leaves later onsets undrifted
+{ { { 0 1 1 } { 2 5/4 2 } } }
+[ [ c4 q , d4 s grace , spacer s , r q , e4 h , ] cmn
+  >sounding ]
+unit-test

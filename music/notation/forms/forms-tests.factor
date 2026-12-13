@@ -57,9 +57,9 @@ unit-test
     [ [ c4 q , ] ] repeat-twice , ] voice
   fifth-interval transpose-voice >lilypond ] unit-test
 
-! delay decomposition: 3 beats = half + quarter rests, own bar;
-! zero delay is the identity
-{ "r2 r4 | c'4 d'4 e'2" "c'4 d'4 e'2" "r1 | r1 | c'4 d'4 e'2" }
+! delay decomposition: 3 beats = half + quarter spacer rests,
+! own bar; zero delay is the identity
+{ "s2 s4 | c'4 d'4 e'2" "c'4 d'4 e'2" "s1 | s1 | c'4 d'4 e'2" }
 [ theme 3 delay-voice >lilypond theme 0 delay-voice >lilypond
   theme 8 delay-voice >lilypond ]
 unit-test

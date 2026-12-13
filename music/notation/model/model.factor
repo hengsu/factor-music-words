@@ -29,7 +29,13 @@ TUPLE: barline-marker ;
 TUPLE: bar events attributes ;
 TUPLE: voice-part bars stem ;
 TUPLE: staff clef voices ;
-TUPLE: score tonic mode tuning-name reference time staves ;
+! A staff-group bundles staves that engrave as one unit, e.g.
+! kind "PianoStaff" for a piano grand staff. A score's staves
+! sequence may mix staff and staff-group values.
+TUPLE: staff-group kind staves ;
+! partial is the pickup (anacrusis) duration as a fraction of a
+! whole note, or f for none; the first bar is then that long.
+TUPLE: score tonic mode tuning-name reference time partial staves ;
 
 ! --- pitch spelling ---
 
@@ -192,6 +198,12 @@ PRIVATE>
 
 : grace-event? ( event -- ? )
     dup note-event? [ marks>> "grace" has-mark? ] [ drop f ] if ;
+
+! A spacer rest occupies time but prints nothing (LilyPond s).
+! It closes a bar that grace notes stole time from, and stands
+! in for rests in delayed voices where printed rests collide.
+: spacer-event? ( event -- ? )
+    dup rest-event? [ marks>> "spacer" has-mark? ] [ drop f ] if ;
 
 : event-duration ( event -- duration )
     {

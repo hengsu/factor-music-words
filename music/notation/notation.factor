@@ -49,6 +49,13 @@ PRIVATE>
 
 : r ( -- rest-event ) f { } rest-event boa ;
 
+! spacer: an invisible rest. Duration modifiers and inheritance
+! apply as for r. Put one after end-of-bar grace notes to repay
+! the time they stole, so the bar is full and sounding onsets
+! do not drift: ... g5 grace , a5 grace , spacer , barline ,
+: spacer ( -- rest-event )
+    f "spacer" <mark> 1array rest-event boa ;
+
 ! Articulations and expression marks.
 : tenuto ( event -- event' ) "tenuto" <mark> (add-mark) ;
 : staccato ( event -- event' ) "staccato" <mark> (add-mark) ;
@@ -203,8 +210,21 @@ PRIVATE>
 : treble-staff ( voices -- staff ) "treble" swap make-staff ;
 : bass-staff ( voices -- staff ) "bass" swap make-staff ;
 
+! Staff groups engrave as one unit. piano-staff is the grand
+! staff: \new PianoStaff << treble bass >>. A score's staves
+! sequence may mix staff and staff-group values.
+: make-staff-group ( kind staves -- staff-group )
+    staff-group boa ;
+: piano-staff ( staves -- staff-group )
+    "PianoStaff" swap make-staff-group ;
+
 ! A score with defaults: C major, triadic tuning, A4 = 440,
-! 4/4. Adjust with the score slot writers (>>tonic, >>mode,
-! >>tuning-name, >>reference, >>time).
+! 4/4, no pickup. Adjust with the score slot writers (>>tonic,
+! >>mode, >>tuning-name, >>reference, >>time, >>partial).
 :: <score> ( staves -- score )
-    28 0 spelled "major" "triadic" 440 { 4 4 } staves score boa ;
+    28 0 spelled "major" "triadic" 440 { 4 4 } f staves score boa ;
+
+! pickup declares an anacrusis: the first bar lasts duration
+! (a fraction of a whole note, e.g. 1/4) instead of a full bar.
+:: pickup ( score duration -- score' )
+    score clone duration >>partial ;

@@ -4,7 +4,7 @@
 ! { onset-beats ratio beats }, exact rationals throughout.
 ! Ties merge (per chord head), tuplets scale real time, grace
 ! notes are excluded, repeats expand with their alternatives,
-! rests advance the clock. Dynamics and articulations belong to
+! rests (spacer rests included) advance the clock. Dynamics and articulations belong to
 ! an optional performance layer and are ignored here.
 USING: accessors arrays assocs combinators kernel locals math
        music.notation.model sequences sorting vectors ;
@@ -86,6 +86,8 @@ PRIVATE>
 : >sounding ( x -- sounding )
     {
         { [ dup score? ]
+          [ staves>> [ >sounding ] map concat sort ] }
+        { [ dup staff-group? ]
           [ staves>> [ >sounding ] map concat sort ] }
         { [ dup staff? ]
           [ voices>> [ (voice>sounding) ] map concat sort ] }

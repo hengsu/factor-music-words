@@ -29,7 +29,7 @@ HELP: diatonic-transpose-voice
 HELP: delay-voice
 { $values { "voice" "a voice-part" } { "beats" "delay in beats" }
     { "voice'" "the delayed voice" } }
-{ $description "Prepends rests totalling beats (quarter-note beats, a multiple of 1/16) as their own leading bar, decomposed into standard rest values; the theme's bars are untouched, so canon entry offsets show as barlines. A zero delay returns the voice unchanged." } ;
+{ $description "Prepends spacer rests totalling beats (quarter-note beats, a multiple of 1/16) as their own leading bars, decomposed into standard values; spacers print nothing, so delayed voices' rests do not collide. The theme's bars are untouched, so canon entry offsets show as barlines. A zero delay returns the voice unchanged." } ;
 
 HELP: canon-notation
 { $values { "theme" "a voice-part" } { "delay" "entry delay in beats" }

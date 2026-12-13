@@ -140,7 +140,8 @@ DEFER: (event>lilypond)
     event marks>> (marks>lilypond) append ;
 
 :: (rest>lilypond) ( event -- string )
-    "r" event duration>> (duration>lilypond) append
+    event spacer-event? "s" "r" ?
+    event duration>> (duration>lilypond) append
     event marks>> (marks>lilypond) append ;
 
 :: (tuplet>lilypond) ( event -- string )
@@ -187,6 +188,24 @@ DEFER: (event>lilypond)
         "\\time " swap append " " append
     ] [ "" ] if* ;
 
+! \partial goes in every staff before the first bar, so bar
+! numbering starts at the first full bar.
+:: (partial>lilypond) ( score -- string )
+    score partial>> [
+        (duration>lilypond) "\\partial " swap append " " append
+    ] [ "" ] if* ;
+
+DEFER: (score-item>lilypond)
+
+:: (staff-group>lilypond) ( group context -- string )
+    "\\new " group kind>> append " << " append
+    group staves>> [ context (score-item>lilypond) ] map
+    " " join append " >>" append ;
+
+: (score-item>lilypond) ( item context -- string )
+    over staff-group?
+    [ (staff-group>lilypond) ] [ (staff>lilypond) ] if ;
+
 PRIVATE>
 
 ! >lilypond renders a score, staff, voice, bar, event, or a
@@ -194,9 +213,11 @@ PRIVATE>
 : >lilypond ( x -- string )
     {
         { [ dup score? ]
-          [ [ staves>> ] [ [ (key>lilypond) ] [ (time>lilypond) ]
-                            bi append ] bi
-            [ (staff>lilypond) ] curry map "\n" join ] }
+          [ [ staves>> ]
+            [ [ (key>lilypond) ] [ (time>lilypond) ]
+              [ (partial>lilypond) ] tri append append ] bi
+            [ (score-item>lilypond) ] curry map "\n" join ] }
+        { [ dup staff-group? ] [ "" (staff-group>lilypond) ] }
         { [ dup staff? ] [ "" (staff>lilypond) ] }
         { [ dup voice-part? ] [ (voice>lilypond) ] }
         { [ dup bar? ] [ (bar>lilypond) ] }

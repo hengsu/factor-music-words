@@ -39,12 +39,19 @@ HELP: bar-total
 { $values { "bar" "a bar" } { "duration" "real time in whole-note units" } }
 { $description "Total real duration of a bar: tuplet scaling applied, grace notes excluded. Compare against the time signature to validate." } ;
 
+HELP: staff-group
+{ $class-description "A bundle of staves engraving as one unit, e.g. kind PianoStaff for a grand staff. A score's staves sequence may mix staff and staff-group values; its partial slot holds the pickup duration or f." } ;
+
+HELP: spacer-event?
+{ $values { "event" "an event" } { "?" "a boolean" } }
+{ $description "True for a spacer rest: occupies time, prints nothing. It closes bars that grace notes stole time from and stands in for colliding rests in delayed voices." } ;
+
 HELP: voice-events
 { $values { "voice" "a voice-part" } { "events" "flat event sequence" } }
 { $description "All events of a voice with bars concatenated." } ;
 
 ARTICLE: "music.notation.model" "Factor Music Words: notation model"
-"The " { $vocab-link "music.notation.model" } " vocabulary is the canonical score model for the notation DSL: score, staff, voice-part, bar, events (note-event, chord-event, rest-event, tuplet-group, repeat-section), note-head, mark, pitch, and interval. Authoring quotations execute into these tuples; " { $vocab-link "music.notation.lilypond" } " and " { $vocab-link "music.notation.sounding" } " are projections out of them. Nothing here knows about a rendering target."
-{ $subsections pitch interval transpose compose pitch-interval pitch-alter pitch-cents-deviation spans-valid? bar-total voice-events } ;
+"The " { $vocab-link "music.notation.model" } " vocabulary is the canonical score model for the notation DSL: score, staff, staff-group, voice-part, bar, events (note-event, chord-event, rest-event, tuplet-group, repeat-section), note-head, mark, pitch, and interval. Authoring quotations execute into these tuples; " { $vocab-link "music.notation.lilypond" } " and " { $vocab-link "music.notation.sounding" } " are projections out of them. Nothing here knows about a rendering target."
+{ $subsections pitch interval transpose compose pitch-interval pitch-alter pitch-cents-deviation spans-valid? bar-total staff-group spacer-event? voice-events } ;
 
 ABOUT: "music.notation.model"
