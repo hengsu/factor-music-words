@@ -78,6 +78,7 @@ music/notation/forms/        notation-level formatters (IN: music.notation.forms
 music/notation/musicxml/     MusicXML text projection (IN: music.notation.musicxml)
 music/notation/midi/         MIDI export with JI pitch bend (IN: music.notation.midi)
 music/notation/from-events/  event bars back to notation (IN: music.notation.from-events)
+music/notation/from-musicxml/ MusicXML back to notation model (IN: music.notation.from-musicxml)
 music/notation/abc/          ABC text projection (IN: music.notation.abc)
 NOTATION-DESIGN.md       design notes for the notation DSL
 lean/NotationAlgebra.lean  interval-algebra laws proved in Lean 4 (core only)
@@ -96,7 +97,8 @@ examples/rondo-demo.factor  a five-part rondo, ABACA (music.forms)
 examples/rondo-demo.mp3     audio rendered from the rondo demo
 examples/notation-demo.factor  notation DSL demo (LilyPond + sounding)
 examples/notation-canon-demo.factor  Frere Jacques round at notation level
-examples/musicxml-roundtrip-demo.factor  MusicXML export/import round-trip check
+examples/musicxml-roundtrip-demo.factor  MusicXML export/event-import round-trip check
+examples/musicxml-import-demo.factor    MusicXML notation import round-trip check
 examples/abc-roundtrip-demo.factor       ABC export/import round-trip check
 examples/midi-export-demo.factor  Turkish March as just-intonation MIDI
 examples/turkish-march-notation.factor  Turkish March first phrase, authored notation
@@ -213,6 +215,10 @@ quarter note. All voices and staves within a part are merged into
 the part's event stream. Verified on a full Turkish March document
 (256 measures): the resulting score feeds `emit-optimized` to a
 program byte-identical to the one produced from the MIDI file.
+This is the event-level importer; to read MusicXML into the
+notation model with spelling, voices, bars and marks preserved,
+use `musicxml>notation-score` in `music.notation.from-musicxml`
+(see the notation DSL section).
 
 ## ABC notation input (`music.abc` vocabulary)
 
@@ -417,6 +423,41 @@ opus, paper, pickup declaration or staff grouping, a
 quarter-tone alter throws rather than rounding, and repeats
 ABC cannot express (other than two playings, nested) are
 written out textually with sounding events preserved.
+The reverse direction for MusicXML is
+`musicxml>notation-score` / `musicxml-file>notation-score`
+(`music.notation.from-musicxml`), the inverse of `>musicxml`:
+parts/staves (a multi-staff part becomes a staff-group),
+voices via backup/forward, measures with implicit pickup,
+key/time/clef attributes and mid-score changes, spelling
+including quarter-tone alters, chords, spacer rests, ties,
+grace notes, tuplets, repeat barlines and endings rebuilt as
+`repeat-section`, dynamics/hairpins/articulations/slurs/
+fermata/fingering/text/pedal/ottava directions, jump signs
+and header title/composer/opus are preserved. Ratios are
+re-derived, not recovered: spelling resolves under the
+initial key signature's tonic (fifths plus mode element,
+major when absent or `none`) with the triadic tuning table,
+anchored so the tonic spelling keeps its C-anchored ratio
+(A minor tonic A4 is 5/3); mid-score key changes do not move
+the tonic context. Verified in
+`examples/musicxml-import-demo.factor`: the full Turkish
+March exports and re-imports with sounding MATCH per voice
+(RH 801, LH 623), identical spelling multiset and identical
+LilyPond output; a synthetic score (voices, chord, tie,
+triplet, volta, key/time/clef changes, ottava, grace,
+spacer, dynamics, header) matches sounding, mark kinds and
+LilyPond; hand-written MuseScore-style XML (divisions 480,
+default-x, credit words) parses with harmony/lyric/print and
+unknown elements ignored. Losses: exact ratios, tuning
+choice, reference pitch, paper and staff-group kind beyond
+PianoStaff/StaffGroup; lyrics, harmony, figured bass,
+layout, metronome, ornaments, glissando, arpeggiate and
+transposition are ignored (unknown elements never crash);
+beams import as manual marks; a direction attaches to the
+next event of its voice; repeat barlines are part-wide, so
+every voice gains the repeat-section; nested tuplets become
+one combined group; an event-level chord tie comes back as
+per-head ties; unpitched notes pass time only.
 
 The interval algebra itself (compose/transpose/pitch-interval as
 componentwise operations on the triple) is also stated and proved
@@ -561,6 +602,7 @@ USING: tools.test vocabs.loader ;
 "music.notation.musicxml" test
 "music.notation.midi" test
 "music.notation.from-events" test
+"music.notation.from-musicxml" test
 "music.notation.abc" test
 "factor.lean" test
 
@@ -571,7 +613,8 @@ factor examples/canon-demo.factor      # prints the voices' pitch/dur pairs
 factor examples/rondo-demo.factor
 factor examples/notation-demo.factor        # prints LilyPond + sounding events
 factor examples/notation-canon-demo.factor  # notation-level round
-factor examples/musicxml-roundtrip-demo.factor  # MusicXML round-trip MATCH
+factor -roots=$PWD examples/musicxml-roundtrip-demo.factor  # MusicXML round-trip MATCH
+factor -roots=$PWD examples/musicxml-import-demo.factor    # MusicXML notation import MATCH
 factor -roots=$PWD examples/abc-roundtrip-demo.factor  # ABC round-trip MATCH
 factor -roots=$PWD examples/turkish-march-full-notation.factor  # full score, MATCH + JI MIDI
 ```
@@ -689,7 +732,13 @@ LilyPond テキストへの描画射影と、タイ融合・連符倍率・繰�
 展開を含む発音射影を持ち、形式フォーマッタも記譜レベルへ
 持ち上げました（厳格カノンと調性カノンの差が純正律通りに出ます）。
 デモ2件は LilyPond 2.24 で PDF までコンパイル確認済みです。
-設計は NOTATION-DESIGN.md にまとめています。
+MusicXML は記譜モデルへの逆向き入力
+（`music.notation.from-musicxml`）も持ち、綴り・声部・小節・
+記号を保って読み戻します。比はファイルに無いため、最初の調号の
+主音の下で triadic 調律表から再導出します。トルコ行進曲全曲の
+往復で発音（右手801・左手623）・綴り・LilyPond 出力が一致する
+ことをデモで検証済みです。設計は NOTATION-DESIGN.md に
+まとめています。
 Meta社のMuseが作成しました。
 発想の元は Reasonably Polymorphic の記事「An Overview of an Ambitious
 Music Project」です（リンクは上の Credits and references を参照）。

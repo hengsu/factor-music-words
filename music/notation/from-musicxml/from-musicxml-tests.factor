@@ -1,0 +1,259 @@
+USING: accessors arrays assocs combinators continuations kernel
+       locals make math math.parser
+       music.notation music.notation.from-musicxml
+       music.notation.lilypond music.notation.model
+       music.notation.musicxml music.notation.pitches
+       music.notation.sounding sequences sorting splitting
+       tools.test ;
+IN: music.notation.from-musicxml.tests
+
+:: voices-of ( score -- voices )
+    score staves>> [ dup staff-group? [ staves>> ] [ 1array ] if ]
+    map concat [ voices>> ] map concat ;
+
+:: roundtrip ( score -- score' )
+    score >musicxml musicxml>notation-score ;
+
+:: sounding-eq? ( score score' -- ? )
+    score voices-of [ >sounding >array ] map >array
+    score' voices-of [ >sounding >array ] map >array = ;
+
+:: mark-kinds ( score -- seq )
+    score voices-of [ bars>> [ events>> ] map concat ] map concat
+    [ dup chord-event?
+      [ [ marks>> ] [ heads>> [ marks>> ] map concat ] bi append ]
+      [ dup tuplet-group? [ events>> [ marks>> ] map concat ]
+        [ dup repeat-section?
+          [ [ body>> ] [ alternatives>> concat ] bi append
+            [ marks>> ] map concat ]
+          [ marks>> ] if ] if ] if ]
+    map concat [ kind>> ] map sort ;
+
+: contains? ( string fragment -- ? ) swap subseq? ;
+
+! --- synthetic round-trip: pickup, voices, chord, tie,
+! triplet, volta, key/time/clef change, ottava, grace,
+! spacer, dynamics, hairpin, slur, fingering, text, header
+: synthetic ( -- score )
+    [ c4 q tie , barline ,
+      c4 q pp cresc-start ,
+      [ e4 , g4 , ] cmn-raw chord q slur-start , barline ,
+      [ c5 e , d5 e , e5 e , ] cmn-raw triplet ,
+      g4 q forte slur-end 3 fingering , barline ,
+      [ a4 q , b4 q , ] [ c5 h , ] [ d5 h , ] repeat-volta ,
+      barline ,
+      a3 "major" key-change , 3 4 time-change ,
+      "bass" clef-change , cis3 q , d3 q , e3 q , barline ,
+      c6 q ottava-up , d6 q , e6 q ottava-end , barline ,
+      b3 s acciaccatura , c4 q "dolce" text-above fermata ,
+      spacer q , r q , ]
+    voice stem-up
+    [ e3 q , barline , g3 h , barline , g3 h , barline ,
+      [ a3 h , ] [ e3 h , ] [ f3 h , ] repeat-volta , barline ,
+      a2 h. , barline , c3 h. , barline , g2 h. , ]
+    voice stem-down
+    2array treble-staff 1array <score>
+    { 2 4 } >>time 1/4 pickup
+    "Synthetic" score-title "A. Composer" score-composer
+    "Op. 1" score-opus ;
+
+:: synthetic-check ( -- a b c d e )
+    synthetic :> orig
+    orig roundtrip :> back
+    orig back sounding-eq?
+    orig >lilypond back >lilypond =
+    orig mark-kinds back mark-kinds =
+    back title>> "Synthetic" =
+    back partial>> 1/4 = ;
+
+{ t t t t t } [ synthetic-check ] unit-test
+
+! --- jumps and plain repeat times=3 round-trip
+: jump-score ( -- score )
+    [ c4 q , d4 q , barline ,
+      segno , e4 q , f4 q , fine , barline ,
+      g4 q , a4 q , ds-al-fine , ]
+    voice 1array treble-staff 1array <score> { 2 4 } >>time ;
+
+:: jump-check ( -- a b )
+    jump-score :> orig
+    orig roundtrip :> back
+    orig back sounding-eq?
+    orig >lilypond back >lilypond = ;
+
+{ t t } [ jump-check ] unit-test
+
+: repeat3-score ( -- score )
+    [ [ c4 q , d4 q , ] cmn-raw { { } { } { } }
+      repeat-section boa , barline , g4 h , ]
+    voice 1array treble-staff 1array <score> { 2 4 } >>time ;
+
+:: repeat3-check ( -- a b )
+    repeat3-score :> orig
+    orig roundtrip :> back
+    orig back sounding-eq?
+    back voices-of first bars>> first events>> first
+    alternatives>> length ;
+
+{ t 3 } [ repeat3-check ] unit-test
+
+! --- external-style file: divisions 480, default-x, credit
+! words, harmony/lyric/print/unknown elements ignored,
+! quarter-tone alter, forced accidental, beam, measure
+! rest, forward gap spacer, piano staff-group
+: external-xml ( -- string )
+    { "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+    "<score-partwise version=\"3.1\">"
+    "<work><work-title>External Title</work-title></work>"
+    "<identification><creator type=\"composer\">Ext Composer"
+    "</creator><encoding><software>MuseScore 4.0</software>"
+    "</encoding></identification>"
+    "<credit page=\"1\"><credit-words default-x=\"100\" "
+    "default-y=\"200\">External Title</credit-words></credit>"
+    "<part-list><score-part id=\"P1\"><part-name>Piano"
+    "</part-name></score-part></part-list>"
+    "<part id=\"P1\"><measure number=\"1\" width=\"200\">"
+    "<print><system-layout/></print>"
+    "<attributes><divisions>480</divisions>"
+    "<key><fifths>1</fifths></key>"
+    "<time><beats>3</beats><beat-type>4</beat-type></time>"
+    "<staves>2</staves>"
+    "<clef number=\"1\"><sign>G</sign><line>2</line></clef>"
+    "<clef number=\"2\"><sign>F</sign><line>4</line></clef>"
+    "</attributes>"
+    "<harmony><root><root-step>G</root-step></root>"
+    "<kind>major</kind></harmony>"
+    "<direction placement=\"below\"><direction-type>"
+    "<dynamics default-x=\"10\"><mf/></dynamics>"
+    "</direction-type><staff>1</staff></direction>"
+    "<note default-x=\"50\"><pitch><step>F</step><alter>1"
+    "</alter><octave>4</octave></pitch><duration>480</duration>"
+    "<voice>1</voice><type>quarter</type><stem>up</stem>"
+    "<staff>1</staff><notations><articulations><accent/>"
+    "</articulations></notations>"
+    "<lyric><text>la</text></lyric></note>"
+    "<note><pitch><step>C</step><alter>0.5</alter>"
+    "<octave>5</octave></pitch><duration>240</duration>"
+    "<voice>1</voice><type>eighth</type>"
+    "<accidental>quarter-sharp</accidental><stem>up</stem>"
+    "<staff>1</staff><beam number=\"1\">begin</beam></note>"
+    "<note><pitch><step>D</step><octave>5</octave></pitch>"
+    "<duration>240</duration><voice>1</voice><type>eighth</type>"
+    "<stem>up</stem><staff>1</staff>"
+    "<beam number=\"1\">end</beam></note>"
+    "<note><pitch><step>G</step><octave>4</octave></pitch>"
+    "<duration>480</duration><voice>1</voice><type>quarter</type>"
+    "<accidental>natural</accidental><stem>up</stem>"
+    "<staff>1</staff></note>"
+    "<backup><duration>1440</duration></backup>"
+    "<note><pitch><step>G</step><octave>2</octave></pitch>"
+    "<duration>1440</duration><voice>2</voice><type>half</type>"
+    "<dot/><staff>2</staff></note>"
+    "<unknown-element foo=\"bar\"><nested>text</nested>"
+    "</unknown-element></measure>"
+    "<measure number=\"2\">"
+    "<note><rest measure=\"yes\"/><duration>1440</duration>"
+    "<voice>1</voice><staff>1</staff></note>"
+    "<backup><duration>1440</duration></backup>"
+    "<forward><duration>480</duration><voice>2</voice>"
+    "<staff>2</staff></forward>"
+    "<note><pitch><step>D</step><octave>3</octave></pitch>"
+    "<duration>960</duration><voice>2</voice><type>half</type>"
+    "<staff>2</staff></note>"
+    "</measure></part></score-partwise>"
+    } concat ;
+
+:: external-check ( -- a b c d e f g h )
+    external-xml musicxml>notation-score :> score
+    score >lilypond :> ly
+    score title>> "External Title" =
+    score composer>> "Ext Composer" =
+    score tonic>> step>> 32 =
+    score mode>> "major" =
+    score staves>> first kind>> "PianoStaff" =
+    ly "cih''8[" contains?
+    ly "g'!4" contains?
+    ly "s4 d2" contains? ;
+
+{ t t t t t t t t } [ external-check ] unit-test
+
+! --- key derivation: fifths + mode to tonic spelling.
+! -3 minor is C minor, 2 dorian is E dorian, mode none
+! and absent mode read as major.
+:: key-xml ( fifths mode -- string )
+    "<score-partwise><part id=\"P1\"><measure number=\"1\">"
+    "<attributes><divisions>480</divisions><key><fifths>"
+    append fifths number>string append "</fifths>" append
+    mode [ "<mode>" append mode append "</mode>" append ] when
+    "</key><time><beats>4</beats><beat-type>4</beat-type>"
+    append "</time></attributes>" append
+    "<note><pitch><step>C</step><octave>4</octave></pitch>"
+    append "<duration>480</duration><voice>1</voice>" append
+    "<type>quarter</type></note>" append
+    "</measure></part></score-partwise>" append ;
+
+:: key-of ( fifths mode -- triple )
+    fifths mode key-xml musicxml>notation-score :> score
+    score tonic>> step>> score tonic>> semi>> score mode>>
+    3array ;
+
+{ { 28 0 "minor" } } [ -3 "minor" key-of ] unit-test
+{ { 30 4 "dorian" } } [ 2 "dorian" key-of ] unit-test
+{ { 33 9 "major" } } [ 3 "none" key-of ] unit-test
+{ { 28 0 "major" } } [ 0 f key-of ] unit-test
+
+! --- ratio re-derivation: A minor tonic A4 is 5/3 under
+! the C-anchored triadic table, E5 above it 15/8 * 2.
+:: ratio-check ( -- a b )
+    { "<score-partwise><part id=\"P1\"><measure number=\"1\">"
+      "<attributes><divisions>480</divisions>"
+      "<key><fifths>0</fifths><mode>minor</mode></key>"
+      "<time><beats>4</beats><beat-type>4</beat-type></time>"
+      "</attributes>"
+      "<note><pitch><step>A</step><octave>4</octave></pitch>"
+      "<duration>480</duration><voice>1</voice>"
+      "<type>quarter</type></note>"
+      "<note><pitch><step>E</step><octave>5</octave></pitch>"
+      "<duration>480</duration><voice>1</voice>"
+      "<type>quarter</type></note>"
+      "</measure></part></score-partwise>" } concat
+    musicxml>notation-score :> score
+    score tonic>> ratio>>
+    score voices-of first bars>> first events>> second
+    pitch>> ratio>> ;
+
+{ 5/3 5/2 } [ ratio-check ] unit-test
+
+! --- cautionary accidental, pedal, phrase slur, text below,
+! diminuendo closing on a dynamic, plain grace
+: marks-score ( -- score )
+    [ c4 q cautionary-accidental , d4 q pedal-start ,
+      e4 q phrase-slur-start , f4 q phrase-slur-end pedal-end ,
+      barline ,
+      g4 q dim-start , a4 q , b4 q piano , barline ,
+      d5 s grace , c5 h "rit." text-below , ]
+    voice 1array treble-staff 1array <score> { 4 4 } >>time ;
+
+:: marks-check ( -- a b c d e )
+    marks-score :> orig
+    orig roundtrip :> back
+    orig back sounding-eq?
+    orig mark-kinds back mark-kinds =
+    [ c4 q , ] voice 1array treble-staff 1array <score>
+    roundtrip voices-of length 1 =
+    { "<score-partwise><part id=\"P1\"><measure number=\"1\">"
+      "<attributes><divisions>480</divisions></attributes>"
+      "<note><unpitched><display-step>B</display-step>"
+      "<display-octave>4</display-octave></unpitched>"
+      "<duration>480</duration><voice>1</voice>"
+      "<type>quarter</type></note>"
+      "<note><pitch><step>C</step><octave>4</octave></pitch>"
+      "<duration>480</duration><voice>1</voice>"
+      "<type>quarter</type></note>"
+      "</measure></part></score-partwise>" } concat
+    musicxml>notation-score voices-of first bars>> first
+    events>> length 1 =
+    [ "<score-opus/>" musicxml>notation-score ]
+    [ drop t ] recover ;
+
+{ t t t t t } [ marks-check ] unit-test

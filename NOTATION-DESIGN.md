@@ -1,6 +1,6 @@
 # 設計：Factor で音楽を記述する記譜 DSL `music.notation`
 
-状態：設計のみ（2026-12-13）。実装は未開始。
+状態：実装済み（2026-12-13）。著述・射影（LilyPond／MusicXML／ABC／MIDI／発音）・形式・検証に加え、MusicXML から記譜モデルへの入力（`music.notation.from-musicxml`）まで実装し、トルコ行進曲全曲の往復で検証した。各節の「実装済み」注記が現行仕様。
 本書の各論点は、Factor 0.100 上の使い捨て試作で実行検証したうえで
 決めた。試作コードは保存していない。再現に必要な要点は各節に記す。
 
@@ -37,7 +37,9 @@ c4 e. tenuto ,
    楽譜モデル（記譜イベント列：綴り・比・記譜音価・記号・声部・小節）
         │
         ├── >lilypond ──→ 楽譜（描画）
-        └── >sounding ──→ { 開始拍, 比, 拍数 } 列（発音）
+        ├── >musicxml ──→ MusicXML（交換）
+        ├── >sounding ──→ { 開始拍, 比, 拍数 } 列（発音）
+        └── ← musicxml>notation-score ── MusicXML（記譜モデルへ入力）
 ```
 
 - 著述 DSL そのものではなく、引用を実行して得た楽譜モデルが正本。
@@ -388,8 +390,13 @@ music.notation.pitches   生成された音名ワード315個
 music.notation.microtonal 四分音の生成ワード252個
 music.notation           著述（cmn、voice、chord、修飾ワード、正規化）
 music.notation.lilypond  描画射影
+music.notation.musicxml  MusicXML テキスト射影（>musicxml）
 music.notation.abc       ABC テキスト射影（>abc）
+music.notation.midi      MIDI 射影（純正律ピッチベンド）
 music.notation.sounding  発音射影（タイ融合、繰り返し展開）
+music.notation.forms     記譜レベルの形式フォーマッタ・反復折り畳み
+music.notation.from-events  イベント小節 → 記譜モデル
+music.notation.from-musicxml MusicXML → 記譜モデル
 ```
 
 依存は model ← tuning ← pitches ← notation。射影二つは model
@@ -546,6 +553,31 @@ f 96、ff 112）、ヘアピンは次の強弱まで（なければ一段
 - 歌詞（音節の割り当て、メリスマ）。
 - MusicXML／ABC 副出力は実装済みで、既存入力層との往復検証
   付き（トルコ行進曲第1フレーズ 46+46 イベント一致）。
+  MusicXML 入力（`music.notation.from-musicxml`、
+  `musicxml>notation-score`）も実装済み：綴り・声部・譜表・
+  小節（弱起含む）・調号/拍子/音部記号変更・和音・スペーサ
+  休符・タイ・装飾音・連符・反復と volta（repeat-section へ
+  再構成）・強弱/ヘアピン/アーティキュレーション/スラー/
+  フェルマータ/運指/テキスト/ペダル/オッタヴァ・ジャンプ
+  記号・ヘッダを保つ。比はファイルに無いため、最初の調号の
+  主音（fifths＋mode、無ければ長調）の下で triadic 調律表
+  から再導出し、主音の綴りが C 基準の比を保つよう錨を打つ
+  （イ短調の主音 A4 は 5/3）。途中の調号変更は主音文脈を
+  動かさない。検証は `examples/musicxml-import-demo.factor`：
+  トルコ行進曲全曲の往復で発音（右手 801＝771+30、左手 623）・
+  綴りの多重集合・LilyPond 出力が一致し、合成スコア（声部・
+  和音・タイ・三連符・volta・調号/拍子/音部記号変更・
+  オッタヴァ・装飾音・スペーサ・強弱・ヘッダ）も発音・記号・
+  LilyPond が一致し、手書きの MuseScore 風 XML（divisions
+  480、default-x、credit words）も読める。損失：正確な比・
+  調律の選択・基準音高・紙面・PianoStaff/StaffGroup 以外の
+  グループ種別。歌詞・和声・通奏低音・レイアウト・
+  メトロノーム・装飾・グリッサンド・アルペッジョ・移調は
+  無視し、未知要素でも落ちない。連桁は手動記号として入り、
+  direction はその声部の次のイベントへ付き、反復小節線は
+  パート全体に効くため全声部が repeat-section を得る。
+  入れ子連符は合算された一つのグループになり、和音全体の
+  タイは頭ごとのタイとして戻り、無音高音符は時間だけ進める。
   ABC 出力（`>abc`）はヘッダ（X/T/C/M/L/V/K、L:1/8 固定）、
   声部の V: 平坦化、調号＋小節内メモリの臨時記号状態機械、
   和音・連符（入れ子は倍率の等しい区間ごとに平坦化）・

@@ -1,0 +1,1179 @@
+! Factor Music Words -- MusicXML to notation model input.
+!
+! The reverse of music.notation.musicxml: reads score-partwise
+! MusicXML into the canonical notation model, preserving what
+! the event importer (music.musicxml) discards -- spelling,
+! voices, staves, bars, ties, grace notes, tuplets, repeats,
+! key/meter/clef changes, dynamics and other marks, and the
+! score header. A part with several staves becomes a
+! staff-group (PianoStaff when the part is named Piano or has
+! two staves, StaffGroup otherwise); an ungrouped part becomes
+! one staff.
+!
+! MusicXML carries spelling, not the just-intonation ratio.
+! Ratios are re-derived, not recovered: the tonic and mode
+! come from the first part's initial key signature, and every
+! pitch resolves through the triadic tuning table under that
+! tonic (music.notation.tuning spelled). A mid-score key
+! change changes engraving and accidental display only, as in
+! the model generally; it does not move the tonic context.
+! The score header records tuning-name "triadic" and
+! reference 440 as that provenance.
+!
+! Losses and ignored input (unknown elements never crash the
+! import; they are skipped):
+! - exact ratios, tuning choice, reference pitch, paper, and
+!   staff-group kind beyond Piano/StaffGroup are not in the
+!   file and cannot come back;
+! - lyrics, harmony/chord symbols, figured bass, print/layout
+!   elements, credit layout, sound tempo, metronome marks,
+!   ornaments, glissando/slide, arpeggiate, and transposing
+!   instrument transposition are ignored (written pitch is
+!   taken as sounding pitch);
+! - beam begin/end become beam-start/beam-end marks, so an
+!   engraver's automatic beaming imports as manual beaming;
+! - a direction attaches to the next event of its voice (or
+!   staff); direction offset is ignored;
+! - key/meter/clef changes inside a repeat body are kept
+!   only on the collapsed repeat bar (the first measure's);
+! - multi-number time signatures ("3+2") keep the first
+!   number; a key with mode "none" reads as major.
+USING: accessors arrays ascii assocs combinators io.encodings.utf8
+       io.files kernel locals math math.functions math.order math.parser
+       music.notation.model music.notation.tuning namespaces ranges
+       sequences sequences.generalizations sets sorting splitting strings vectors xml xml.data
+       xml.traversal ;
+IN: music.notation.from-musicxml
+
+<PRIVATE
+
+! --- XML helpers ---
+
+: (tag-name) ( tag -- string ) name>> main>> ;
+
+:: (child) ( tag name -- tag/f )
+    tag name tags-named ?first ;
+
+:: (child-text) ( tag name -- string/f )
+    tag name (child) [ children>string ] [ f ] if* ;
+
+:: (child-number) ( tag name -- n/f )
+    tag name (child-text) [ string>number ] [ f ] if* ;
+
+! Decimal text to an exact rational ("0.5" -> 1/2, "-1.5" ->
+! -3/2); plain integers stay integers. Alter elements are
+! decimal, and quarter-tone alters must not become floats.
+:: (decimal>rational) ( string -- rational )
+    string "." split1 :> frac :> whole
+    frac [
+        whole string>number :> w
+        frac string>number 10 frac length ^ / :> f
+        w 0 < whole "-" head? or [ w f - ] [ w f + ] if
+    ] [ string string>number ] if ;
+
+:: (attr) ( tag name -- string/f ) name swap attr ;
+
+:: (attr-number) ( tag name -- n/f )
+    tag name (attr) [ string>number ] [ f ] if* ;
+
+! --- spelling ---
+
+CONSTANT: letter-index
+    H{ { "C" 0 } { "D" 1 } { "E" 2 } { "F" 3 }
+       { "G" 4 } { "A" 5 } { "B" 6 } }
+
+! Tonic pitch for a letter index and alter, octave 4, ratio
+! resolved under a C tonic so that spelled under this tonic
+! reproduces the C-anchored ratios (A minor anchors A4=5/3,
+! as authoring under the default context does).
+:: (tonic-pitch) ( letter alter -- pitch )
+    28 letter + :> step
+    step natural-semi alter + :> semi
+    28 0 1 pitch boa [
+        triadic-tuning [ step semi spelled ] with-tuning
+    ] with-tonic ;
+
+CONSTANT: mode-letter-offsets
+    H{ { "major" 0 } { "ionian" 0 } { "dorian" 1 }
+       { "phrygian" 2 } { "lydian" 3 } { "mixolydian" 4 }
+       { "minor" 5 } { "aeolian" 5 } { "locrian" 6 } }
+CONSTANT: mode-pc-offsets
+    H{ { "major" 0 } { "ionian" 0 } { "dorian" 2 }
+       { "phrygian" 4 } { "lydian" 5 } { "mixolydian" 7 }
+       { "minor" 9 } { "aeolian" 9 } { "locrian" 11 } }
+
+! Key signature from a MusicXML fifths count and mode: the
+! major tonic letter advances four letter steps per fifth,
+! the mode's tonic sits at its letter/pitch-class offset
+! from that major tonic, and alter closes the gap.
+:: (fifths>key) ( fifths mode -- key )
+    mode mode-letter-offsets at [ drop mode ] [ "major" ] if* :> mode'
+    fifths 4 * 7 floored-mod
+    mode' mode-letter-offsets at + 7 floored-mod :> letter
+    fifths 7 * mode' mode-pc-offsets at + 12 floored-mod :> pc
+    pc letter natural-semis nth - :> alter!
+    alter 6 > [ alter 12 - alter! ] when
+    alter -6 < [ alter 12 + alter! ] when
+    letter alter (tonic-pitch) mode' key-signature boa ;
+
+:: (key-element>key) ( key-el -- key )
+    key-el "fifths" (child-number) 0 or
+    key-el "mode" (child-text) "major" or (fifths>key) ;
+
+! Alter the key signature gives each letter (for accidental
+! display reconstruction).
+:: (key-alters) ( fifths -- assoc )
+    H{ } clone :> alters
+    fifths 0 > [
+        "fcgdaeb" fifths head [ 1string 1 swap alters set-at ] each
+    ] when
+    fifths 0 < [
+        "beadgcf" fifths neg head
+        [ 1string -1 swap alters set-at ] each
+    ] when
+    alters ;
+
+CONSTANT: clef-names
+    H{ { "G2" "treble" } { "F4" "bass" } { "C3" "alto" }
+       { "C4" "tenor" } { "C1" "soprano" }
+       { "C2" "mezzo-soprano" } { "F3" "baritone" }
+       { "G1" "french" } { "TAB5" "tab" } }
+
+:: (clef-element>name) ( clef-el -- string )
+    clef-el "sign" (child-text) "G" or
+    clef-el "line" (child-text) "2" or append
+    clef-names at "treble" or ;
+
+! --- durations ---
+
+CONSTANT: type-durations
+    H{ { "long" 4 } { "breve" 2 } { "whole" 1 }
+       { "half" 1/2 } { "quarter" 1/4 } { "eighth" 1/8 }
+       { "16th" 1/16 } { "32nd" 1/32 } { "64th" 1/64 }
+       { "128th" 1/128 } { "256th" 1/256 } }
+
+! Notated duration from type and dots, or f when the note
+! carries no usable type.
+:: (type-duration) ( note -- duration/f )
+    note "type" (child-text) type-durations at [
+        note "dot" tags-named length :> dots
+        2 1 2 dots ^ / - *
+    ] [ f ] if* ;
+
+! Time-modification as { actual normal }, or f.
+:: (time-modification) ( note -- pair/f )
+    note "time-modification" (child) [
+        dup "actual-notes" (child-number) 1 or
+        swap "normal-notes" (child-number) 1 or 2array
+    ] [ f ] if* ;
+
+! --- parse state ---
+! One part is parsed measure by measure. A measure-info
+! holds, per voice key "staff:voice", the wrapped events
+! { event time-modification tuplet-start tuplet-stop }
+! (wrapping is tuplet grouping metadata, stripped later),
+! the attributes declared in the measure, its barlines,
+! jump signs, and whether it is implicit (pickup).
+TUPLE: barline-info repeat times endings ending-type ;
+TUPLE: measure-info events key time clefs left right jumps
+       implicit ;
+TUPLE: voice-info staff voice stem ;
+TUPLE: part-info name measures voices voice-order staves ;
+
+:: (voice-key) ( staff voice -- string )
+    staff number>string ":" append voice number>string append ;
+
+:: (state-get) ( state key -- value ) key state at ;
+:: (state-set) ( value key state -- ) value key state set-at ;
+
+:: (register-voice) ( state staff voice -- key )
+    staff voice (voice-key) :> key
+    key state "voices" (state-get) key? not [
+        staff voice f voice-info boa
+        key state "voices" (state-get) set-at
+        key state "voice-order" (state-get) push
+    ] when
+    key ;
+
+:: (measure-events) ( state key -- vector )
+    state "measure-events" (state-get) :> events
+    key events at [ ] [
+        V{ } clone dup key events set-at
+    ] if* ;
+
+:: (pending-vector) ( state key -- vector )
+    state "pending" (state-get) :> pending
+    key pending at [ ] [
+        V{ } clone dup key pending set-at
+    ] if* ;
+
+:: (add-pending) ( state key mark -- )
+    mark state key (pending-vector) push ;
+
+! Pending direction marks for an event: exact voice, then
+! staff wildcard, voice wildcard, global. A wedge stop
+! followed by a dynamic in the same batch is dropped (the
+! dynamic closes the hairpin, as in the model); otherwise
+! it becomes cresc-end/dim-end from the open wedge kind.
+:: (take-pending) ( state staff voice -- marks )
+    state "pending" (state-get) :> pending
+    staff voice (voice-key)
+    staff number>string ":*" append
+    "*:" voice number>string append "*:*" 4array
+    [| key | key pending at [ >array ] [ { } ] if*
+             V{ } clone key pending set-at ]
+    map concat :> marks
+    marks [ kind>> dynamic-kinds member? ] any? :> dynamic?
+    marks [| mark |
+        mark kind>> "wedge-stop" = [
+            dynamic? [ f ] [
+                mark value>> "crescendo" = "cresc-end" "dim-end" ?
+                <mark>
+            ] if
+        ] [ mark ] if
+    ] map sift ;
+
+! --- attributes ---
+
+:: (parse-attributes) ( state measure tag -- )
+    tag "divisions" (child-number) [
+        "divisions" state (state-set)
+    ] when*
+    tag "staves" (child-number) [
+        state "staves" (state-get) max "staves" state (state-set)
+    ] when*
+    tag "key" (child) [
+        (key-element>key) :> key
+        measure key >>key drop
+        key "key" state (state-set)
+    ] when*
+    tag "time" (child) [
+        dup "beats" (child-text) "4" or "+" split1 drop
+        string>number 4 or
+        swap "beat-type" (child-number) 4 or 2array :> time
+        time valid-time-signature? [
+            measure time >>time drop
+            time "time" state (state-set)
+        ] when
+    ] when*
+    tag "clef" tags-named [| clef-el |
+        clef-el "number" attr string>number 1 or :> staff
+        clef-el (clef-element>name) :> name
+        name staff measure clefs>> set-at
+        name staff state "clefs" (state-get) set-at
+        staff state "staves" (state-get) max
+        "staves" state (state-set)
+    ] each ;
+
+! --- barlines and jumps ---
+
+:: (ending-numbers) ( string -- seq )
+    string "," split [ "-" split1
+        [ string>number ] bi@ dup [
+            [a..b] >array
+        ] [ drop 1array ] if
+    ] map concat sift ;
+
+:: (parse-barline) ( measure tag -- )
+    tag "repeat" (child) :> repeat-el
+    tag "ending" (child) :> ending-el
+    repeat-el [ "direction" attr ] [ f ] if*
+    repeat-el [ "times" attr string>number ] [ f ] if*
+    ending-el [ "number" attr "" or (ending-numbers) ]
+              [ { } ] if*
+    ending-el [ "type" attr ] [ f ] if*
+    barline-info boa :> info
+    tag "location" attr "left" =
+    [ measure info >>left ] [ measure info >>right ] if drop ;
+
+CONSTANT: jump-words
+    H{ { "Fine" "fine" } { "To Coda" "to-coda" }
+       { "D.C. al Fine" "dc-al-fine" }
+       { "D.C. al Coda" "dc-al-coda" }
+       { "D.S. al Fine" "ds-al-fine" }
+       { "D.S. al Coda" "ds-al-coda" } }
+
+:: (jump-kind-of) ( direction words -- kind/f )
+    direction "direction-type" (child) :> dtype
+    dtype "segno" (child) [ "segno" ] [
+    dtype "coda" (child) [ "coda" ] [
+    words jump-words at [ ] [
+    direction "sound" (child) [
+        dup "fine" attr [ drop "fine" ] [
+        dup "tocoda" attr [ drop "to-coda" ] [
+        dup "segno" attr [ drop "segno" ] [
+        dup "coda" attr [ drop "coda" ] [
+        dup "dalsegno" attr [ drop "ds-al-fine" ] [
+        "dacapo" attr [ "dc-al-fine" ] [ f ] if
+        ] if ] if ] if ] if ] if
+    ] [ f ] if*
+    ] if* ] if ] if ;
+
+! --- directions ---
+
+CONSTANT: dynamic-names
+    H{ { "ppp" "pp" } { "pp" "pp" } { "p" "p" }
+       { "mp" "mp" } { "mf" "mf" } { "f" "f" }
+       { "ff" "ff" } { "fff" "ff" } { "sfz" "sfz" }
+       { "sf" "sfz" } { "rfz" "sfz" } }
+
+:: (direction-target) ( tag -- staff voice key )
+    tag "staff" (child-number) :> staff
+    tag "voice" (child-number) :> voice
+    staff voice and [ staff voice staff voice (voice-key) ] [
+    staff [ staff 0 staff number>string ":*" append ] [
+    voice [ 0 voice "*:" voice number>string append ] [
+        0 0 "*:*"
+    ] if ] if ] if ;
+
+:: (parse-direction) ( state measure tag -- )
+    tag "direction-type" (child) :> dtype
+    dtype [ ] [ tag ] if* :> dtype
+    dtype "words" tags-named
+    [ children>string ] map " " join :> words
+    tag words (jump-kind-of) :> jump
+    jump [
+        jump measure jumps>> push
+    ] [
+        tag (direction-target) :> key :> voice :> staff
+        staff 0 > voice 0 > and
+        [ state staff voice (register-voice) drop ] when
+        dtype children-tags [| el |
+            el (tag-name) :> name
+            {
+                { [ name "dynamics" = ]
+                  [ el children-tags ?first [
+                        (tag-name) dynamic-names at [
+                            <mark> state key rot (add-pending)
+                        ] when*
+                    ] when* ] }
+                { [ name "wedge" = ]
+                  [ el "type" attr :> type
+                    type "stop" = [
+                        key state "wedge" (state-get) at
+                        "crescendo" or :> open
+                        f key state "wedge" (state-get) set-at
+                        "wedge-stop" open <mark-value>
+                        state key rot (add-pending)
+                    ] [
+                        type key state "wedge" (state-get) set-at
+                        type "crescendo" = "cresc-start"
+                        "dim-start" ? <mark>
+                        state key rot (add-pending)
+                    ] if ] }
+                { [ name "octave-shift" = ]
+                  [ el "type" attr :> type
+                    type "stop" = [
+                        0 key state "ottava" (state-get) set-at
+                        "ottava-end" <mark>
+                        state key rot (add-pending)
+                    ] [
+                        el "size" attr string>number 8 or :> size
+                        size 8 = 1 size 15 = 2 3 ? ? :> mag
+                        type "up" = mag mag neg ? :> level
+                        level key state "ottava" (state-get) set-at
+                        "ottava-start" level <mark-value>
+                        state key rot (add-pending)
+                    ] if ] }
+                { [ name "pedal" = ]
+                  [ el "type" attr :> type
+                    type "start" = type "change" = or [
+                        type "change" = [
+                            "pedal-end" <mark>
+                            state key rot (add-pending)
+                        ] when
+                        "pedal-start" <mark>
+                        state key rot (add-pending)
+                    ] [
+                        "pedal-end" <mark>
+                        state key rot (add-pending)
+                    ] if ] }
+                { [ name "words" = ]
+                  [ ] }
+                { [ name "rehearsal" = ]
+                  [ "text" el children>string "above" mark boa
+                    state key rot (add-pending) ] }
+                [ ]
+            } cond
+        ] each
+        words empty? not [
+            "text" words
+            tag "placement" attr "below" = "below" "above" ?
+            mark boa state key rot (add-pending)
+        ] when
+    ] if ;
+
+! --- notes ---
+
+CONSTANT: articulation-names
+    H{ { "accent" "accent" } { "strong-accent" "marcato" }
+       { "staccato" "staccato" } { "tenuto" "tenuto" } }
+
+! Marks from one note's notations element, plus tuplet
+! start/stop flags. Tie stop is not a model mark (the tie
+! mark sits on the first note); tied start is.
+:: (notation-marks) ( note -- marks tuplet-start tuplet-stop )
+    V{ } clone :> marks f :> tstart! f :> tstop!
+    note "notations" tags-named [| notations |
+        notations children-tags [| el |
+            el (tag-name) :> name
+            {
+                { [ name "tied" = ]
+                  [ el "type" attr "start" =
+                    [ "tie" <mark> marks push ] when ] }
+                { [ name "slur" = ]
+                  [ el "number" attr "2" = "phrase-slur" "slur" ?
+                    el "type" attr "start" = "-start" "-end" ?
+                    append <mark> marks push ] }
+                { [ name "tuplet" = ]
+                  [ el "type" attr "start" =
+                    [ t tstart! ] [ t tstop! ] if ] }
+                { [ name "articulations" = ]
+                  [ el children-tags [| art |
+                        art (tag-name) articulation-names at [
+                            <mark> marks push
+                        ] when*
+                    ] each ] }
+                { [ name "fermata" = ]
+                  [ "fermata" <mark> marks push ] }
+                { [ name "technical" = ]
+                  [ el "fingering" (child-text) [
+                        string>number [
+                            "fingering" swap <mark-value>
+                            marks push
+                        ] when*
+                    ] when* ] }
+                [ ]
+            } cond
+        ] each
+    ] each
+    marks >array tstart tstop ;
+
+:: (beam-marks) ( note -- marks )
+    note "beam" tags-named
+    [ "number" attr dup [ "1" = ] [ drop t ] if ] filter
+    [ children>string ] map :> beams
+    V{ } clone :> marks
+    "begin" beams member?
+    [ "beam-start" <mark> marks push ] when
+    "end" beams member?
+    [ "beam-end" <mark> marks push ] when
+    marks >array ;
+
+! Apply deferred accidental-memory updates (chord heads are
+! judged against the pre-chord memory, then update in bulk).
+:: (apply-acc-pending) ( state -- )
+    state "acc-pending" (state-get) :> pending
+    pending [| key alter |
+        alter key state "acc-memory" (state-get) set-at
+    ] assoc-each
+    pending clear-assoc ;
+
+! Accidental mark for a pitch, or f: cautionary when the
+! element says so, forced when an accidental prints where
+! key signature plus bar memory already imply the alter.
+:: (accidental-mark) ( state staff pitch note -- mark/f )
+    note "accidental" (child) [
+        "cautionary" attr "yes" = [
+            "cautionary-accidental" <mark>
+        ] [
+            staff number>string ":" append
+            pitch step>> number>string append :> mem-key
+            mem-key state "acc-memory" (state-get) at [
+            ] [
+                state "key" (state-get) key-fifths (key-alters)
+                pitch pitch-letter of 0 or
+            ] if* :> expected
+            pitch pitch-alter expected =
+            [ "forced-accidental" <mark> ] [ f ] if
+        ] if
+    ] [ f ] if* ;
+
+:: (remember-accidental) ( state staff pitch -- )
+    pitch pitch-alter
+    staff number>string ":" append
+    pitch step>> number>string append
+    state "acc-pending" (state-get) set-at ;
+
+! Sounding pitch from a pitch element under the voice's
+! ottava level (the file writes the displayed pitch).
+:: (note-pitch) ( state key pitch-el -- pitch )
+    pitch-el "step" (child-text) "C" or >upper
+    letter-index at 0 or :> letter
+    pitch-el "octave" (child-number) 4 or :> octave
+    pitch-el "alter" (child-text)
+    [ (decimal>rational) ] [ 0 ] if* :> alter
+    key state "ottava" (state-get) at 0 or :> level
+    octave 7 * letter + level 7 * + :> step
+    octave 7 * letter + natural-semi alter + level 12 * +
+    :> semi
+    state "tonic" (state-get) [
+        triadic-tuning [ step semi spelled ] with-tuning
+    ] with-tonic ;
+
+! Insert a spacer rest for a time gap in this voice.
+:: (add-gap) ( state key staff voice gap forward? -- )
+    gap 0 > [
+        state staff voice (take-pending) :> marks
+        marks "spacer" <mark> suffix
+        forward? [ "forward-spacer" <mark> suffix ] when
+        gap state "divisions" (state-get) / 4 /
+        swap rest-event boa
+        1array { f f f } append
+        state key (measure-events) push
+    ] when ;
+
+:: (parse-note) ( state measure tag -- )
+    tag "voice" (child-number) 1 or :> voice
+    tag "staff" (child-number) 1 or :> staff
+    state staff voice (register-voice) :> key
+    staff state "staves" (state-get) max
+    "staves" state (state-set)
+    tag "stem" (child-text) :> stem
+    stem stem "none" = not and [
+        key state "voices" (state-get) at stem>>
+        [ key state "voices" (state-get) at stem >>stem drop ]
+        unless
+    ] when
+    tag "chord" (child) :> chord-el
+    tag "grace" (child) :> grace-el
+    state "cursor" (state-get) :> cursor
+    key state "voice-cursors" (state-get) at 0 or :> vcursor
+    chord-el grace-el or not cursor vcursor > and [
+        state key staff voice cursor vcursor - f (add-gap)
+    ] when
+    tag "duration" (child-number) 0 or :> units
+    tag (type-duration) :> typed
+    tag (time-modification) :> tm
+    typed [
+    ] [
+        units state "divisions" (state-get) / 4 /
+        tm [ first2 / * ] when*
+    ] if* :> duration
+    state staff voice (take-pending) :> pending
+    tag (notation-marks) :> tstop :> tstart :> nmarks
+    tag (beam-marks) :> bmarks
+    tag "pitch" (child) :> pitch-el
+    tag "rest" (child) :> rest-el
+    pitch-el [
+        chord-el [ state (apply-acc-pending) ] unless
+        state key pitch-el (note-pitch) :> pitch
+        state staff pitch tag (accidental-mark) :> acc-mark
+        state staff pitch (remember-accidental)
+        grace-el [
+            "grace" grace-el "slash" attr "yes" =
+            [ "acciaccatura" ] [ f ] if <mark-value>
+        ] [ f ] if :> gmark
+        pending nmarks append bmarks append
+        acc-mark [ suffix ] when*
+        gmark [ suffix ] when* :> marks
+        chord-el [
+            key state "last" (state-get) at :> last
+            last [
+                last second last first nth :> wrapped
+                wrapped first :> event
+                event note-event? [
+                    event pitch>> event marks>>
+                    last third tail note-head boa
+                    pitch marks note-head boa 2array
+                    event duration>>
+                    event marks>> last third head
+                    chord-event boa :> chord
+                    chord 1array wrapped rest append
+                    last second last first set-nth
+                ] [
+                    event dup heads>> pitch marks note-head boa
+                    suffix >>heads drop
+                    event dup marks>> pending append >>marks drop
+                ] if
+            ] [
+                pitch duration marks note-event boa
+                tm tstart tstop 4array :> wrapped
+                state key (measure-events) :> events
+                wrapped events push
+                events events length 1 - 2array
+                key state "last" (state-get) set-at
+            ] if
+        ] [
+            pitch duration marks note-event boa
+            tm tstart tstop 4array :> wrapped
+            state key (measure-events) :> events
+            wrapped events push
+            events events length 1 - pending length 3array
+            key state "last" (state-get) set-at
+        ] if
+    ] [
+        rest-el [
+            pending nmarks append bmarks append :> marks!
+            tag "print-object" attr "no" = [
+                marks "spacer" <mark> suffix marks!
+            ] when
+            duration marks rest-event boa
+            tm tstart tstop 4array :> wrapped
+            state key (measure-events) :> events
+            wrapped events push
+            events events length 1 - pending length 3array
+            key state "last" (state-get) set-at
+        ] [
+            ! unpitched and other note kinds: time passes,
+            ! nothing enters the model
+            f key state "last" (state-get) set-at
+        ] if
+    ] if
+    grace-el chord-el or not [
+        cursor units + :> new-cursor
+        new-cursor "cursor" state (state-set)
+        new-cursor key state "voice-cursors" (state-get) set-at
+    ] when ;
+
+:: (parse-forward) ( state tag -- )
+    tag "duration" (child-number) 0 or :> units
+    tag "voice" (child-number) :> voice
+    tag "staff" (child-number) :> staff
+    voice staff and [
+        state staff voice (register-voice) :> key
+        key state "voice-cursors" (state-get) at 0 or :> vcursor
+        state "cursor" (state-get) :> cursor
+        state key staff voice
+        cursor units + vcursor - t (add-gap)
+        cursor units + key
+        state "voice-cursors" (state-get) set-at
+    ] when
+    state "cursor" (state-get) units +
+    "cursor" state (state-set) ;
+
+:: (parse-backup) ( state tag -- )
+    state "cursor" (state-get)
+    tag "duration" (child-number) 0 or -
+    0 max "cursor" state (state-set) ;
+
+! Tuplet grouping over wrapped events: a run sharing one
+! time-modification (actual != normal), bounded by tuplet
+! start/stop notations when present. Nested tuplets arrive
+! as one combined modification and become one group.
+:: (group-tuplets) ( wrapped -- events )
+    V{ } clone :> out
+    0 :> i!
+    wrapped length :> n
+    [ i n < ] [
+        i wrapped nth :> w
+        w second :> tm
+        tm [ first2 = ] [ f ] if* :> plain-tm?
+        w first grace-event? tm not or plain-tm? or [
+            w first out push i 1 + i!
+        ] [
+            V{ } clone :> group
+            f :> stopped!
+            [ i n < stopped not and ] [
+                i wrapped nth :> w2
+                w2 second tm = w2 first grace-event? not and [
+                    w2 first group push
+                    i 1 + i!
+                    w2 fourth [
+                        ! stop flags repeat over the last
+                        ! sub-group of a nested tuplet: keep
+                        ! going while the next event also stops
+                        i n < [
+                            i wrapped nth fourth not stopped!
+                        ] [ t stopped! ] if
+                    ] when
+                ] [ t stopped! ] if
+            ] while
+            group >array tm second tm first /
+            tm first number>string "/" append
+            tm second number>string append
+            tuplet-group boa out push
+        ] if
+    ] while
+    out >array ;
+
+! Strip trailing forward-padding spacers and the internal
+! forward-spacer mark from the rest.
+! Notations the exporter duplicates onto every chord head
+! (event-level slur, articulations, ...) come back as head
+! marks; marks common to all heads move back to the event.
+! Ties stay on the heads: an event-level chord tie and
+! per-head ties export identically, and head ties are the
+! form the from-events conversion produces.
+:: (finalize-chord) ( event -- event' )
+    event chord-event? [
+        event heads>> :> heads
+        heads first marks>> [| mark |
+            mark kind>> "tie" = not
+            heads [ marks>> mark swap member? ] all? and
+        ] filter :> common
+        common empty? [ event ] [
+            heads [| head |
+                head clone
+                head marks>> common diff >>marks
+            ] map event duration>>
+            event marks>> common append
+            chord-event boa
+        ] if
+    ] [ event ] if ;
+
+:: (clean-events) ( events -- events' )
+    events >array :> evts!
+    [ evts empty? not
+      evts last spacer-event? and
+      evts last marks>> "forward-spacer" has-mark? and ] [
+        evts but-last evts!
+    ] while
+    evts [| event! |
+        event (finalize-chord) event!
+        event rest-event? [
+            event clone
+            event marks>>
+            [ kind>> "forward-spacer" = not ] filter >>marks
+        ] [ event ] if
+    ] map ;
+
+:: (parse-measure) ( state tag -- measure )
+    H{ } clone f f H{ } clone f f V{ } clone
+    tag "implicit" attr "yes" =
+    measure-info boa :> measure
+    measure events>> "measure-events" state (state-set)
+    0 "cursor" state (state-set)
+    H{ } clone "voice-cursors" state (state-set)
+    H{ } clone "last" state (state-set)
+    H{ } clone "acc-memory" state (state-set)
+    H{ } clone "acc-pending" state (state-set)
+    tag children-tags [| child |
+        child (tag-name) :> name
+        {
+            { [ name "note" = ]
+              [ state measure child (parse-note) ] }
+            { [ name "backup" = ] [ state child (parse-backup) ] }
+            { [ name "forward" = ]
+              [ state child (parse-forward) ] }
+            { [ name "attributes" = ]
+              [ state measure child (parse-attributes) ] }
+            { [ name "direction" = ]
+              [ state measure child (parse-direction) ] }
+            { [ name "barline" = ]
+              [ measure child (parse-barline) ] }
+            { [ name "sound" = ]
+              [ child "fine" attr [ "fine" ] [
+                child "tocoda" attr [ "to-coda" ] [
+                child "segno" attr [ "segno" ] [
+                child "coda" attr [ "coda" ] [
+                child "dalsegno" attr [ "ds-al-fine" ] [
+                child "dacapo" attr [ "dc-al-fine" ] [ f ] if
+                ] if ] if ] if ] if ] if
+                [ measure jumps>> push ] when* ] }
+            [ ]
+        } cond
+    ] each
+    measure events>> [| key wrapped |
+        wrapped >array (group-tuplets) (clean-events)
+        key measure events>> set-at
+    ] assoc-each
+    measure ;
+
+! --- repeat reconstruction ---
+! Barlines are part-wide; each voice collapses the same
+! measure ranges into repeat-section bars, so voices stay
+! aligned. A repeat body or ending spanning measures joins
+! them with barline markers, the inverse of the exporter.
+
+:: (forward-at?) ( measures i -- ? )
+    i measures nth left>> [
+        repeat>> "forward" =
+    ] [ f ] if*
+    i 0 > [
+        i 1 - measures nth right>> [
+            repeat>> "forward" = or
+        ] when*
+    ] when ;
+
+:: (backward-at?) ( measures i -- ? )
+    i measures nth right>> [
+        repeat>> "backward" =
+    ] [ f ] if* ;
+
+:: (ending-start-at?) ( measures i -- ? )
+    i measures nth left>> [
+        ending-type>> "start" =
+    ] [ f ] if*
+    i 0 > [
+        i 1 - measures nth right>> [
+            ending-type>> "start" = or
+        ] when*
+    ] when ;
+
+:: (ending-stop-at?) ( measures i -- ? )
+    i measures nth right>> [
+        ending-type>> "stop" =
+    ] [ f ] if* ;
+
+:: (ending-numbers-at) ( measures i -- seq )
+    i measures nth left>> :> left
+    left left endings>> empty? not and [
+        left endings>>
+    ] [
+        i 0 > [
+            i 1 - measures nth right>> :> right
+            right right endings>> empty? not and [
+                right endings>>
+            ] [ { 1 } ] if
+        ] [ { 1 } ] if
+    ] if ;
+
+DEFER: (build-bars)
+
+:: (flatten-bars) ( bars -- events )
+    bars [ events>> ] map
+    { } [| acc events |
+        acc empty? [ events ] [
+            acc barline-marker new suffix events append
+        ] if
+    ] reduce >array ;
+
+:: (range-events) ( measures bars lo hi jumps? -- events )
+    measures bars lo hi jumps? f (build-bars) (flatten-bars) ;
+
+:: (collapsed-bar) ( bars lo hi jumps measures -- bar )
+    lo bars nth clone :> bar
+    jumps [
+        hi lo - 1 + <iota> [ lo + measures nth jumps>> ] map
+        concat >array sift :> kinds
+        kinds empty? not [
+            bar attributes>> [ clone ] [ H{ } clone ] if*
+            :> attrs
+            kinds "jumps" attrs set-at
+            bar attrs >>attributes drop
+        ] when
+    ] when
+    bar ;
+
+! Find a repeat starting at i: { kind body-end alt-ranges
+! times next-index } or f. kind is "plain" or "volta";
+! alt-ranges are { lo hi count } triples.
+:: (find-repeat) ( measures i hi implicit? -- spec/f )
+    i measures swap (forward-at?) implicit? or not [ f ] [
+        f :> spec!
+        i :> j!
+        [ j hi < spec not and ] [
+            j i > j measures swap (forward-at?) and [
+                ! a later forward start: bars before it are plain
+                hi j! f spec!
+            ] [
+                j measures swap (ending-start-at?) j i > and [
+                    ! volta: body i..j-1, then endings
+                    V{ } clone :> alts
+                    j :> e!
+                    [ e hi < e measures swap
+                      (ending-start-at?) and ] [
+                        e measures swap (ending-numbers-at)
+                        length 1 max :> count
+                        e :> e-start
+                        [ e hi <
+                          e measures swap (ending-stop-at?) not
+                          e 1 + hi <
+                          e 1 + measures swap
+                          (ending-start-at?) not and and and ] [
+                            e 1 + e!
+                        ] while
+                        e-start e count 3array alts push
+                        e 1 + e!
+                    ] while
+                    alts empty? not [
+                        "volta" j 1 - alts >array f e 5 narray spec!
+                    ] when
+                    hi j!
+                ] [
+                    j measures swap (backward-at?) [
+                        j measures nth right>> times>> 2 or
+                        1 max :> times
+                        "plain" j { } times j 1 + 5 narray spec!
+                    ] [
+                        j 1 + j!
+                    ] if
+                ] if
+            ] if
+        ] while
+        spec
+    ] if ;
+
+! span? is f when recursing into a repeat body or ending:
+! a repeat spanning the whole range there is the one being
+! built, not a nested one.
+:: (build-bars) ( measures bars lo hi jumps? span? -- bars' )
+    V{ } clone :> out
+    lo :> i!
+    t :> implicit-allowed!
+    [ i hi < ] [
+        measures i hi implicit-allowed (find-repeat) :> spec!
+        spec span? not and i lo = and [
+            4 spec nth hi = [ f spec! ] when
+        ] when
+        spec [
+            spec first :> kind
+            spec second :> body-end
+            spec third :> alts
+            spec 3 swap nth :> times
+            4 spec nth :> next
+            measures bars i body-end 1 + jumps?
+            (range-events) :> body
+            kind "volta" = [
+                alts [| alt |
+                    measures bars alt first alt second 1 +
+                    jumps? (range-events) :> alt-events
+                    alt third alt-events <repetition>
+                ] map concat >array
+            ] [
+                times { } <repetition> >array
+            ] if :> alternatives
+            body alternatives repeat-section boa 1array
+            bars i next 1 - jumps? measures
+            (collapsed-bar) clone swap >>events out push
+            next i! t implicit-allowed!
+        ] [
+            i bars nth clone :> plain-bar
+            jumps? [
+                i measures nth jumps>> >array sift :> kinds
+                kinds empty? not [
+                    plain-bar attributes>>
+                    [ clone ] [ H{ } clone ] if* :> attrs
+                    kinds "jumps" attrs set-at
+                    plain-bar attrs >>attributes drop
+                ] when
+            ] when
+            plain-bar out push
+            i 1 + i! f implicit-allowed!
+        ] if
+    ] while
+    out >array ;
+
+! --- part and score assembly ---
+
+:: (initial-attributes) ( part-el -- key time )
+    part-el children-tags [ (tag-name) "measure" = ] filter
+    ?first [
+        "attributes" tags-named ?first [
+            dup "key" (child) [
+                (key-element>key)
+            ] [ 0 "major" (fifths>key) ] if*
+            swap "time" (child) [
+                dup "beats" (child-text) "4" or "+" split1 drop
+                string>number 4 or
+                swap "beat-type" (child-number) 4 or 2array
+            ] [ f ] if*
+        ] [ 0 "major" (fifths>key) f ] if*
+    ] [ 0 "major" (fifths>key) f ] if* ;
+
+:: (new-part-state) ( tonic -- state )
+    H{ } clone :> state
+    1 "divisions" state (state-set)
+    0 "major" (fifths>key) "key" state (state-set)
+    f "time" state (state-set)
+    H{ } clone "clefs" state (state-set)
+    1 "staves" state (state-set)
+    tonic "tonic" state (state-set)
+    H{ } clone "ottava" state (state-set)
+    H{ } clone "wedge" state (state-set)
+    H{ } clone "pending" state (state-set)
+    H{ } clone "voices" state (state-set)
+    V{ } clone "voice-order" state (state-set)
+    state ;
+
+! Change attributes per measure: declared key/time/clef
+! values that differ from the state in force. Measure 0
+! declarations are initial, except in later parts where a
+! key/time differing from the score's is a bar-0 change.
+:: (measure-changes) ( measures score-key score-time first-part?
+                       -- changes )
+    score-key :> current-key!
+    score-time :> current-time!
+    H{ } clone :> current-clefs
+    measures [| measure index |
+        H{ } clone :> change
+        measure key>> :> key
+        key [
+            index 0 = first-part? and [
+                key current-key!
+            ] [
+                key current-key key=? not [
+                    key "key" change set-at
+                ] when
+                key current-key!
+            ] if
+        ] when
+        measure time>> :> time
+        time [
+            index 0 = first-part? and [
+                time current-time!
+            ] [
+                time current-time = not [
+                    time "time" change set-at
+                ] when
+                time current-time!
+            ] if
+        ] when
+        H{ } clone :> clef-changes
+        measure clefs>> [| staff clef |
+            staff current-clefs at :> existing
+            index 0 > existing clef = not and [
+                clef staff clef-changes set-at
+            ] when
+            clef staff current-clefs set-at
+        ] assoc-each
+        clef-changes assoc-empty? not [
+            clef-changes "clefs" change set-at
+        ] when
+        change
+    ] map-index ;
+
+:: (bar-attributes) ( change staff -- attributes/f )
+    H{ } clone :> attrs
+    "key" change at [ "key" attrs set-at ] when*
+    "time" change at [ "time" attrs set-at ] when*
+    "clefs" change at [
+        staff swap at [ "clef" attrs set-at ] when*
+    ] when*
+    attrs assoc-empty? [ f ] [ attrs ] if ;
+
+:: (part-voices) ( part measures changes jumps? -- voices )
+    part voices>> :> registry
+    part staves>> :> staff-count
+    jumps? :> jumps-pending!
+    staff-count <iota> [| s |
+        s 1 + :> staff
+        part voice-order>> [
+            registry at staff>> staff =
+        ] filter :> keys
+        keys empty? [
+            { f } 
+        ] [
+            keys
+        ] if [| key |
+            key [
+                key registry at :> info
+                measures [| measure index |
+                    key measure events>> at { } or
+                    index changes nth staff (bar-attributes)
+                    bar boa
+                ] map-index :> plain
+                measures plain 0 measures length
+                jumps-pending dup [ f jumps-pending! ] when t
+                (build-bars) info stem>> voice-part boa
+            ] [
+                f
+            ] if
+        ] map
+    ] map :> by-staff
+    ! fill empty staves with empty voices matching the
+    ! collapsed bar count and attributes of a sibling voice
+    by-staff concat sift ?first :> sibling
+    by-staff [| voices |
+        voices [| voice |
+            voice [ voice ] [
+                sibling [
+                    sibling bars>> [| sibling-bar |
+                        { } sibling-bar attributes>> bar boa
+                    ] map f voice-part boa
+                ] [
+                    measures [ drop { } f bar boa ] map
+                    f voice-part boa
+                ] if
+            ] if
+        ] map
+    ] map ;
+
+:: (parse-part) ( part-el name tonic score-key score-time
+                  first-part? -- part-info staves-items )
+    tonic (new-part-state) :> state
+    part-el children-tags [ (tag-name) "measure" = ] filter
+    [ state swap (parse-measure) ] map :> measures
+    state "staves" (state-get) :> staff-count
+    measures score-key score-time first-part?
+    (measure-changes) :> changes
+    name measures state "voices" (state-get)
+    state "voice-order" (state-get) staff-count part-info boa :> part
+    part measures changes first-part? (part-voices) :> by-staff
+    measures ?first [ clefs>> ] [ H{ } clone ] if* :> clefs
+    by-staff [| voices index |
+        index 1 + clefs at
+        [ ] [ index 0 = "treble" "bass" ? ] if*
+        voices staff boa
+    ] map-index :> staves
+    part
+    staff-count 1 > [
+        name "Piano" = staff-count 2 = or
+        "PianoStaff" "StaffGroup" ? staves
+        staff-group boa 1array
+    ] [ staves ] if ;
+
+:: (part-names) ( root -- assoc )
+    H{ } clone :> names
+    root "part-list" (child) [
+        "score-part" tags-named [| score-part |
+            score-part "part-name" (child-text) [
+                score-part "id" attr names set-at
+            ] when*
+        ] each
+    ] when*
+    names ;
+
+:: (header-text) ( root -- title composer opus )
+    root "work" (child) :> work
+    work [ "work-title" (child-text) ] [ f ] if*
+    root "movement-title" (child-text) or :> title!
+    work [ "work-number" (child-text) ] [ f ] if* :> opus
+    root "identification" (child) [
+        "creator" tags-named
+        dup [ "type" attr "composer" = ] filter ?first
+        swap ?first or [ children>string ] [ f ] if*
+    ] [ f ] if* :> composer
+    title [
+        root "credit" tags-named
+        [ "credit-words" tags-named ] map concat
+        ?first [ children>string title! ] when*
+    ] unless
+    title composer opus ;
+
+:: (pickup-duration) ( part time -- duration/f )
+    part measures>> ?first [
+        dup implicit>> [
+            events>> values
+            [ [ event-duration ] map sum ] map
+            dup empty? [ drop 0 ] [ supremum ] if :> longest
+            longest 0 > time
+            [ longest time time-signature-duration < ]
+            [ t ] if and [ longest ] [ f ] if
+        ] [ drop f ] if
+    ] [ f ] if* ;
+
+:: (doc>notation-score) ( doc -- score )
+    doc body>> :> root
+    root (tag-name) "score-partwise" =
+    [ "not a score-partwise MusicXML document" throw ] unless
+    root children-tags [ (tag-name) "part" = ] filter :> parts
+    parts empty? [ "no parts in MusicXML document" throw ] when
+    parts first (initial-attributes) :> score-time :> score-key
+    root (part-names) :> names
+    root (header-text) :> opus :> composer :> title
+    V{ } clone :> parsed
+    parts [| part-el index |
+        part-el part-el "id" attr names at
+        score-key tonic>> score-key score-time index 0 =
+        (parse-part) 2array parsed push
+    ] each-index
+    parsed [ second ] map concat :> items
+    parsed first first score-time (pickup-duration) :> partial
+    score-key tonic>> score-key mode>> "triadic" 440
+    score-time { 4 4 } or partial items title composer opus f
+    score boa ;
+
+PRIVATE>
+
+! musicxml>notation-score reads score-partwise MusicXML
+! text into the notation model, preserving spelling,
+! voices, staves, bars, marks and repeats. Ratios are
+! re-derived under the initial key's tonic with the triadic
+! tuning table; see the file header for losses.
+: musicxml>notation-score ( string -- score )
+    string>xml (doc>notation-score) ;
+
+: musicxml-file>notation-score ( path -- score )
+    utf8 file-contents musicxml>notation-score ;
