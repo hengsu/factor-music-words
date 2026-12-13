@@ -222,14 +222,34 @@ PRIVATE>
     beats beat-type 2array check-time-signature
     time-change-marker boa ;
 
-! clef-change declares a new clef for this staff from the
-! bar it heads: "bass" clef-change , at a bar boundary.
-! Clef is per staff: other staves keep theirs, voices of
-! one staff must agree at a bar. Any non-empty name is
-! stored; LilyPond passes it through, MusicXML knows
+! clef-change declares a new clef for this staff. At a
+! bar boundary ("bass" clef-change , right after barline
+! or at the stream head) it heads the bar and folds into
+! the bar attributes, as before; inside a bar it stays
+! in the event sequence at its position, a mid-bar clef
+! change: g3 s , "treble" clef-change , g4 s , . Clef is
+! per staff: other staves keep theirs, voices of one
+! staff must agree at a bar, and a mid-bar change is
+! declared in one voice of the staff (it prints there).
+! Any non-empty name is stored; LilyPond passes it
+! through, MusicXML knows
 ! treble/bass/alto/tenor/soprano/mezzo-soprano/baritone.
 : clef-change ( clef -- marker )
     check-clef clef-change-marker boa ;
+
+! staff-change moves this voice to another staff of its
+! staff group from that point on (cross-staff voice):
+! 1 staff-change , engraves the following events on the
+! group's second staff (0-based index into the group's
+! staves), 0 staff-change , moves back. The voice stays
+! one voice -- sounding, ties and spans continue across
+! the move -- and the marker may stand anywhere in the
+! stream, at a bar head or mid-bar. The target must
+! exist in the group (validate-score checks; projections
+! throw). A following clef-change applies to the staff
+! the voice is then on.
+: staff-change ( staff -- marker )
+    check-staff-index staff-change-marker boa ;
 
 ! Jump signs (D.C./D.S./Coda/Fine) are stream markers
 ! folded into the attributes of their bar, like the
@@ -384,6 +404,12 @@ PRIVATE>
             { } H{ } clone 3array ] }
         { [ event jump-marker? ]
           [ bars current pending event (fold-jump) ] }
+        { [ event clef-change-marker? current empty? not and ]
+          [ pending (pending-tail) dup [
+                " must tail its bar; events follow it"
+                append throw
+            ] [ drop ] if
+            bars current event suffix pending 3array ] }
         { [ event (change-marker?) ]
           [ current empty? [
                 event (change-name)
@@ -447,6 +473,36 @@ PRIVATE>
 
 :: clef-change-at ( voice index clef -- voice' )
     voice index [ clef bar-with-clef ] (change-at) ;
+
+! The -at-event words insert a marker into bar bar-index
+! before its event-index-th event (event-index may equal
+! the event count, appending at the bar's end), for
+! converted scores whose changes land mid-bar. The
+! original voice is not mutated.
+<PRIVATE
+
+:: (insert-marker-at) ( voice bar-index event-index marker -- voice' )
+    voice bar-index [| bar |
+        bar clone
+        bar events>> length event-index >=
+        event-index 0 >= and
+        [ "event index out of range" throw ] unless
+        bar events>> event-index head
+        marker suffix
+        bar events>> event-index tail append >>events
+    ] (change-at) ;
+
+PRIVATE>
+
+:: clef-change-at-event ( voice bar-index event-index clef -- voice' )
+    voice bar-index event-index
+    clef check-clef clef-change-marker boa
+    (insert-marker-at) ;
+
+:: staff-change-at-event ( voice bar-index event-index staff -- voice' )
+    voice bar-index event-index
+    staff check-staff-index staff-change-marker boa
+    (insert-marker-at) ;
 
 ! jump-marker-at declares a jump sign on bar index of a
 ! built voice (kind is a jump-kinds string); the

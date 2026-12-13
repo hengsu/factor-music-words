@@ -357,6 +357,22 @@ prints each once per staff (a meter declared in one staff
 prints in every staff), MusicXML writes one attributes
 element per measure in every part, and MIDI writes a time-signature meta
 event at the change tick (clef has no MIDI form).
+A clef change inside a bar stays in the event sequence at
+its position (`g3 s , "treble" clef-change , g4 s ,`):
+LilyPond prints `\clef` there, MusicXML an attributes/clef
+mid-measure, ABC an inline `[V:n clef=..]`, and the bar-head
+change back is not suppressed. A voice can also move
+between the staves of its group mid-stream
+(`1 staff-change ,` ... `0 staff-change ,`, 0-based index
+into the group): it stays one voice -- sounding, ties and
+spans continue -- LilyPond names the group's staves and
+prints `\change Staff`, MusicXML writes the current staff
+number on each note (backup as usual), ABC renders the
+target staff's clef following the voice, and
+`validate-score` checks the target exists in the group.
+`examples/cross-staff-demo.factor` shows both; the Bach
+Invention example places the left hand's bar-9 clef change
+at its exact mid-bar position.
 Long repeats use jump signs as stream markers folded into
 bar attributes: `segno ,` and `coda ,` head their bar,
 `fine ,`, `to-coda ,` and one instruction (`dc-al-fine ,`,

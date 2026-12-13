@@ -4,7 +4,12 @@
 ! names. Accidental display is LilyPond's job: we emit \key and
 ! absolute spellings, plus ! / ? for forced/cautionary marks.
 ! Bar key/meter/clef changes emit once per staff at their
-! bar; a score header emits \header/\paper only when set.
+! bar; a clef-change marker inside a bar emits \clef at
+! its position in its voice. A staff-change marker emits
+! \change Staff to a named staff of its group (staves are
+! named only when a group contains a cross-staff voice,
+! so other output is unchanged). A score header emits
+! \header/\paper only when set.
 ! Jump signs emit once per staff where declared:
 ! \segnoMark/\codaMark at the head of their bar and
 ! \textEndMark "Fine"/"To Coda"/"D.C. al Fine" etc. at
@@ -181,6 +186,21 @@ cents-threshold [ f ] initialize
 DEFER: (event>lilypond)
 DEFER: (jump>lilypond)
 
+! Names of the staves of the group being rendered, by
+! staff-change target index, or f outside a cross-staff
+! group. Set by (staff-group>lilypond) below.
+SYMBOL: staff-names
+staff-names [ f ] initialize
+
+:: (staff-change>lilypond) ( event -- string )
+    staff-names get :> names
+    names [
+        event staff>> names ?nth [
+            "\\change Staff = \"" swap append "\"" append
+        ] [ "staff-change target outside its staff group" throw ]
+        if*
+    ] [ "staff-change outside a staff group" throw ] if ;
+
 : (events>lilypond) ( events -- string )
     [ (event>lilypond) ] map " " join ;
 
@@ -248,6 +268,10 @@ DEFER: (jump>lilypond)
         { [ dup tuplet-group? ] [ (tuplet>lilypond) ] }
         { [ dup repeat-section? ] [ (repeat>lilypond) ] }
         { [ dup barline-marker? ] [ drop "|" ] }
+        { [ dup clef-change-marker? ]
+          [ "\\clef " swap clef>> append ] }
+        { [ dup staff-change-marker? ]
+          [ (staff-change>lilypond) ] }
         { [ dup jump-marker? ] [ kind>> (jump>lilypond) ] }
         [ drop "" ]
     } cond ;
@@ -338,6 +362,31 @@ TUPLE: bar-changes clef key time jumps ;
 ! own changes (standalone voice). The distinction matters:
 ! in a staff, a voice whose change another voice emits
 ! must stay silent, not fall back to its own bar attribute.
+! The last mid-bar clef change in an event sequence, in
+! authored order, or f. It moves the clef state in force
+! for the following bars, so a later bar-head change back
+! is not suppressed as a repeat of the state before it.
+DEFER: (last-clef-change)
+
+:: (last-clef-change) ( events -- clef/f )
+    f :> found!
+    events [| event |
+        {
+            { [ event clef-change-marker? ]
+              [ event clef>> found! ] }
+            { [ event tuplet-group? ]
+              [ event events>> (last-clef-change)
+                [ found! ] when* ] }
+            { [ event repeat-section? ]
+              [ event body>> (last-clef-change)
+                [ found! ] when*
+                event alternatives>> [| alt |
+                    alt (last-clef-change) [ found! ] when*
+                ] each ] }
+            [ ]
+        } cond
+    ] each found ;
+
 :: (voice-bars>lilypond) ( voice assigned-map union-map initial -- string )
     initial :> current!
     voice bars>> [| bar index |
@@ -346,6 +395,9 @@ TUPLE: bar-changes clef key time jumps ;
         union-map [ index union-map at (no-changes) or ]
         [ bar (bar-changes) ] if :> union
         bar assigned union current (bar>lilypond) current!
+        bar events>> (last-clef-change) [
+            current clone swap >>clef current!
+        ] when*
     ] map-index " | " join ;
 
 : (voice>lilypond) ( voice -- string )
@@ -383,13 +435,38 @@ TUPLE: bar-changes clef key time jumps ;
     existing jumps>> new jumps>> (merge-jumps)
     bar-changes boa ;
 
+DEFER: (events-cross-staff?)
+
+:: (events-cross-staff?) ( events -- ? )
+    events [| event |
+        {
+            { [ event staff-change-marker? ] [ t ] }
+            { [ event tuplet-group? ]
+              [ event events>> (events-cross-staff?) ] }
+            { [ event repeat-section? ]
+              [ event body>> (events-cross-staff?)
+                event alternatives>>
+                [ (events-cross-staff?) ] any? or ] }
+            [ f ]
+        } cond
+    ] any? ;
+
+! A bar-head clef declaration by a voice that has crossed
+! to another staff belongs to that voice's current staff,
+! not this one: it stays out of the union and the voice
+! emits it itself.
 :: (staff-change-maps) ( staff -- maps union )
     H{ } clone :> union
     staff voices>> [| voice |
+        f :> crossed!
         voice bars>> [| bar index |
+            bar (bar-changes) :> changes!
+            crossed [ changes clone f >>clef changes! ] when
             index union at (no-changes) or
-            bar (bar-changes) (merge-changes)
+            changes (merge-changes)
             index union set-at
+            bar events>> (events-cross-staff?)
+            [ t crossed! ] when
         ] each-index
     ] each
     staff voices>> [| voice vindex |
@@ -398,6 +475,15 @@ TUPLE: bar-changes clef key time jumps ;
             staff voices>> [ bars>> length index > ] find drop
             vindex = [ changes index own set-at ] when
         ] assoc-each
+        f :> crossed!
+        voice bars>> [| bar index |
+            crossed bar bar-clef and [
+                index own at (no-changes) or clone
+                bar bar-clef >>clef index own set-at
+            ] when
+            bar events>> (events-cross-staff?)
+            [ t crossed! ] when
+        ] each-index
         own
     ] map-index union ;
 
@@ -443,8 +529,35 @@ TUPLE: bar-changes clef key time jumps ;
     ] when
     maps union ;
 
-:: (staff>lilypond) ( staff context initial time-union -- string )
-    "\\new Staff { \\clef " staff clef>> append " " append
+! Cross-staff rendering state: names is the sequence of
+! staff names of the enclosing cross-staff group (by
+! staff-change target index, flattened staves in order)
+! or f, counter the next flattened staff to name. A
+! group with no staff-change marker renders unnamed,
+! byte-identical to before.
+TUPLE: render-state names counter ;
+
+: <render-state> ( -- state ) f 0 render-state boa ;
+
+DEFER: (item-staves)
+DEFER: (item-voices)
+
+: (item-staves) ( item -- staves )
+    dup staff-group?
+    [ staves>> [ (item-staves) ] map concat ] [ 1array ] if ;
+
+: (item-voices) ( item -- voices )
+    dup staff-group?
+    [ staves>> [ (item-voices) ] map concat ] [ voices>> ] if ;
+
+: (item-cross-staff?) ( item -- ? )
+    (item-voices)
+    [ bars>> [ events>> (events-cross-staff?) ] any? ] any? ;
+
+:: (staff>lilypond) ( staff name context initial time-union -- string )
+    "\\new Staff"
+    name [ " = \"" append name append "\"" append ] when
+    " { \\clef " append staff clef>> append " " append
     context append :> prefix
     initial clone staff clef>> >>clef :> initial'
     staff (staff-change-maps) time-union
@@ -452,6 +565,15 @@ TUPLE: bar-changes clef key time jumps ;
     staff voices>> maps zip [| pair |
         pair first pair second union initial'
         (voice-bars>lilypond)
+        ! Stem direction prints only inside a named
+        ! (cross-staff) group, where a crossed voice meets
+        ! the staff's own voices; elsewhere output is
+        ! byte-identical to before.
+        pair first stem>> {
+            { "up" [ "\\stemUp " ] }
+            { "down" [ "\\stemDown " ] }
+            [ drop "" ]
+        } case name [ ] [ drop "" ] if swap append
     ] map :> voices
     voices length 1 = [
         "{ " voices first append " }" append
@@ -498,25 +620,61 @@ TUPLE: bar-changes clef key time jumps ;
 
 DEFER: (score-item>lilypond)
 
-:: (staff-group>lilypond) ( group context initial time-union -- string )
-    "\\new " group kind>> append " << " append
-    group staves>> [| item |
-        item context initial time-union (score-item>lilypond)
-    ] map " " join append " >>" append ;
+! A cross-staff group names its flattened staves
+! staff-<prefix>-<index>, prefix the item path from the
+! score root, so names are unique score-wide and
+! deterministic. A nested group inside a cross-staff
+! group shares the outer names (targets index the outer
+! group's flattened staves); a cross-staff group nested
+! in a plain group names its own.
+:: (staff-group>lilypond) ( group prefix context initial time-union state -- string )
+    group (item-cross-staff?) state names>> not and [
+        group (item-staves) length <iota> [| i |
+            "staff-" prefix append "-" append
+            i number>string append
+        ] map 0 render-state boa :> inner
+        "\\new " group kind>> append " << " append
+        group staves>> [| item index |
+            item prefix "-" append index number>string append
+            context initial time-union inner
+            (score-item>lilypond)
+        ] map-index " " join append " >>" append
+        state dup counter>>
+        group (item-staves) length + >>counter drop
+    ] [
+        "\\new " group kind>> append " << " append
+        group staves>> [| item index |
+            item prefix "-" append index number>string append
+            context initial time-union state
+            (score-item>lilypond)
+        ] map-index " " join append " >>" append
+    ] if ;
 
-:: (score-item>lilypond) ( item context initial time-union -- string )
-    item staff-group?
-    [ item context initial time-union (staff-group>lilypond) ]
-    [ item context initial time-union (staff>lilypond) ] if ;
+:: (score-item>lilypond) ( item prefix context initial time-union state -- string )
+    item staff-group? [
+        item prefix context initial time-union state
+        (staff-group>lilypond)
+    ] [
+        state names>> [
+            state counter>> swap ?nth
+        ] [ f ] if* :> name
+        state dup counter>> 1 + >>counter drop
+        state names>> staff-names [
+            item name context initial time-union
+            (staff>lilypond)
+        ] with-variable
+    ] if ;
 
 :: (score>lilypond) ( score -- string )
     score (score-time-union) :> time-union
     score [ (key>lilypond) ] [ (time>lilypond) ]
     [ (partial>lilypond) ] tri append append :> context
     f score score-key score time>> { } bar-changes boa :> initial
-    score staves>> [| item |
-        item context initial time-union (score-item>lilypond)
-    ] map "\n" join :> body
+    <render-state> :> state
+    score staves>> [| item index |
+        item index number>string context initial time-union
+        state (score-item>lilypond)
+    ] map-index "\n" join :> body
     score (header>lilypond) score (paper>lilypond) body 3array
     [ empty? not ] filter "\n" join ;
 
@@ -528,8 +686,10 @@ PRIVATE>
     {
         { [ dup score? ] [ (score>lilypond) ] }
         { [ dup staff-group? ]
-          [ "" (no-changes) f (staff-group>lilypond) ] }
-        { [ dup staff? ] [ "" (no-changes) f (staff>lilypond) ] }
+          [ "0" "" (no-changes) f <render-state>
+            (staff-group>lilypond) ] }
+        { [ dup staff? ]
+          [ f "" (no-changes) f (staff>lilypond) ] }
         { [ dup voice-part? ] [ (voice>lilypond) ] }
         { [ dup bar? ]
           [ dup (bar-changes) dup (no-changes) (bar>lilypond) drop ] }

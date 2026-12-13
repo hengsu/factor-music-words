@@ -28,7 +28,9 @@
 ! omitted, exactly as normalization would re-derive it),
 ! pitch words including quarter-tone words, modifier words
 ! for marks, chord/tuplet/repeat words, barline, and
-! key/time/clef changes and jump signs at their bars. A
+! key/time/clef changes and jump signs at their bars,
+! mid-bar clef changes and staff changes at their
+! positions. A
 ! pitch whose ratio deviates from the tuning table by a
 ! power of the syntonic comma is the pitch word plus
 ! comma-up/comma-down adjustments. Anything that cannot be
@@ -395,6 +397,10 @@ DEFER: (event>factor)
     clef check-clef drop
     clef (literal) " clef-change" append ;
 
+:: (staff-change>factor) ( staff -- string )
+    staff check-staff-index drop
+    staff number>string " staff-change" append ;
+
 :: (jump>factor) ( kind -- string )
     kind jump-kind?
     [ kind ]
@@ -421,6 +427,8 @@ DEFER: (event>factor)
           [ event time>> (time-change>factor) ] }
         { [ event clef-change-marker? ]
           [ event clef>> (clef-change>factor) ] }
+        { [ event staff-change-marker? ]
+          [ event staff>> (staff-change>factor) ] }
         { [ event jump-marker? ]
           [ event kind>> (jump>factor) ] }
         { [ event pitch? ]
@@ -808,6 +816,8 @@ DEFER: (shape-event)
         [ "M" event time>> (literal) append ";" append ] }
       { [ event clef-change-marker? ]
         [ "K" event clef>> (literal) append ";" append ] }
+      { [ event staff-change-marker? ]
+        [ "S" event staff>> (literal) append ";" append ] }
       { [ event jump-marker? ]
         [ "J" event kind>> (literal) append ";" append ] }
       { [ event pitch? ]

@@ -57,6 +57,16 @@ TUPLE: key-change-marker tonic mode ;
 ! at the bar carrying them.
 TUPLE: time-change-marker time ;
 TUPLE: clef-change-marker clef ;
+! A clef-change marker at a bar boundary folds into the
+! bar attributes (above); the same marker inside a bar
+! stays in the bar's event sequence at its position, a
+! mid-bar clef change. A staff-change marker likewise
+! stays in the event sequence wherever it is authored:
+! from that point the voice engraves on another staff of
+! its staff group, named by 0-based index into the
+! group's staves (cross-staff voice). Sounding is
+! unaffected by either marker.
+TUPLE: staff-change-marker staff ;
 ! Authoring marker for a D.C./D.S./Coda/Fine jump sign,
 ! folded into bar attributes by voice normalization under
 ! the "jumps" key, as a sequence of kind strings in
@@ -181,9 +191,16 @@ PRIVATE>
     time valid-time-signature?
     [ time ] [ "invalid time signature" throw ] if ;
 
+:: (valid-clef?) ( clef -- ? )
+    clef dup string? [ empty? not ] [ drop f ] if ;
+
 :: check-clef ( clef -- clef )
     clef string? clef empty? not and
     [ clef ] [ "invalid clef" throw ] if ;
+
+:: check-staff-index ( staff -- staff )
+    staff dup integer? [ 0 >= ] [ drop f ] if
+    [ staff ] [ "invalid staff index" throw ] if ;
 
 ! Whole-note duration of one bar in this meter: 3/4 is 3/4.
 : time-signature-duration ( time -- duration ) first2 / ;
@@ -954,6 +971,19 @@ DEFER: (played-located)
             "jump marker " event kind>> append
             " inside events; it belongs on a bar" append
             (issue) 1array ] }
+        { [ event clef-change-marker? ]
+          [ event clef>> (valid-clef?) [ { } ] [
+                "error" "invalid-clef" voice bar
+                "invalid clef in mid-bar clef change"
+                (issue) 1array
+            ] if ] }
+        { [ event staff-change-marker? ]
+          [ event staff>> dup integer? [ 0 >= ] [ drop f ] if
+            [ { } ] [
+                "error" "invalid-staff-change" voice bar
+                "staff-change target is not a non-negative integer"
+                (issue) 1array
+            ] if ] }
         [ { } ]
     } cond ;
 
@@ -1040,9 +1070,6 @@ DEFER: (played-located)
         [ pitch-alter integer? ] [ drop f ] if ]
       [ mode>> mode-fifths-offsets key? ] bi and ]
     [ drop f ] if ;
-
-: (valid-clef?) ( clef -- ? )
-    dup string? [ empty? not ] [ drop f ] if ;
 
 ! Jump declarations as { kind bar voice } triples from
 ! { voice index } pairs. Identical { kind bar }
@@ -1420,6 +1447,48 @@ DEFER: (item-staves)
     ] when
     issues ;
 
+! Staff-change targets are indices into the voice's
+! staff group (an ungrouped staff is a group of one, so
+! only target 0 is valid there). Collect
+! { voice voice-index group-size } in score order; a
+! nested group bounds its own voices.
+DEFER: (staff-change-entries)
+
+:: (staff-change-entries) ( item group-size next -- entries next' )
+    item staff-group? [
+        item staves>> [ (item-staves) ] map concat length
+        :> size
+        next :> n!
+        item staves>> [| sub |
+            sub size n (staff-change-entries) n!
+        ] map concat n
+    ] [
+        next :> n!
+        item voices>> [| voice |
+            voice n group-size 3array n 1 + n!
+        ] map n
+    ] if ;
+
+:: (staff-change-issues) ( score -- issues )
+    0 :> next!
+    score staves>> [| item |
+        item 1 next (staff-change-entries) next!
+    ] map concat [| entry |
+        entry first [ (flatten-located) ] (voice-located)
+        [| pair |
+            pair first staff-change-marker? [
+                pair first staff>> dup integer?
+                [ entry third >= ] [ drop f ] if
+            ] [ f ] if
+        ] filter [| pair |
+            "error" "invalid-staff-change" entry second
+            pair second
+            "staff-change target " pair first staff>>
+            number>string append " is outside its staff group"
+            append (issue)
+        ] map
+    ] map concat ;
+
 PRIVATE>
 
 ! All checks for a score: per-voice checks with voice
@@ -1467,6 +1536,7 @@ PRIVATE>
         pair first pair second score time>> score partial>>
         f plan f (validate-voice-at)
     ] map concat append
+    score (staff-change-issues) append
     (finish-issues) ;
 
 : validation-errors ( issues -- errors )

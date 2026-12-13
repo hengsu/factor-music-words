@@ -16,7 +16,12 @@
 ! octave-shift direction, per MusicXML convention.
 !
 ! Bar key/meter/clef changes become one attributes element
-! in their measure; the score header becomes work,
+! in their measure; a clef-change marker inside a bar
+! becomes an attributes element at its position, numbered
+! for the staff the voice is then on, and a staff-change
+! marker moves the voice's following notes (and
+! directions) to that staff number of the part. The score
+! header becomes work,
 ! movement-title and identification/creator when set.
 !
 ! Jump signs become directions at their measure edge:
@@ -313,6 +318,9 @@ DEFER: (events-units)
         staff clef>> index 1 + clefs set-at
     ] each-index
     clefs "clefs" state set-at
+    H{ } clone "staff" state set-at
+    H{ } clone "measure-staff" state set-at
+    part staves>> length "staves-count" state set-at
     0 "onset" state set-at
     state ;
 
@@ -320,45 +328,52 @@ DEFER: (events-units)
 
 :: (voice-key) ( vctx -- n ) vctx voice>> voice-num>> ;
 
+! The staff number this voice is currently on: its home
+! staff until a staff-change marker moves it (cross-staff
+! voice), then the marker's target, across measures.
+:: (current-staff) ( ctx vctx -- n )
+    ctx "staff" (state-at) vctx (voice-key) of
+    vctx voice>> staff-num>> or ;
+
 :: (ottava-level) ( ctx vctx -- n )
     ctx "ottava" (state-at) vctx (voice-key) of 0 or ;
 
 ! --- directions: dynamics, hairpins, ottava, text, pedal ---
 
-:: (direction>xml) ( vctx placement inner -- string )
+:: (direction>xml) ( ctx vctx placement inner -- string )
     "<direction placement=\"" placement append "\">" append
     "<direction-type>" append inner append "</direction-type>" append
     "voice" vctx voice>> voice-num>> (num-el) append
-    "staff" vctx voice>> staff-num>> (num-el) append
+    "staff" ctx vctx (current-staff) (num-el) append
     "</direction>" append ;
 
 CONSTANT: dynamic-kinds { "pp" "p" "mp" "mf" "f" "ff" "sfz" }
 
-:: (wedge-direction) ( vctx type -- string )
+:: (wedge-direction) ( ctx vctx type -- string )
     "<wedge type=\"" type append "\"/>" append :> inner
-    vctx "below" inner (direction>xml) ;
+    ctx vctx "below" inner (direction>xml) ;
 
 ! A dynamic closes an open hairpin first (the model's span
 ! validation already treats it that way).
 :: (dynamic-directions) ( ctx vctx kind -- string )
     "" :> out!
     ctx "wedge" (state-at) vctx (voice-key) of [
-        vctx "stop" (wedge-direction) out!
+        ctx vctx "stop" (wedge-direction) out!
         f vctx (voice-key) ctx "wedge" (state-at) set-at
     ] when
     "<dynamics><" kind append "/></dynamics>" append :> inner
-    out vctx "below" inner (direction>xml) append ;
+    out ctx vctx "below" inner (direction>xml) append ;
 
-:: (ottava-direction) ( vctx level -- string )
+:: (ottava-direction) ( ctx vctx level -- string )
     level 0 = [
-        vctx "above" "<octave-shift type=\"stop\"/>"
+        ctx vctx "above" "<octave-shift type=\"stop\"/>"
         (direction>xml)
     ] [
         "<octave-shift type=\""
         level 0 > "up" "down" ? append
         "\" size=\"" append
         level abs 1 = "8" "15" ? append "\"/>" append :> inner
-        vctx level 0 > "above" "below" ? inner (direction>xml)
+        ctx vctx level 0 > "above" "below" ? inner (direction>xml)
     ] if ;
 
 ! Process one mark for direction output, updating ottava and
@@ -370,26 +385,26 @@ CONSTANT: dynamic-kinds { "pp" "p" "mp" "mf" "f" "ff" "sfz" }
           [ ctx vctx kind (dynamic-directions) ] }
         { [ kind "cresc-start" = kind "dim-start" = or ]
           [ t vctx (voice-key) ctx "wedge" (state-at) set-at
-            vctx kind "cresc-start" = "crescendo" "diminuendo" ?
+            ctx vctx kind "cresc-start" = "crescendo" "diminuendo" ?
             (wedge-direction) ] }
         { [ kind "cresc-end" = kind "dim-end" = or ]
           [ f vctx (voice-key) ctx "wedge" (state-at) set-at
-            vctx "stop" (wedge-direction) ] }
+            ctx vctx "stop" (wedge-direction) ] }
         { [ kind "ottava-start" = ]
           [ mark value>> :> level
             level vctx (voice-key) ctx "ottava" (state-at) set-at
-            vctx level (ottava-direction) ] }
+            ctx vctx level (ottava-direction) ] }
         { [ kind "ottava-end" = ]
           [ 0 vctx (voice-key) ctx "ottava" (state-at) set-at
-            vctx 0 (ottava-direction) ] }
+            ctx vctx 0 (ottava-direction) ] }
         { [ kind "text" = ]
-          [ vctx mark placement>> "below" = "below" "above" ?
+          [ ctx vctx mark placement>> "below" = "below" "above" ?
             "words" mark value>> (escape) (el) (direction>xml) ] }
         { [ kind "pedal-start" = kind "pedal-end" = or ]
           [ "<pedal type=\""
             kind "pedal-start" = "start" "stop" ? append "\"/>"
             append :> inner
-            vctx "below" inner (direction>xml) ] }
+            ctx vctx "below" inner (direction>xml) ] }
         [ "" ]
     } cond ;
 
@@ -401,8 +416,8 @@ CONSTANT: dynamic-kinds { "pp" "p" "mp" "mf" "f" "ff" "sfz" }
 ! signature by default), or when forced/cautionary. Memory is
 ! per staff and exact step, reset each measure.
 
-:: (accidental-key) ( vctx pitch -- string )
-    vctx voice>> staff-num>> number>string ":" append
+:: (accidental-key) ( ctx vctx pitch -- string )
+    ctx vctx (current-staff) number>string ":" append
     pitch step>> number>string append ;
 
 :: (accidental-display?) ( ctx vctx pitch marks -- ? )
@@ -411,7 +426,7 @@ CONSTANT: dynamic-kinds { "pp" "p" "mp" "mf" "f" "ff" "sfz" }
         t
     ] [
         ctx "accidentals" (state-at)
-        vctx pitch (accidental-key) of [
+        ctx vctx pitch (accidental-key) of [
             pitch pitch-alter =
             not
         ] [
@@ -422,7 +437,7 @@ CONSTANT: dynamic-kinds { "pp" "p" "mp" "mf" "f" "ff" "sfz" }
     ] if ;
 
 :: (remember-accidental) ( ctx vctx pitch -- )
-    pitch pitch-alter vctx pitch (accidental-key)
+    pitch pitch-alter ctx vctx pitch (accidental-key)
     ctx "accidentals" (state-at) set-at ;
 
 ! Quarter-tone alters use the MusicXML accidental names;
@@ -587,7 +602,7 @@ CONSTANT: accidental-names
     out vctx tuplets>> (time-modification>xml) append out!
     vctx voice>> stem>> :> stem
     stem [ out "stem" stem (el) append out! ] when
-    out "staff" vctx voice>> staff-num>> (num-el) append out!
+    out "staff" ctx vctx (current-staff) (num-el) append out!
     out marks (beam>xml) append out!
     out marks vctx tuplets>> stop? start?
     (notations>xml) append out!
@@ -603,13 +618,35 @@ CONSTANT: accidental-names
     event duration>> (type-dots) :> dots :> type
     out "type" type (el) append out!
     out dots "<dot/>" <repetition> concat append out!
-    out "staff" vctx voice>> staff-num>> (num-el) append out!
+    out "staff" ctx vctx (current-staff) (num-el) append out!
     out event marks>> { } f f (notations>xml) append out!
     out "</note>" append ;
 
 DEFER: (event>xml)
 DEFER: (events>xml)
 DEFER: (jump-direction>xml)
+
+! A mid-bar clef change: an attributes element at this
+! position, numbered for the staff the voice is on. It
+! always prints (the marker is explicit), and moves the
+! clef state so a later bar-head change back prints.
+:: (clef-marker>xml) ( ctx vctx event -- string )
+    ctx vctx (current-staff) :> staff
+    event clef>> staff ctx "clefs" (state-at) set-at
+    "<attributes>" event clef>> staff
+    ctx "staves-count" (state-at) (clef>xml) append
+    "</attributes>" append ;
+
+! A staff change moves the voice within its part; the
+! target is a 0-based index into the part's staves.
+:: (staff-marker>xml) ( ctx vctx event -- string )
+    event staff>> dup integer?
+    [ dup 0 >= swap ctx "staves-count" (state-at) < and ]
+    [ drop f ] if
+    [ "staff-change target outside its staff group" throw ]
+    unless
+    event staff>> 1 + vctx (voice-key)
+    ctx "staff" (state-at) set-at "" ;
 
 :: (note-event>xml) ( ctx vctx event -- string )
     ctx vctx event marks>> (directions>xml) :> directions
@@ -671,6 +708,10 @@ DEFER: (jump-direction>xml)
             3bi append ] }
         { [ dup tuplet-group? ] [ (tuplet>xml) ] }
         { [ dup repeat-section? ] [ (repeat-event>xml) ] }
+        { [ dup clef-change-marker? ]
+          [ (clef-marker>xml) ] }
+        { [ dup staff-change-marker? ]
+          [ (staff-marker>xml) ] }
         { [ dup jump-marker? ]
           [ nip nip kind>> (jump-direction>xml) ] }
         [ 3drop "" ]
@@ -770,7 +811,7 @@ DEFER: (jump-direction>xml)
         "<forward>" swap
         "duration" swap (num-el) append
         "voice" vspec voice-num>> (num-el) append
-        "staff" vspec staff-num>> (num-el) append
+        "staff" ctx vctx (current-staff) (num-el) append
         "</forward>" append append
     ] [ drop ] if ;
 
@@ -792,14 +833,18 @@ DEFER: (jump-direction>xml)
     [ time>> ] [ = ] "conflicting time changes in part"
     (measure-attribute) ;
 
-! Clef changes declared at this measure, by staff number.
+! Clef changes declared at this measure, by staff number:
+! the staff the declaring voice is on at the measure
+! head (a crossed voice declares for its current staff).
 ! Voices of one staff must agree; staves may differ.
-:: (measure-clefs) ( voices segments -- assoc )
+:: (measure-clefs) ( ctx voices segments -- assoc )
     H{ } clone :> clefs
     voices segments zip [| pair |
         pair second clef>> :> clef
         clef [
-            pair first staff-num>> :> staff
+            ctx "measure-staff" (state-at)
+            pair first voice-num>> of
+            pair first staff-num>> or :> staff
             staff clefs at :> existing
             existing [
                 existing clef =
@@ -833,7 +878,7 @@ DEFER: (jump-direction>xml)
     segments (measure-time)
     ctx "onset" (state-at) ctx time-changes>> at or
     :> new-time
-    voices segments (measure-clefs) :> declared
+    ctx voices segments (measure-clefs) :> declared
     index 0 = [
         new-key ctx score>> score-key or :> key
         new-time ctx score>> time>> or :> time
@@ -873,6 +918,27 @@ DEFER: (jump-direction>xml)
             "<attributes>" inner append "</attributes>" append
         ] if
     ] if ;
+
+DEFER: (last-staff-marker)
+
+:: (last-staff-marker) ( events -- staff/f )
+    f :> found!
+    events [| event |
+        {
+            { [ event staff-change-marker? ]
+              [ event staff>> found! ] }
+            { [ event tuplet-group? ]
+              [ event events>> (last-staff-marker)
+                [ found! ] when* ] }
+            { [ event repeat-section? ]
+              [ event body>> (last-staff-marker)
+                [ found! ] when*
+                event alternatives>> [| alt |
+                    alt (last-staff-marker) [ found! ] when*
+                ] each ] }
+            [ ]
+        } cond
+    ] each found ;
 
 :: (measure>xml) ( ctx part voices segment-seqs index -- string )
     segment-seqs [ index swap ?nth ] map
@@ -916,6 +982,12 @@ DEFER: (jump-direction>xml)
             "right" (barline>xml) append out!
         ] when
     ] if*
+    voices segments zip [| pair |
+        pair second events>> (last-staff-marker) [
+            1 + pair first voice-num>>
+            ctx "measure-staff" (state-at) set-at
+        ] when*
+    ] each
     ctx "onset" (state-at) units divisions / +
     "onset" ctx state>> set-at
     out "</measure>" append ;

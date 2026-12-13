@@ -1,7 +1,7 @@
 USING: accessors arrays kernel make music.notation
        music.notation.lilypond music.notation.model
        music.notation.pitches music.notation.tuning quotations
-       sequences splitting tools.test ;
+       sequences splitting strings tools.test ;
 IN: music.notation.lilypond.tests
 
 { "c'4~ c'4 d'8.-- e'4" }
@@ -266,3 +266,30 @@ unit-test
 [ [ b4 e prall , c5 e. mordent , d4 q turn , e4 q trill ,
     [ c4 , e4 , g4 , ] cmn-raw chord w arpeggio fermata , ]
   cmn >lilypond ] unit-test
+
+! mid-bar clef change prints at its position, and the
+! bar-head change back is not suppressed
+{ "c'4 \\clef bass d'4 | \\clef treble e'4" }
+[ [ c4 q , "bass" clef-change , d4 q , barline ,
+    "treble" clef-change , e4 q , ] voice >lilypond ]
+unit-test
+
+! cross-staff voice: named staves and \change Staff;
+! a piano staff without cross-staff stays unnamed
+{ t t t t }
+[ [ [ c5 q , 1 staff-change , c3 q , barline ,
+      0 staff-change , d5 q , ] voice 1array treble-staff
+    [ c3 q , barline , d3 q , ] voice 1array bass-staff
+    2array piano-staff 1array <score> ] call >lilypond
+  dup "\\new Staff = \"staff-0-0\"" swap subseq?
+  swap dup "\\change Staff = \"staff-0-1\"" swap subseq?
+  swap dup "\\change Staff = \"staff-0-0\"" swap subseq?
+  swap "\\new Staff = " swap subseq? ]
+unit-test
+{ f }
+[ [ [ c5 q , ] voice 1array treble-staff
+    [ c3 q , ] voice 1array bass-staff
+    2array piano-staff 1array <score> ] call >lilypond
+  "\\new Staff = " swap subseq? ] unit-test
+[ [ c4 q , 1 staff-change , d4 q , ] voice 1array
+  treble-staff 1array <score> >lilypond ] must-fail

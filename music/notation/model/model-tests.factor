@@ -407,3 +407,28 @@ unit-test
 ! a key tonic must keep an integer alter
 [ 28 1/2 35/34 pitch boa "major" key-signature boa
   key-fifths ] must-fail
+
+! mid-bar clef / staff-change markers validate: bad clef
+! name and bad staff target are errors at event level
+{ { "invalid-clef" } { "invalid-staff-change" }
+  { "invalid-staff-change" } { } }
+[ "" clef-change-marker boa 1array validate-events issue-kinds
+  -1 staff-change-marker boa 1array validate-events issue-kinds
+  1.5 staff-change-marker boa 1array validate-events issue-kinds
+  "bass" clef-change-marker boa 1 staff-change-marker boa
+  2array validate-events issue-kinds ] unit-test
+
+! validate-score checks the staff-change target against
+! the voice's group: 2 is outside a piano staff, 1 is not
+:: marker-score ( target -- score )
+    target staff-change-marker boa 1array H{ } clone bar boa
+    1array f voice-part boa 1array "treble" swap staff boa
+    { } f voice-part boa 1array "bass" swap staff boa
+    2array "PianoStaff" swap staff-group boa 1array :> staves
+    28 0 1 pitch boa "major" "triadic" 440 { 4 4 } f staves
+    f f f f score boa ;
+{ t f }
+[ 2 marker-score validate-score issue-kinds
+  "invalid-staff-change" swap member?
+  1 marker-score validate-score issue-kinds
+  "invalid-staff-change" swap member? ] unit-test

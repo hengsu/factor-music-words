@@ -1,7 +1,7 @@
 USING: arrays kernel music.abc music.notation
        music.notation.abc music.notation.microtonal
        music.notation.model music.notation.pitches sequences
-       tools.test ;
+       strings tools.test ;
 IN: music.notation.abc.tests
 
 : one-voice-score ( voice -- score )
@@ -148,3 +148,16 @@ unit-test
 [ [ b4 e prall , c5 e. mordent , d4 q turn , e4 q trill , ]
   voice one-voice-score >abc
   "!prall!" swap subseq? ] unit-test
+
+! mid-bar clef and staff-change (target clef follows the
+! voice) render as inline [V:n clef=..]
+{ t t }
+[ [ [ c5 q , "bass" clef-change , d5 q , 1 staff-change ,
+      c3 q , barline , 0 staff-change , e5 q , ] voice
+    1array treble-staff
+    [ c3 q , barline , d3 q , ] voice 1array bass-staff
+    2array piano-staff 1array <score> ] call >abc
+  dup "[V:1 clef=bass]" swap subseq?
+  swap "[V:1 clef=treble]" swap subseq? ] unit-test
+[ [ c4 q , 5 staff-change , d4 q , ] voice 1array
+  treble-staff 1array <score> >abc ] must-fail

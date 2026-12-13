@@ -1,5 +1,5 @@
-USING: accessors arrays combinators kernel make music.notation
-       music.notation.model music.notation.pitches sequences
+USING: accessors arrays classes combinators kernel make music.notation
+       music.notation.model music.notation.pitches sequences words
        tools.test ;
 IN: music.notation.tests
 
@@ -130,9 +130,10 @@ unit-test
     "bass" clef-change , "tenor" clef-change , c4 q , ]
   voice bars>> first [ bar-time ] [ bar-clef ] bi ] unit-test
 
-! time/clef changes mid-bar or trailing are rejected
+! time changes mid-bar, and trailing changes, are rejected
+! (a mid-bar clef-change is allowed: see below)
 [ [ c4 q , 3 4 time-change , d4 q , ] voice ] must-fail
-[ [ c4 q , "bass" clef-change , d4 q , ] voice ] must-fail
+[ [ c4 q , 3 4 time-change , d4 q , ] voice ] must-fail
 [ [ c4 q , barline , 3 4 time-change , ] voice ] must-fail
 [ [ c4 q , barline , "bass" clef-change , ] voice ] must-fail
 [ [ 3 4 time-change , ] voice ] must-fail
@@ -216,3 +217,28 @@ must-fail
   repeat-endings alternatives>> length ] unit-test
 
 [ [ c4 q , ] 0 repeat-times ] must-fail
+
+! mid-bar clef-change stays in the event sequence; at a
+! bar boundary it folds into the bar attributes as before
+{ { f t f } "bass" f }
+[ [ c4 q , "bass" clef-change , d4 q , ] voice
+  bars>> first events>> [ clef-change-marker? ] map
+  [ "bass" clef-change , c3 q , ] voice
+  bars>> first dup bar-clef swap events>> first
+  clef-change-marker? ] unit-test
+
+! staff-change authoring and index checking
+{ 1 }
+[ [ c4 q , 1 staff-change , d4 q , ] voice
+  bars>> first events>> second staff>> ] unit-test
+[ -1 staff-change ] must-fail
+[ 1.5 staff-change ] must-fail
+
+! -at-event insertion: position, original unmutated
+{ { f t f } 2 }
+[ [ c4 q , d4 q , ] voice dup
+  0 1 "bass" clef-change-at-event
+  bars>> first events>> [ clef-change-marker? ] map
+  swap bars>> first events>> length ] unit-test
+[ [ c4 q , ] voice 0 2 "bass" clef-change-at-event ]
+must-fail

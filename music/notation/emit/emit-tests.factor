@@ -312,3 +312,20 @@ unit-test
   program run-emitted :> rebuilt
   original >sounding rebuilt >sounding =
   original >lilypond rebuilt >lilypond = ] unit-test
+
+! mid-bar clef and cross-staff markers emit and re-read:
+! plain and factored programs round-trip the LilyPond
+:: cross-score ( -- score )
+    [ [ c5 q , "bass" clef-change , d5 q , 1 staff-change ,
+        c3 q , barline , 0 staff-change , e5 q , ] voice
+      1array treble-staff
+      [ c3 q , barline , d3 q , ] voice 1array bass-staff
+      2array piano-staff 1array <score> ] call ;
+{ t t t }
+[| | cross-score :> original
+  original score>factor-program run-emitted >lilypond
+  original >lilypond =
+  original score>factor-program/factored run-emitted
+  >lilypond original >lilypond =
+  original score>factor-program dup run-emitted
+  score>factor-program = ] unit-test

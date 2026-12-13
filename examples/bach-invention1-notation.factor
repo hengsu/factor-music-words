@@ -41,10 +41,9 @@
 ! voice 2 bass, except that voice 2 rises into treble
 ! clef for bars 9-12 (its line crosses above middle C).
 ! The edition changes clef mid-bar in bar 9, after the
-! first sixteenth; clef changes in this model head a bar,
-! so the change is placed at the bar head and the first
-! note prints in treble clef -- a known gap (no mid-bar
-! clef change, no cross-staff voice).
+! first sixteenth (g,16[ \clef "treble" g' ...), and
+! back at the head of bar 13; the mid-bar change is a
+! clef-change marker in the bar's event sequence.
 !
 ! Run from the repo root:
 !   factor -roots=$PWD examples/bach-invention1-notation.factor
@@ -153,7 +152,7 @@ IN: bach-invention1.notation
 
 : lh-voice ( -- voice )
     lh-bars config event-bars>voices first
-    8 "treble" clef-change-at
+    8 1 "treble" clef-change-at-event
     12 "bass" clef-change-at
     12 384 "mordent" mark-at
     12 1056 "forced-accidental" mark-at
@@ -267,9 +266,11 @@ DEFER: event-pitches
 
 : score-mark-kinds ( score -- kinds )
     score-voices [ bars>> [ events>> ] map concat ] map concat
-    [ [ marks>> ] [ dup chord-event?
+    [ dup note-event? over rest-event? or over chord-event?
+      or [ [ marks>> ] [ dup chord-event?
         [ heads>> [ marks>> ] map concat ] [ drop { } ] if ]
-      bi append ] map concat [ kind>> ] map sort ;
+      bi append ] [ drop { } ] if ]
+    map concat [ kind>> ] map sort ;
 
 ! --- MIDI readback: 384 -> 960 ticks, final chord doubled
 ! by the fermata performance layer ---

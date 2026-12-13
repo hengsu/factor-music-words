@@ -4,7 +4,10 @@
 ! MusicXML into the canonical notation model, preserving what
 ! the event importer (music.musicxml) discards -- spelling,
 ! voices, staves, bars, ties, grace notes, tuplets, repeats,
-! key/meter/clef changes, dynamics and other marks, and the
+! key/meter/clef changes (mid-measure clef attributes
+! become clef-change markers at their position), cross-staff
+! voices (one voice number continuing on another staff
+! becomes staff-change markers), dynamics and other marks, and the
 ! score header. A part with several staves becomes a
 ! staff-group (PianoStaff when the part is named Piano or has
 ! two staves, StaffGroup otherwise); an ungrouped part becomes
@@ -176,8 +179,8 @@ CONSTANT: type-durations
 ! jump signs, and whether it is implicit (pickup).
 TUPLE: barline-info repeat times endings ending-type ;
 TUPLE: measure-info events key time clefs left right jumps
-       implicit ;
-TUPLE: voice-info staff voice stem ;
+       implicit mid-clefs ;
+TUPLE: voice-info staff voice stem current-staff ;
 TUPLE: part-info name measures voices voice-order staves ;
 
 :: (voice-key) ( staff voice -- string )
@@ -189,17 +192,71 @@ TUPLE: part-info name measures voices voice-order staves ;
 :: (register-voice) ( state staff voice -- key )
     staff voice (voice-key) :> key
     key state "voices" (state-get) key? not [
-        staff voice f voice-info boa
+        staff voice f staff voice-info boa
         key state "voices" (state-get) set-at
         key state "voice-order" (state-get) push
     ] when
     key ;
+
+! Resolve a note's voice: an existing voice with this
+! number currently on this staff, else one continuing
+! onto this staff (its cursor has not passed the note's
+! onset, so the streams do not overlap -- a separate
+! voice reusing the number on another staff overlaps
+! after a backup and registers separately), else a new
+! voice. Returns the registry key and whether a
+! staff-change marker must precede the note.
+:: (resolve-voice) ( state staff voice cursor -- key cross? )
+    state "voice-order" (state-get) [| key |
+        key state "voices" (state-get) at voice>> voice =
+    ] filter :> candidates
+    candidates [| key |
+        key state "voices" (state-get) at
+        current-staff>> staff =
+    ] find nip :> same
+    same [ same f ] [
+        candidates [| key |
+            key state "voice-cursors" (state-get) at 0 or
+            cursor <=
+        ] find nip :> continuing
+        continuing [ continuing t ] [
+            state staff voice (register-voice) f
+        ] if
+    ] if ;
 
 :: (measure-events) ( state key -- vector )
     state "measure-events" (state-get) :> events
     key events at [ ] [
         V{ } clone dup key events set-at
     ] if* ;
+
+:: (add-marker) ( state key marker -- )
+    marker f f f 4array state key (measure-events) push ;
+
+! Mid-measure clef attributes wait for the next note of
+! the voice stream they appeared in; that note's voice
+! carries the clef-change marker before it. One left at
+! the measure end (a clef change after the last note)
+! appends to that voice's events there.
+:: (take-pending-clefs) ( state key -- )
+    state "pending-clefs" (state-get) :> pending
+    pending [ third key = ] filter [| entry |
+        state key entry second clef-change-marker boa
+        (add-marker)
+    ] each
+    pending [ third key = not ] filter >vector
+    "pending-clefs" state (state-set) ;
+
+:: (flush-pending-clefs) ( state measure -- )
+    state "pending-clefs" (state-get) [| entry |
+        entry third [
+            state entry third
+            entry second clef-change-marker boa (add-marker)
+        ] [
+            entry second entry first measure clefs>> set-at
+        ] if
+    ] each
+    V{ } clone "pending-clefs" state (state-set) ;
 
 :: (pending-vector) ( state key -- vector )
     state "pending" (state-get) :> pending
@@ -259,7 +316,14 @@ TUPLE: part-info name measures voices voice-order staves ;
     tag "clef" tags-named [| clef-el |
         clef-el "number" attr string>number 1 or :> staff
         clef-el (clef-element>name) :> name
-        name staff measure clefs>> set-at
+        state "cursor" (state-get) 0 =
+        state "measure-notes?" (state-get) not or [
+            name staff measure clefs>> set-at
+        ] [
+            staff name state "last-key" (state-get) 3array
+            state "pending-clefs" (state-get) push
+            name staff measure mid-clefs>> set-at
+        ] if
         name staff state "clefs" (state-get) set-at
         staff state "staves" (state-get) max
         "staves" state (state-set)
@@ -335,9 +399,19 @@ CONSTANT: dynamic-names
     jump [
         jump measure jumps>> push
     ] [
-        tag (direction-target) :> key :> voice :> staff
-        staff 0 > voice 0 > and
-        [ state staff voice (register-voice) drop ] when
+        tag (direction-target) :> key! :> voice :> staff
+        staff 0 > voice 0 > and [
+            state "voice-order" (state-get) [| cand |
+                cand state "voices" (state-get) at :> info
+                info voice>> voice =
+                info current-staff>> staff = info staff>> staff =
+                or and
+            ] find nip [
+                key!
+            ] [
+                state staff voice (register-voice) key!
+            ] if*
+        ] when
         dtype children-tags [| el |
             el (tag-name) :> name
             {
@@ -540,9 +614,14 @@ CONSTANT: ornament-names
 :: (parse-note) ( state measure tag -- )
     tag "voice" (child-number) 1 or :> voice
     tag "staff" (child-number) 1 or :> staff
-    state staff voice (register-voice) :> key
+    state "cursor" (state-get) :> cursor
+    state staff voice cursor (resolve-voice)
+    :> cross? :> key
+    key state "voices" (state-get) at staff>> :> home
     staff state "staves" (state-get) max
     "staves" state (state-set)
+    key "last-key" state (state-set)
+    t "measure-notes?" state (state-set)
     tag "stem" (child-text) :> stem
     stem stem "none" = not and [
         key state "voices" (state-get) at stem>>
@@ -551,11 +630,19 @@ CONSTANT: ornament-names
     ] when
     tag "chord" (child) :> chord-el
     tag "grace" (child) :> grace-el
-    state "cursor" (state-get) :> cursor
     key state "voice-cursors" (state-get) at 0 or :> vcursor
     chord-el grace-el or not cursor vcursor > and [
-        state key staff voice cursor vcursor - f (add-gap)
+        state key home voice cursor vcursor - f (add-gap)
     ] when
+    chord-el [
+        state key (take-pending-clefs)
+        cross? [
+            state key staff 1 - staff-change-marker boa
+            (add-marker)
+            key state "voices" (state-get) at
+            staff >>current-staff drop
+        ] when
+    ] unless
     tag "duration" (child-number) 0 or :> units
     tag (type-duration) :> typed
     tag (time-modification) :> tm
@@ -564,7 +651,7 @@ CONSTANT: ornament-names
         units state "divisions" (state-get) / 4 /
         tm [ first2 / * ] when*
     ] if* :> duration
-    state staff voice (take-pending) :> pending
+    state home voice (take-pending) :> pending
     tag (notation-marks) :> tstop :> tstart :> nmarks
     tag (beam-marks) :> bmarks
     tag "pitch" (child) :> pitch-el
@@ -645,10 +732,21 @@ CONSTANT: ornament-names
     tag "voice" (child-number) :> voice
     tag "staff" (child-number) :> staff
     voice staff and [
-        state staff voice (register-voice) :> key
-        key state "voice-cursors" (state-get) at 0 or :> vcursor
         state "cursor" (state-get) :> cursor
-        state key staff voice
+        state staff voice cursor (resolve-voice)
+        :> cross? :> key
+        key state "voices" (state-get) at staff>> :> home
+        key "last-key" state (state-set)
+        t "measure-notes?" state (state-set)
+        state key (take-pending-clefs)
+        cross? [
+            state key staff 1 - staff-change-marker boa
+            (add-marker)
+            key state "voices" (state-get) at
+            staff >>current-staff drop
+        ] when
+        key state "voice-cursors" (state-get) at 0 or :> vcursor
+        state key home voice
         cursor units + vcursor - t (add-gap)
         cursor units + key
         state "voice-cursors" (state-get) set-at
@@ -744,8 +842,11 @@ CONSTANT: ornament-names
 
 :: (parse-measure) ( state tag -- measure )
     H{ } clone f f H{ } clone f f V{ } clone
-    tag "implicit" attr "yes" =
+    tag "implicit" attr "yes" = H{ } clone
     measure-info boa :> measure
+    V{ } clone "pending-clefs" state (state-set)
+    f "last-key" state (state-set)
+    f "measure-notes?" state (state-set)
     measure events>> "measure-events" state (state-set)
     0 "cursor" state (state-set)
     H{ } clone "voice-cursors" state (state-set)
@@ -778,6 +879,7 @@ CONSTANT: ornament-names
             [ ]
         } cond
     ] each
+    state measure (flush-pending-clefs)
     measure events>> [| key wrapped |
         wrapped >array (group-tuplets) (clean-events)
         key measure events>> set-at
@@ -989,6 +1091,9 @@ DEFER: (build-bars)
     H{ } clone "pending" state (state-set)
     H{ } clone "voices" state (state-set)
     V{ } clone "voice-order" state (state-set)
+    V{ } clone "pending-clefs" state (state-set)
+    f "last-key" state (state-set)
+    f "measure-notes?" state (state-set)
     state ;
 
 ! Change attributes per measure: declared key/time/clef
@@ -1035,6 +1140,9 @@ DEFER: (build-bars)
         clef-changes assoc-empty? not [
             clef-changes "clefs" change set-at
         ] when
+        measure mid-clefs>> [| staff clef |
+            clef staff current-clefs set-at
+        ] assoc-each
         change
     ] map-index ;
 

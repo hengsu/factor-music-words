@@ -164,7 +164,7 @@ PRIVATE>
 
 ! Event-sequence transposition, the stream-level counterpart
 ! of the voice words: a flat sequence of events and stream
-! markers (barline, key/time/clef changes, jump signs) as
+! markers (barline, key/time/clef/staff changes, jump signs) as
 ! comma collection produces it. Every pitch moves -- chord
 ! heads and pitches inside tuplets and repeats included --
 ! and a key-change marker's tonic moves with it; other
@@ -275,9 +275,11 @@ PRIVATE>
 !   preserved; key-signature tonics invert with the notes.
 ! - Bar attributes in retrograde/augmentation: the first
 !   bar's key/time/clef declarations are kept on the new
-!   first bar; mid-voice changes are dropped (spelling and
-!   sounding are unaffected; accidental display and meter
-!   validation follow the initial context), and jump signs
+!   first bar; mid-voice changes are dropped, mid-bar
+!   clef-change and staff-change markers included
+!   (spelling and sounding are unaffected; accidental
+!   display and meter validation follow the initial
+!   context), and jump signs
 !   are dropped. A voice carrying a D.C./D.S. instruction is
 !   an error for retrograde/augmentation -- expand or remove
 !   the jump first -- while inversion preserves it.
@@ -405,6 +407,9 @@ DEFER: (flatten-events)
         { [ event jump-marker? ]
           [ "jump marker inside events; re-notation needs it on a bar"
             throw ] }
+        { [ event clef-change-marker?
+            event staff-change-marker? or ]
+          [ ] }
         { [ event note-event? event chord-event? or
             event rest-event? or event tuplet-group? or ]
           [ event event-duration :> duration
@@ -907,7 +912,8 @@ PRIVATE>
 ! span marks swap start/end (hairpins flip cresc<->dim),
 ! dynamics move with their note, grace notes stay with the
 ! main note they precede, and repeat-sections expand first.
-! Mid-voice key/time/clef changes and jump signs are
+! Mid-voice key/time/clef changes, mid-bar clef/staff
+! markers and jump signs are
 ! dropped (the first bar's declarations are kept); a
 ! D.C./D.S. instruction is an error. See the re-notation
 ! note at the head of this section for the full contract.
@@ -1269,6 +1275,8 @@ DEFER: (deep=?)
           [ a time>> b time>> = ] }
         { [ a clef-change-marker? b clef-change-marker? and ]
           [ a clef>> b clef>> = ] }
+        { [ a staff-change-marker? b staff-change-marker? and ]
+          [ a staff>> b staff>> = ] }
         { [ a jump-marker? b jump-marker? and ]
           [ a kind>> b kind>> = ] }
         { [ a assoc? b assoc? and

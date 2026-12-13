@@ -329,3 +329,17 @@ unit-test
   swap dup "<ornaments><turn/></ornaments>" contains?
   swap dup "<ornaments><trill-mark/></ornaments>" contains?
   swap "<arpeggiate/>" contains? ] unit-test
+
+! mid-bar clef: attributes at the position, numbered for
+! the current staff; cross-staff notes carry their staff
+{ t t t }
+[ [ [ c5 q , "bass" clef-change , d5 q , 1 staff-change ,
+      c3 q , barline , 0 staff-change , e5 q , ] voice
+    1array treble-staff
+    [ c3 q , barline , d3 q , ] voice 1array bass-staff
+    2array piano-staff 1array <score> ] call >musicxml
+  dup "<clef number=\"1\"><sign>F</sign>" contains?
+  swap dup "<staff>2</staff>" contains?
+  swap "<staves>2</staves>" contains? ] unit-test
+[ [ c4 q , 5 staff-change , d4 q , ] voice 1array
+  treble-staff 1array <score> >musicxml ] must-fail

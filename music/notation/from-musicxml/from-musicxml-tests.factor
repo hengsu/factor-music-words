@@ -272,3 +272,18 @@ IN: music.notation.from-musicxml.tests
     orig mark-kinds back mark-kinds = ;
 
 { t t } [ ornament-check ] unit-test
+
+! cross-staff + mid-bar clef round-trip through MusicXML:
+! sounding and LilyPond (named staves, \change, \clef
+! position) both survive
+:: cross-score ( -- score )
+    [ [ c5 q , "bass" clef-change , d5 q , 1 staff-change ,
+        c3 q , barline , 0 staff-change , e5 q , ] voice
+      1array treble-staff
+      [ c3 q , barline , d3 q , ] voice 1array bass-staff
+      2array piano-staff 1array <score> ] call ;
+{ t t }
+[| | cross-score :> orig
+  orig roundtrip :> back
+  orig back sounding-eq?
+  orig >lilypond back >lilypond = ] unit-test

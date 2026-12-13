@@ -18,6 +18,11 @@
 ! mid-score key/meter/clef changes ([K:..], [M:..],
 ! [V:n clef=..], emitted in every voice they govern, as the
 ! LilyPond projection prints them in every staff) all render.
+! A clef-change marker inside a bar renders [V:n clef=..]
+! at its position; a staff-change marker renders the
+! target staff's clef the same way (ABC voices have no
+! staff identity to move between, so the move itself is
+! lost and only the clef follows the voice).
 ! Jump signs render as !segno!/!coda! decorations and quoted
 ! annotations ("^D.C. al Fine").
 !
@@ -42,14 +47,16 @@
 ! durations, bars and repeat expansion otherwise do).
 USING: accessors arrays ascii assocs combinators kernel locals
        math math.parser music.notation.model
-       sequences sets splitting strings vectors ;
+       sequences sequences.generalizations sets splitting
+       strings vectors ;
 IN: music.notation.abc
 
 <PRIVATE
 
 ! Rendering state for one voice: the key/meter/clef in force
 ! and the bar-local accidental memory (step -> alter).
-TUPLE: abc-state key time clef memory ;
+TUPLE: abc-state key time clef memory id staff-index
+       group-indices group-clefs unions bar-index ;
 
 ! Score-wide declarations collected by bar index: key and
 ! meter and jump signs govern every voice, clef governs the
@@ -271,7 +278,11 @@ DEFER: (events>abc)
 
 :: (tuplet-group>abc) ( group state depth -- string )
     group first2 :> events :> scale
-    events [ grace-event? not ] count :> count
+    events [| event |
+        event grace-event? not
+        event clef-change-marker? not and
+        event staff-change-marker? not and
+    ] count :> count
     scale 1 = [ "" ] [
         "(" scale denominator number>string append ":"
         append scale numerator number>string append ":"
@@ -336,6 +347,34 @@ DEFER: (events>abc)
         H{ } clone state memory>> (clone-into)
     ] if ;
 
+:: (clef-marker>abc) ( event state -- string )
+    state event clef>> >>clef drop
+    "[V:" state id>> number>string append " clef=" append
+    event clef>> append "]" append ;
+
+! The clef in force on a staff at the current bar: the
+! latest bar-head declaration at or before it, else the
+! staff's initial clef.
+:: (staff-clef-at) ( state staff-index initial -- clef )
+    initial :> clef!
+    staff-index state unions>> clefs>> at [
+        [| index declared |
+            index state bar-index>> <= [ declared clef! ] when
+        ] assoc-each
+    ] when* clef ;
+
+:: (staff-marker>abc) ( event state -- string )
+    event staff>> state group-indices>> ?nth [
+        :> staff-index
+        state staff-index >>staff-index drop
+        event staff>> state group-clefs>> nth :> initial
+        state staff-index initial (staff-clef-at) :> clef
+        state clef >>clef drop
+        "[V:" state id>> number>string append " clef=" append
+        clef append "]" append
+    ] [ "staff-change target outside its staff group" throw ]
+    if* ;
+
 :: (event>abc) ( event state depth -- string )
     {
         { [ event grace-event? ]
@@ -352,6 +391,10 @@ DEFER: (events>abc)
           [ event state depth (repeat>abc) ] }
         { [ event barline-marker? ]
           [ H{ } clone state memory>> (clone-into) "|" ] }
+        { [ event clef-change-marker? ]
+          [ event state (clef-marker>abc) ] }
+        { [ event staff-change-marker? ]
+          [ event state (staff-marker>abc) ] }
         [ "" ]
     } cond ;
 
@@ -396,28 +439,46 @@ PRIVATE>
     ] each
     map ;
 
-! Flatten staves/groups to { voice clef staff-index } entries
-! in staff order; the staff index groups voices for clef
-! declarations.
-:: (collect-item) ( item index0 entries -- staff-index' )
-    index0 :> staff-index!
+! Flatten staves/groups to entries in staff order:
+! { voice clef staff-index group-indices group-clefs },
+! staff-index the global flattened index (clef declarations
+! group by it), group-indices/group-clefs the global
+! indices and initial clefs of the voice's staff group
+! (a staff-change target indexes into them; an ungrouped
+! staff is a group of one).
+DEFER: (collect-item)
+
+: (item-staves) ( item -- staves )
+    dup staff-group?
+    [ staves>> [ (item-staves) ] map concat ] [ 1array ] if ;
+
+:: (collect-item) ( item index0 group-indices group-clefs entries -- staff-index' )
     item staff-group? [
+        item (item-staves) :> flat
+        flat length <iota> [ index0 + ] map :> indices
+        flat [ clef>> ] map :> clefs
+        index0 :> staff-index!
         item staves>> [| sub |
-            sub staff-index entries (collect-item) staff-index!
+            sub staff-index indices clefs entries
+            (collect-item) staff-index!
         ] each
         staff-index
     ] [
+        group-indices [ ] [ index0 1array ] if* :> indices
+        group-clefs [ ] [ item clef>> 1array ] if* :> clefs
         item voices>> [| voice |
-            voice item clef>> staff-index 3array entries push
+            voice item clef>> index0 indices clefs
+            5 narray entries push
         ] each
-        staff-index 1 +
+        index0 1 +
     ] if ;
 
 :: (score-entries) ( score -- entries )
     V{ } clone :> entries
     0 :> staff-index!
     score staves>> [| item |
-        item staff-index entries (collect-item) staff-index!
+        item staff-index f f entries (collect-item)
+        staff-index!
     ] each
     entries >array ;
 
@@ -428,12 +489,32 @@ PRIVATE>
     voices [ bar-time ] [ = ]
     "conflicting time changes in score" (collect-changes)
     voices (collect-jumps)
+    ! Clef declarations belong to the staff the declaring
+    ! voice is on at that bar (a crossed voice declares
+    ! for its current staff).
     H{ } clone :> clefs
-    entries [ third ] map members [| staff-index |
-        entries [ third staff-index = ] filter [ first ] map
-        [ bar-clef ] [ = ]
-        "conflicting clef changes in staff" (collect-changes)
-        staff-index clefs set-at
+    entries [| entry |
+        entry third :> current!
+        entry first bars>> [| bar index |
+            bar bar-clef :> clef
+            clef [
+                current clefs at [ ] [
+                    H{ } clone dup current clefs set-at
+                ] if* :> map
+                index map at :> existing
+                existing [
+                    existing clef =
+                    [ "conflicting clef changes in staff" throw ]
+                    unless
+                ] [ clef index map set-at ] if
+            ] when
+            bar events>> [| event |
+                event staff-change-marker? [
+                    event staff>> 3 entry nth ?nth
+                    [ current! ] when*
+                ] when
+            ] each
+        ] each-index
     ] each
     clefs abc-unions boa ;
 
@@ -451,8 +532,9 @@ PRIVATE>
 
 :: (bar>abc) ( bar index id staff-index state unions -- string )
     H{ } clone state memory>> (clone-into)
+    state index >>bar-index drop
     V{ } clone :> parts
-    index staff-index unions clefs>> at at :> clef
+    index state staff-index>> unions clefs>> at at :> clef
     clef clef state clef>> = not and [
         "[V:" id number>string append " clef=" append
         clef append "]" append parts push
@@ -482,8 +564,11 @@ PRIVATE>
     parts >array [ empty? not ] filter " " join ;
 
 :: (voice>abc) ( entry id score unions -- string )
-    entry first3 :> staff-index :> clef :> voice
+    entry first :> voice
+    entry second :> clef
+    entry third :> staff-index
     score score-key score time>> clef H{ } clone
+    id staff-index 3 entry nth 4 entry nth unions 0
     abc-state boa :> state
     voice bars>> [| bar index |
         bar index id staff-index state unions (bar>abc)

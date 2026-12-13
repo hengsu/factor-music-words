@@ -3,7 +3,7 @@ USING: accessors arrays kernel locals make math music.notation
        music.notation.microtonal music.notation.model
        music.notation.pitches
        music.notation.sounding music.notation.tuning sequences
-       sorting tools.test ;
+       sorting strings tools.test ;
 IN: music.notation.forms.tests
 
 : theme ( -- voice ) [ c4 q , d4 q , e4 h , ] voice ;
@@ -613,4 +613,17 @@ unit-test
   renot-theme dup >lilypond
   swap dup c4 invert-voice drop >lilypond =
   { } f voice-part boa retrograde-voice bars>> length ]
+unit-test
+
+! markers: transpose/invert preserve them, retrograde
+! drops them (re-notation contract), event= compares
+! the staff target
+{ t t t f }
+[ [ c4 q , "bass" clef-change , d4 q , ]
+  voice fifth-interval transpose-voice >lilypond
+  "\\clef bass" swap subseq?
+  [ c4 q , 1 staff-change , d4 q , ] voice
+  retrograde-voice >lilypond "change Staff" swap subseq? not
+  1 staff-change-marker boa 1 staff-change-marker boa event=
+  1 staff-change-marker boa 0 staff-change-marker boa event= ]
 unit-test

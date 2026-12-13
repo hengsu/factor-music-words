@@ -64,7 +64,12 @@ HELP: time-change
 
 HELP: clef-change
 { $values { "clef" "clef name string" } { "marker" "a marker" } }
-{ $description "Declares a new clef for this staff from the bar it heads: \"bass\" clef-change , at a bar boundary (mid-bar or trailing is an error). Clef is per staff: other staves keep theirs and voices of one staff must agree at a bar. Any non-empty name is stored; LilyPond passes it through as \\clef, MusicXML knows treble/bass/alto/tenor/soprano/mezzo-soprano/baritone and errors on others, MIDI ignores clef. clef-change-at sets the same on an already-built voice by bar index." } ;
+{ $description "Declares a new clef for this staff. At a bar boundary (\"bass\" clef-change , right after barline or at the stream head) it heads the bar and folds into the bar attributes; inside a bar it stays in the event sequence at its position, a mid-bar clef change (g3 s , \"treble\" clef-change , g4 s ,), declared in one voice of the staff. Clef is per staff: other staves keep theirs and voices of one staff must agree at a bar. Any non-empty name is stored; LilyPond passes it through as \\clef, MusicXML knows treble/bass/alto/tenor/soprano/mezzo-soprano/baritone and errors on others, MIDI ignores clef. clef-change-at sets the same on an already-built voice by bar index, and clef-change-at-event inserts a mid-bar change before a given event of a given bar." } ;
+
+HELP: staff-change
+{ $values { "staff" "target staff index (0-based, within the staff group)" }
+    { "marker" "a marker" } }
+{ $description "Moves this voice to another staff of its staff group from that point on (cross-staff voice): 1 staff-change , engraves the following events on the group's second staff, 0 staff-change , moves back. The voice stays one voice -- sounding, ties and spans continue across the move -- and the marker may stand anywhere in the stream, at a bar head or mid-bar. The target must exist in the group (validate-score checks; projections throw). A following clef-change applies to the staff the voice is then on. LilyPond names the group's staves and emits \\change Staff; MusicXML writes the staff number on each note; ABC, which has no staff identity, renders the target staff's clef following the voice. staff-change-at-event inserts the marker into a built voice by bar and event index." } ;
 
 HELP: segno
 { $values { "marker" "a marker" } }
@@ -156,6 +161,6 @@ HELP: text-below
 
 ARTICLE: "music.notation" "Factor Music Words: notation authoring"
 "The " { $vocab-link "music.notation" } " vocabulary is the CMN-style authoring DSL. Pitch words from " { $vocab-link "music.notation.pitches" } " return pitches; modifier words promote them to events; commas collect events in a quotation. Durations are w h q e s with dotted forms w. h. q. e. s., and dur sets any other value (c4 1/32 dur); r is a rest and spacer an invisible rest. Expression modifiers include tenuto, staccato, accent, marcato, fermata, the ornaments prall, mordent, turn, trill and arpeggio (marks only; no projection realizes them), tie, slur-start/slur-end, cresc-start/cresc-end, dim-start/dim-end, pedal-start/pedal-end, ottava-up/ottava-down/ottava-start/ottava-end, grace, forced-accidental, cautionary-accidental, and dynamics pp, piano, mp, mf, forte, ff, sfz, and free text with text-above/text-below. Modifier order is free. The MIDI export realizes dynamics, hairpins, articulations, fermata and pedal as a performance layer; the sounding projection ignores them."
-{ $subsections cmn cmn-raw normalize voice chord triplet dur repeat-volta repeat-times repeat-endings barline key-change time-change clef-change segno coda fine to-coda dc-al-fine fingering text-above text-below ottava-start ottava-end spacer piano-staff pickup score-title score-composer score-opus score-paper <score> } ;
+{ $subsections cmn cmn-raw normalize voice chord triplet dur repeat-volta repeat-times repeat-endings barline key-change time-change clef-change staff-change segno coda fine to-coda dc-al-fine fingering text-above text-below ottava-start ottava-end spacer piano-staff pickup score-title score-composer score-opus score-paper <score> } ;
 
 ABOUT: "music.notation"
