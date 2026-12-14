@@ -10,6 +10,26 @@ HELP: fifth-chain-tuning
 { $values { "assoc" "degree { dstep dsemi } to ratio" } }
 { $description "Tuning table with the comma placed by fifth chain: D is 9/8, A is 27/16. Both tables keep D-A a perfect fifth." } ;
 
+HELP: septimal-tuning
+{ $values { "assoc" "degree { dstep dsemi } to ratio" } }
+{ $description "7-limit tuning table: triadic naturals with septimal altered degrees. Bb is the harmonic seventh 7/4, so the tonic dominant seventh closes as 4:5:6:7; Eb is 7/6 (the tonic minor triad is the subminor 1 : 7/6 : 3/2); the tritone pair is F# 7/5 and Gb 10/7. Db and Ab keep 16/15 and 8/5, so flat-side major triads still close exactly. The harmonic seventh is anchored to the tonic only." } ;
+
+HELP: meantone-tuning
+{ $values { "assoc" "degree { dstep dsemi } to ratio" } }
+{ $description "Quarter-comma meantone as exact rationals: every degree is a power of meantone-fifth, the rational approximation 643/430 of 5^(1/4). A degree q fifths from the tonic carries q times the fifth's +0.000065-cent error. The wolf fifth sits between G# and Eb (737.64 cents)." } ;
+
+HELP: meantone-fifth
+{ $values { "ratio" "643/430" } }
+{ $description "The rational quarter-comma meantone fifth: 643/430 = 696.578493 cents against the true 5^(1/4) at 696.578428 cents, an error of +0.000065 cents, the best approximation with denominator under 1000." } ;
+
+HELP: tuning-names
+{ $values { "seq" "the registered tuning names" } }
+{ $description "Names of the tuning tables a score header can record: triadic, fifth-chain, septimal, meantone." } ;
+
+HELP: tuning-by-name
+{ $values { "name" "a tuning name" } { "assoc" "the tuning table" } }
+{ $description "Resolves a tuning name to its table; throws on an unknown name. Emit and the MIDI projection resolve tuning-name through this registry." } ;
+
 HELP: spelled
 { $values { "step" "diatonic index" } { "semi" "chromatic position" }
     { "pitch" "a pitch with resolved ratio" } }
@@ -52,6 +72,6 @@ HELP: transposition-interval
 
 ARTICLE: "music.notation.tuning" "Factor Music Words: tuning and tonic"
 "The " { $vocab-link "music.notation.tuning" } " vocabulary resolves spelling to exact ratios. Reference pitch, tonic, and tuning table are separate concepts: model ratios are fixed at C4 = 1, the table is keyed by scale degree relative to the tonic, and the dynamic context (current-tonic, current-tuning) defaults to C major triadic."
-{ $subsections triadic-tuning fifth-chain-tuning spelled quarter-tone-factor with-tonic with-tuning sharp flat comma-up comma-down transposition-interval } ;
+{ $subsections triadic-tuning fifth-chain-tuning septimal-tuning meantone-tuning meantone-fifth tuning-names tuning-by-name spelled quarter-tone-factor with-tonic with-tuning sharp flat comma-up comma-down transposition-interval } ;
 
 ABOUT: "music.notation.tuning"

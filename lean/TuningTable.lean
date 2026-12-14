@@ -50,6 +50,7 @@ namespace TuningTable
 inductive Tuning
   | triadic
   | fifthChain
+  | septimal
 deriving DecidableEq, Repr
 
 /-- A scale degree relative to the tonic.  `tableRatio` reads it
@@ -69,12 +70,14 @@ def naturalSemiDeg (d : Int) : Int :=
 def naturalRatio (t : Tuning) (d : Int) : Rat :=
   match t, d % 7 with
   | .triadic, 1 => 10 / 9
+  | .septimal, 1 => 10 / 9
   | .fifthChain, 1 => 9 / 8
   | _, 0 => 1
   | _, 2 => 5 / 4
   | _, 3 => 4 / 3
   | _, 4 => 3 / 2
   | .triadic, 5 => 5 / 3
+  | .septimal, 5 => 5 / 3
   | .fifthChain, 5 => 27 / 16
   | _, 6 => 15 / 8
   | _, _ => 1
@@ -100,7 +103,11 @@ def chromaticFactor (a : Int) : Rat :=
     comma-apart enharmonic 64/45, Ab the minor sixth 8/5; triadic
     Bb is the harmonic seventh 7/4 (fifth-chain keeps 9/5). -/
 def overrideRatio (t : Tuning) (d s : Int) : Option Rat :=
-  if d = 1 ∧ s = 1 then some (16 / 15)
+  if t = .septimal ∧ d = 2 ∧ s = 3 then some (7 / 6)
+  else if t = .septimal ∧ d = 3 ∧ s = 6 then some (7 / 5)
+  else if t = .septimal ∧ d = 4 ∧ s = 6 then some (10 / 7)
+  else if t = .septimal ∧ d = 6 ∧ s = 10 then some (7 / 4)
+  else if d = 1 ∧ s = 1 then some (16 / 15)
   else if d = 3 ∧ s = 6 then some (45 / 32)
   else if d = 4 ∧ s = 6 then some (64 / 45)
   else if d = 5 ∧ s = 8 then some (8 / 5)
@@ -229,6 +236,24 @@ theorem bb_seventh :
     · try simp [spelled, spelledRatio, tableRatio, overrideRatio, alterOf,
         naturalRatio, naturalSemiDeg, chromaticFactor, octaveExp,
         pow2, powRat, c4]
+      try grind
+
+/-- Septimal: triadic naturals with 7-limit altered degrees.
+    The tonic dominant seventh is 1, 5/4, 3/2, 7/4 (4:5:6:7)
+    and the tonic minor triad is the subminor 1, 7/6, 3/2.
+    Meantone is not formalized here: its table is powers of a
+    rational fifth approximation, so its content is a cents
+    error bound, not exact ratio identities. -/
+theorem septimal_seventh :
+    spelled .septimal c4 30 4 = some ⟨30, 4, 5 / 4⟩ ∧
+    spelled .septimal c4 32 7 = some ⟨32, 7, 3 / 2⟩ ∧
+    spelled .septimal c4 34 10 = some ⟨34, 10, 7 / 4⟩ ∧
+    spelled .septimal c4 30 3 = some ⟨30, 3, 7 / 6⟩ ∧
+    spelled .septimal c4 31 6 = some ⟨31, 6, 7 / 5⟩ := by
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;>
+    · try simp [spelled, spelledRatio, tableRatio, overrideRatio,
+        alterOf, naturalRatio, naturalSemiDeg, chromaticFactor,
+        octaveExp, pow2, powRat, c4]
       try grind
 
 /-- Both placements keep D-A a perfect fifth. -/
@@ -544,6 +569,7 @@ end TuningTable
 #print axioms TuningTable.triadic_scale_degrees
 #print axioms TuningTable.fifthChain_scale_degrees
 #print axioms TuningTable.bb_seventh
+#print axioms TuningTable.septimal_seventh
 #print axioms TuningTable.da_fifth_both
 #print axioms TuningTable.uncovered_degree
 #print axioms TuningTable.tableRatio_octave_periodic

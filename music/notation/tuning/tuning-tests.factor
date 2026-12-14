@@ -1,5 +1,6 @@
-USING: accessors arrays kernel math music.notation.model
-       music.notation.tuning sequences tools.test ;
+USING: accessors arrays assocs kernel math
+       music.notation.model music.notation.tuning sequences
+       tools.test ;
 IN: music.notation.tuning.tests
 
 : ratios ( -- seq )
@@ -65,3 +66,41 @@ unit-test
   -5 -9 transposition-interval ratio>>
   -2 -3 transposition-interval ratio>>
   -8 -14 transposition-interval ratio>> ] unit-test
+
+! septimal: triadic naturals, 7-limit altered degrees;
+! C E G Bb closes as 4:5:6:7, C Eb G as 1 : 7/6 : 3/2
+{ { 1 10/9 5/4 7/6 7/5 10/7 7/4 } }
+[ septimal-tuning [
+    { { 28 0 } { 29 2 } { 30 4 } { 30 3 } { 31 6 } { 32 6 }
+      { 34 10 } }
+    [ first2 spelled ratio>> ] map
+] with-tuning ] unit-test
+
+{ 7/4 }
+[ septimal-tuning [
+    34 10 spelled ratio>> 28 0 spelled ratio>> /
+] with-tuning ] unit-test
+
+! meantone: degrees are powers of the rational fifth;
+! G is the fifth itself, E its fourth power over two octaves
+{ 643/430 }
+[ meantone-tuning [ 32 7 spelled ratio>> ] with-tuning ]
+unit-test
+
+{ 170940075601/136752040000 }
+[ meantone-tuning [ 30 4 spelled ratio>> ] with-tuning ]
+unit-test
+
+! the wolf fifth G# up to Eb, exact as a fifth power ratio:
+! 2^4 / meantone-fifth^11, 737.64 cents
+{ 737.637 }
+[ meantone-tuning [
+    30 15 spelled ratio>> 32 8 spelled ratio>> /
+    ratio-cents 1000 * round 1000 /
+] with-tuning ] unit-test
+
+! registry: every name resolves, unknown names throw
+{ t }
+[ tuning-names [ tuning-by-name assoc? ] all? ] unit-test
+
+[ "pythagorean" tuning-by-name ] must-fail

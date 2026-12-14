@@ -2,10 +2,14 @@
 !
 ! A tuning table maps a scale degree { dstep mod 7, dsemi mod 12 }
 ! (relative to the tonic) to a ratio within the octave. The same
-! table serves under any tonic. The two tables here differ only in
-! where the syntonic comma 81/80 is placed: triadic puts D at
-! 10/9 and A at 5/3, fifth-chain puts D at 9/8 and A at 27/16;
-! both keep D-A a perfect fifth.
+! table serves under any tonic. Triadic and fifth-chain differ
+! only in where the syntonic comma 81/80 is placed: triadic puts
+! D at 10/9 and A at 5/3, fifth-chain puts D at 9/8 and A at
+! 27/16; both keep D-A a perfect fifth. Septimal keeps the
+! triadic naturals and gives the altered degrees their 7-limit
+! ratios. Meantone is quarter-comma meantone with the irrational
+! fifth 5^(1/4) replaced by a rational approximation, so every
+! ratio stays exact; see meantone-fifth below.
 !
 ! Pitch words call spelled, which resolves the ratio from the
 ! dynamic context (current-tonic, current-tuning). Re-executing an
@@ -80,6 +84,88 @@ PRIVATE>
 : fifth-chain-tuning ( -- assoc )
     { 1 9/8 5/4 4/3 3/2 27/16 15/8 } common-overrides
     (build-tuning) ;
+
+! septimal: triadic naturals, 7-limit altered degrees. The
+! tonic dominant seventh closes exactly as 4:5:6:7 (Bb 7/4),
+! the tonic minor triad is the septimal subminor 1 : 7/6 : 3/2
+! (Eb 7/6, 266.87 cents, in place of 6/5), and the tritone
+! pair is 7/5 / 10/7 (582.51 / 617.49 cents, product 2) in
+! place of 45/32 / 64/45. Db and Ab keep the common 16/15 and
+! 8/5, so the flat-side major triads (Db-F-Ab, F-Ab-C) still
+! close exactly. The anchor is the tonic: the harmonic
+! seventh appears only above the tonic, so a dominant seventh
+! built on the dominant degree keeps the table's Bb-equivalent
+! spelling at its triadic ratio, not 7/4 above that root.
+:: septimal-tuning ( -- assoc )
+    common-overrides clone :> overrides
+    7/6 { 2 3 } overrides set-at
+    7/5 { 3 6 } overrides set-at
+    10/7 { 4 6 } overrides set-at
+    7/4 { 6 10 } overrides set-at
+    { 1 10/9 5/4 4/3 3/2 5/3 15/8 } overrides (build-tuning) ;
+
+! Quarter-comma meantone fifth, rationally approximated.
+! The true fifth 5^(1/4) is 696.578428 cents; 643/430 is
+! 696.578493 cents, +0.000065 cents, the best approximation
+! with denominator under 1000 (the next convergent needs a
+! far larger denominator). Every meantone degree is a power
+! of this fifth, so a degree q fifths from the tonic carries
+! q times that error: the natural scale (q -1..5) is within
+! 0.0004 cents of true meantone, and even the extreme
+! spellings the table covers (q -15..19) within 0.0013
+! cents. The major third E is meantone-fifth^4/4, a hair
+! above the pure 5/4 it tempers toward, by 0.00026 cents.
+CONSTANT: meantone-fifth 643/430
+
+<PRIVATE
+
+! Fifths from the tonic for each natural degree C D E F G A B;
+! each sharp adds 7 fifths, each flat subtracts 7.
+CONSTANT: natural-fifths { 0 2 4 -1 1 3 5 }
+
+:: (meantone-entry) ( dstep alter -- ratio degree )
+    dstep natural-semis nth alter + 12 floored-mod :> dsemi-mod
+    meantone-fifth dstep natural-fifths nth alter 7 * + ^
+    dsemi-mod (place-in-octave)
+    dstep dsemi-mod 2array ;
+
+PRIVATE>
+
+! meantone: quarter-comma meantone by fifth powers. The
+! wolf fifth sits where the chain of fifths is cut, between
+! G# (8 fifths up, 772.63 cents) and Eb (3 fifths down,
+! 310.26 cents): G# up to Eb is 737.64 cents, 35.68 cents
+! wide of just, and Eb up to G# is a 427.37-cent major
+! third. Spellings beyond the cut (alter outside -2..2)
+! throw, as in every table here.
+:: meantone-tuning ( -- assoc )
+    H{ } clone :> table
+    7 <iota> [| dstep |
+        { -2 -1 0 1 2 } [| alter |
+            dstep alter (meantone-entry) table set-at
+        ] each
+    ] each
+    table ;
+
+! --- table registry ---
+
+! The tuning tables by the name a score header records.
+! Emit and the MIDI projection resolve tuning-name through
+! here, so a new table is one entry in this assoc.
+: tuning-tables ( -- assoc )
+    H{
+        { "triadic" [ triadic-tuning ] }
+        { "fifth-chain" [ fifth-chain-tuning ] }
+        { "septimal" [ septimal-tuning ] }
+        { "meantone" [ meantone-tuning ] }
+    } ;
+
+: tuning-names ( -- seq ) tuning-tables keys ;
+
+:: tuning-by-name ( name -- assoc )
+    name tuning-tables at
+    dup [ "unknown tuning-name" throw ] unless
+    call( -- assoc ) ;
 
 ! --- dynamic context ---
 

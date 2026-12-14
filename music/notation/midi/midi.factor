@@ -233,12 +233,7 @@ PRIVATE>
 : (score-voices) ( score -- voices )
     staves>> [ (item-voices) ] map concat ;
 
-: (tuning-assoc) ( name -- assoc )
-    {
-        { "triadic" [ triadic-tuning ] }
-        { "fifth-chain" [ fifth-chain-tuning ] }
-        [ "unknown tuning-name" throw ]
-    } case ;
+: (tuning-assoc) ( name -- assoc ) tuning-by-name ;
 
 ! ratio(A4) under the score's tonic/tuning context.
 :: (a4-ratio) ( score -- ratio )

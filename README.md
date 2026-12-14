@@ -81,6 +81,8 @@ music/notation/from-events/  event bars back to notation (IN: music.notation.fro
 music/notation/from-musicxml/ MusicXML back to notation model (IN: music.notation.from-musicxml)
 music/notation/abc/          ABC text projection (IN: music.notation.abc)
 music/notation/emit/         score back to Factor DSL program (IN: music.notation.emit)
+music/notation/analysis/     sonority/comma analysis (IN: music.notation.analysis)
+TUNING-ANALYSIS.md       tuning tables and comma analysis of the three pieces
 NOTATION-DESIGN.md       design notes for the notation DSL
 lean/NotationAlgebra.lean  interval-algebra laws proved in Lean 4 (core only)
 lean/TuningTable.lean      tuning tables as a section, proved in Lean 4
@@ -110,6 +112,7 @@ examples/turkish-march-full-notation.factor  full Turkish March converted to not
 examples/bach-invention1-notation.factor  Bach Invention No. 1 (BWV 772) converted, verified
 examples/bach-chorale-notation.factor  Bach chorale BWV 244, SATB + lyrics, verified
 examples/ornament-tempo-demo.factor  ornament realization + tempo map verdicts
+examples/tuning-analysis.factor  tuning tables + comma analysis report generator
 examples/lyrics-transposing-demo.factor  two lyric verses + B-flat clarinet, MATCH verdicts
 js/factor.js                (branch factor-js) subset interpreter in JavaScript
 js/index.html               (branch factor-js) self-contained browser demo page
@@ -754,6 +757,27 @@ fifths compose to 9/4 while the table spells the summed degree at
 `NotationAlgebra` to a temporary `.olean` for the import) and
 fails on any `sorryAx` or missing axiom audit.
 
+Four tuning tables are registered by name (`tuning-by-name`):
+triadic and fifth-chain (the two comma placements), septimal
+(triadic naturals with 7-limit altered degrees -- Eb 7/6,
+F# 7/5, Gb 10/7, Bb 7/4, so the tonic dominant seventh closes
+as 4:5:6:7; its seventh identity is proved in
+`lean/TuningTable.lean` too), and meantone (quarter-comma
+meantone with the irrational fifth 5^(1/4) approximated by the
+rational 643/430, +0.000065 cents, every degree an exact power
+of it; wolf fifth G#-Eb at 737.64 cents). Emit and MIDI resolve
+a score's tuning-name through the registry.
+`music.notation.analysis` re-resolves a score's spelling under
+another table (`score-retune`) and measures vertical
+sonorities: exact triads/sevenths by rational equality and
+pairwise deviation from the nearest just interval.
+`examples/tuning-analysis.factor` runs it on the three
+validation pieces under all four tables; `TUNING-ANALYSIS.md`
+is the captured report. Headlines: fifth-chain suits the
+Turkish March, triadic/septimal close the chorale's phrase
+chords, septimal has the lowest mean deviation in the
+Invention, and meantone never closes a triad exactly.
+
 ## Lean translation (`factor.lean` vocabulary)
 
 A prototype translator from Factor to Lean 4, built as Stage 1 of
@@ -895,6 +919,7 @@ factor -roots=$PWD examples/abc-roundtrip-demo.factor  # ABC round-trip MATCH
 factor -roots=$PWD examples/turkish-march-full-notation.factor  # full score, MATCH + JI MIDI
 factor -roots=$PWD examples/emit-demo.factor  # emit program, eval, MATCH + sizes
 factor -roots=$PWD examples/emit-factored-demo.factor  # shared definitions, size table
+factor -roots=$PWD examples/tuning-analysis.factor  # tuning tables + comma analysis
 factor -roots=$PWD examples/lyrics-transposing-demo.factor  # lyrics + transposing, MATCH
 factor -roots=$PWD examples/bach-chorale-notation.factor  # SATB chorale + lyrics, MATCH
 ```
@@ -1052,6 +1077,12 @@ Wunden」BWV 244（Mutopia 版 dwb、組版は公有）も著述 DSL で
 イ長調属和音がすべて正確な比になります。歌詞のタイなし
 メリスマ5箇所のため、lyric-line に "_" 継続スロットを
 追加しました。
+調律表は triadic／fifth-chain に加え、septimal（7-limit：
+Eb 7/6、F# 7/5、Gb 10/7、Bb 7/4）と meantone（四分コンマ
+ミーントーン、五度 5^(1/4) を有理数 643/430 で近似、誤差
++0.000065セント）を名前で登録しました。music.notation.analysis
+で同じ綴りを各表で再解決し、3曲の垂直和音の純正比からの
+偏差と正確な三和音数を測った結果が TUNING-ANALYSIS.md です。
 設計は NOTATION-DESIGN.md にまとめています。
 Meta社のMuseが作成しました。
 発想の元は Reasonably Polymorphic の記事「An Overview of an Ambitious

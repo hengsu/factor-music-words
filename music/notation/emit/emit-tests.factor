@@ -97,8 +97,18 @@ DEFER: event-pitches
   0 swap bars>> first events>> set-nth
   voice>factor-quotation ] must-fail
 
-[ { } <score> "meantone" >>tuning-name
+[ { } <score> "pythagorean" >>tuning-name
   score>factor-program ] must-fail
+
+! Registered tables beyond triadic/fifth-chain emit by
+! name through the registry.
+{ t }
+[ { } <score> "meantone" >>tuning-name score>factor-program
+  "meantone-tuning" contains? ] unit-test
+
+{ t }
+[ { } <score> "septimal" >>tuning-name score>factor-program
+  "septimal-tuning" contains? ] unit-test
 
 ! The synthetic round-trip: voices, chords, tuplets,
 ! repeats, context changes, marks, grace, jumps, header,

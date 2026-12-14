@@ -1485,13 +1485,12 @@ DEFER: (item>factor)
 ! part of the score, and guessing another table would
 ! change every ratio.
 :: (tuning-word) ( name -- word assoc )
-    name {
-        { "triadic" [ "triadic-tuning" triadic-tuning ] }
-        { "fifth-chain"
-          [ "fifth-chain-tuning" fifth-chain-tuning ] }
-        [ "unknown tuning-name " name (literal) append
-          "; cannot emit" append throw ]
-    } case ;
+    name tuning-names member? [
+        name "-tuning" append name tuning-by-name
+    ] [
+        "unknown tuning-name " name (literal) append
+        "; cannot emit" append throw
+    ] if ;
 
 :: (header-line) ( out value word indent -- out' )
     value [
