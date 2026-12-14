@@ -116,6 +116,9 @@ examples/ornament-tempo-demo.factor  ornament realization + tempo map verdicts
 examples/tuning-analysis.factor  tuning tables + comma analysis report generator
 examples/lyrics-transposing-demo.factor  two lyric verses + B-flat clarinet, MATCH verdicts
 examples/part-extraction-demo.factor  soprano/alto/clarinet/flute parts, MATCH verdicts
+tools/factor-music-md.py  Markdown + factor-music blocks -> HTML (staff image + ABC + DSL)
+tools/test_factor_music_md.py  tests for the Markdown music preprocessor
+examples/arietta.md       Beethoven Op.111 Arietta opening embedded in prose
 js/factor.js                (branch factor-js) subset interpreter in JavaScript
 js/index.html               (branch factor-js) self-contained browser demo page
 js/README.md                (branch factor-js) plan and status of the JS experiment
@@ -813,6 +816,30 @@ is the captured report. Headlines: fifth-chain suits the
 Turkish March, triadic/septimal close the chorale's phrase
 chords, septimal has the lowest mean deviation in the
 Invention, and meantone never closes a triad exactly.
+
+Music also embeds in prose. `tools/factor-music-md.py`
+(stdlib Python, no new dependencies) turns a Markdown document
+whose fenced ```` ```factor-music ```` blocks contain notation
+DSL -- code that leaves one score on the stack, with the notation
+vocabularies pre-imported -- into one self-contained HTML file:
+each block becomes a LilyPond-engraved staff image (cropped PNG,
+base64), a collapsible ABC text block, and a collapsible copy of
+the original DSL. The source stays Markdown, the music stays the
+canonical model, and both projections ride along (method C: DSL
+source, image plus ABC out). A failing block shows its error with
+the source line number in place, the rest of the document still
+renders, and the exit status is 1. Output is deterministic and
+readable on iPad Safari; there is no PDF output (print the HTML).
+`examples/arietta.md` is the minimal proof: Beethoven's Op.111
+Arietta opening (9/16, dotted-eighth pickup, grand staff with
+two right-hand voices, checked note for note against the
+KernScores Humdrum data) embedded in Japanese prose with the
+Doktor Faustus Kretschmar reference, plus the upper voice alone.
+Generate it with
+`python3 tools/factor-music-md.py examples/arietta.md -o arietta.html`.
+The Markdown renderer is a small subset (headings, paragraphs,
+lists, blockquotes, rules, other fenced code, inline
+code/bold/italic/links), not full CommonMark.
 
 ## Lean translation (`factor.lean` vocabulary)
 

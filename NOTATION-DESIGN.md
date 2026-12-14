@@ -989,6 +989,27 @@ a-tempo／metronome は開いた rit./accel. 区間を閉じる。
   実証：examples/cross-staff-demo.factor（警告ゼロ、
   MusicXML/emit 往復一致）とバッハ第9小節。
 
+- 文章への埋め込み（2026-12-15、方式C）：Markdown 内の
+  `factor-music` コードブロック（記譜 DSL、スコアを1つ
+  スタックに残す）を前処理し、LilyPond 組版の五線譜画像
+  （切り抜き PNG、base64）と ABC テキストの両方を埋め込んだ
+  自己完結 HTML を出す。DSL 原本は折りたたみで残る。
+  原本は Markdown、音楽は正準モデルのままで、射影が二つ
+  付いてくる形。実装は `tools/factor-music-md.py`
+  （Python 標準ライブラリのみ、新規依存なし）。失敗した
+  ブロックは行番号つきでその場にエラーを表示し、他の
+  ブロックは生成を続ける（終了ステータス1）。出力は
+  決定的で、iPad の Safari で読める。PDF 出力は無い
+  （HTML を印刷する）。Markdown レンダラは小さい部分集合
+  （見出し・段落・リスト・引用・水平線・他のコード
+  ブロック、インラインの code/強調/リンク）で、
+  CommonMark 全体ではない。最小実証は
+  `examples/arietta.md`：ベートーヴェン Op.111 アリエッタ
+  冒頭（9/16、付点八分弱起、大譜表・右手2声部。
+  KernScores の Humdrum データと弱起＋2小節を一音ずつ
+  照合）を日本語の文章に埋め込み、上声部のみの譜例も
+  付けた。
+
 ## 12. 実装の段取り（案）
 
 1. `music.notation.model`：タプル群、音程の代数、検証

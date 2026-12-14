@@ -68,6 +68,25 @@ for vocab in $VOCABS; do
     fi
 done
 
+# Python tool tests (Markdown music preprocessor).  Skipped when
+# specific vocabularies were requested, like the checks below
+# still run; the integration test needs Factor and LilyPond and
+# skips itself when either is missing.
+if [ $# -eq 0 ] && command -v python3 >/dev/null 2>&1 &&
+   [ -d tools ]; then
+    out=$(python3 -m unittest discover -s tools -p 'test_*.py' 2>&1)
+    status=$?
+    count=$(printf '%s\n' "$out" | sed -n 's/^Ran \([0-9]*\) test.*/\1/p')
+    total=$((total + ${count:-0}))
+    if [ "$status" -ne 0 ] || [ "${count:-0}" -eq 0 ]; then
+        echo "FAIL tools (python, ${count:-0} tests, exit $status)"
+        printf '%s\n' "$out" | tail -30
+        failed=$((failed + 1))
+    else
+        echo "ok   tools (python, $count tests)"
+    fi
+fi
+
 # Generated pitch words must match their generators.
 if command -v python3 >/dev/null 2>&1; then
     for generated in pitches microtonal; do
