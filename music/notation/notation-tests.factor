@@ -289,6 +289,15 @@ unit-test
       dup empty? [ drop f ]
       [ first value>> lyric-syllable>text ] if ] map ]
 unit-test
+! lyric-line: a bare "_" consumes one note without a
+! syllable (untied melisma continuation)
+{ { "la_" f "men" } }
+[ [ c4 q , d4 , e4 , ] voice
+  { "la_" "_" "men" } lyric-line
+  bars>> first events>> [ event-lyric-marks
+      dup empty? [ drop f ]
+      [ first value>> lyric-syllable>text ] if ] map ]
+unit-test
 [ [ c4 q , ] voice { "a" "b" } lyric-line ] must-fail
 [ [ c4 q "a" lyric , ] voice { "b" } lyric-line ] must-fail
 

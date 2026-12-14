@@ -181,7 +181,7 @@ HELP: lyric-line
 { $values { "voice" "a voice-part" }
     { "syllables" "sequence of syllable strings" }
     { "voice'" "the voice with verse 1 assigned" } }
-{ $description "Assigns syllables (lyric conventions) to the notes of a voice in authored order, skipping rests, spacer rests, grace notes, markers and tied continuations; tuplets walk through and a repeat-section walks body then alternatives. Fewer syllables than notes leaves the rest untouched; more syllables than assignable notes, or a target already carrying that verse, throws. lyric-line-verse takes the verse number. The original voice is not mutated." } ;
+{ $description "Assigns syllables (lyric conventions) to the notes of a voice in authored order, skipping rests, spacer rests, grace notes, markers and tied continuations; a bare \"_\" entry consumes one note without a syllable (untied melisma continuation, the previous syllable carrying the extender); tuplets walk through and a repeat-section walks body then alternatives. Fewer syllables than notes leaves the rest untouched; more syllables than assignable notes, or a target already carrying that verse, throws. lyric-line-verse takes the verse number. The original voice is not mutated." } ;
 
 HELP: lyric-line-verse
 { $values { "voice" "a voice-part" }

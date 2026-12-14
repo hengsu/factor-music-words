@@ -108,6 +108,7 @@ examples/midi-export-demo.factor  Turkish March as just-intonation MIDI
 examples/turkish-march-notation.factor  Turkish March first phrase, authored notation
 examples/turkish-march-full-notation.factor  full Turkish March converted to notation, verified
 examples/bach-invention1-notation.factor  Bach Invention No. 1 (BWV 772) converted, verified
+examples/bach-chorale-notation.factor  Bach chorale BWV 244, SATB + lyrics, verified
 examples/ornament-tempo-demo.factor  ornament realization + tempo map verdicts
 examples/lyrics-transposing-demo.factor  two lyric verses + B-flat clarinet, MATCH verdicts
 js/factor.js                (branch factor-js) subset interpreter in JavaScript
@@ -701,6 +702,37 @@ there is no cross-staff voice), and `from-events` could not
 write a whole note or dotted half (its standard lengths now
 include both).
 
+A third real piece validates four-part writing with lyrics:
+Bach's chorale "O Haupt voll Blut und Wunden" from the
+Matthaeus-Passion, BWV 244
+(`examples/bach-chorale-notation.factor`), hymn style
+(S+A treble, T+B bass) with a quarter pickup, fermatas at
+the eight phrase ends, and two lyric verses on the soprano,
+from the Mutopia edition by dwb (Edition Peters source,
+typesetting placed in the public domain). The voices are
+authored in the DSL and checked note for note against the
+source MIDI (255 written events; the source MIDI merges
+three tenor/bass unison overlaps). Each verse has 52
+syllables for the soprano's 57 notes: five untied melismas
+on the eighth-note pairs, which prompted the lyric-line
+"_" continuation slot. The chorale is in D minor, but the
+tonic context is F, the relative major, triadic tuning
+anchored at F4 = 4/3: chorale harmony is the
+just-intonation test, and under F the final F-major triad,
+the D-minor tonic chord and the A-major dominant are all
+exact (1 : 5/4 : 3/2 and 1 : 6/5 : 3/2); under a D tonic
+C natural would take the harmonic seventh 7/4 and the
+final chord would not close. The fermata-chord analysis
+the example prints shows seven of the eight phrase-end
+sonorities exact, the C-major chord at beat 55 with its G
+a syntonic comma flat (the triadic table's comma
+placement, not a copying error). Verification: sounding
+MATCH per voice (S 57, A 68, T 66, B 64), validate-score
+clean, LilyPond one page with both lyric verses, JI MIDI
+readback MATCH at 255 events with the fermata stretches
+accounted, MusicXML round-trip MATCH including lyrics,
+emit round-trip MATCH (6,033 bytes; factored 5,595).
+
 The interval algebra itself (compose/transpose/pitch-interval as
 componentwise operations on the triple) is also stated and proved
 in Lean 4 in `lean/NotationAlgebra.lean`: group laws, the
@@ -864,6 +896,7 @@ factor -roots=$PWD examples/turkish-march-full-notation.factor  # full score, MA
 factor -roots=$PWD examples/emit-demo.factor  # emit program, eval, MATCH + sizes
 factor -roots=$PWD examples/emit-factored-demo.factor  # shared definitions, size table
 factor -roots=$PWD examples/lyrics-transposing-demo.factor  # lyrics + transposing, MATCH
+factor -roots=$PWD examples/bach-chorale-notation.factor  # SATB chorale + lyrics, MATCH
 ```
 
 ## Credits and references
@@ -1010,6 +1043,15 @@ emit 往復・純正律 MIDI 読み戻しが一致し、LilyPond は警告ゼロ
 arpeggio を記号として追加しました（演奏実現はしません）。
 左手声部が9小節目の途中でト音記号へ変わる箇所は、小節頭の
 音部記号変更しか持たない現モデルの不足として記録しています。
+3曲目の実証としてバッハのコラール「O Haupt voll Blut und
+Wunden」BWV 244（Mutopia 版 dwb、組版は公有）も著述 DSL で
+書き、SATB 4声部・歌詞2節・弱起・フレーズ末フェルマータで
+検証しました（発音255件、MusicXML 往復は歌詞含め一致、emit
+6,033バイト／factored 5,595バイト）。ニ短調ですが主音文脈は
+平行調のヘ長調・triadic で、終止のヘ長調三和音・ニ短調主和音・
+イ長調属和音がすべて正確な比になります。歌詞のタイなし
+メリスマ5箇所のため、lyric-line に "_" 継続スロットを
+追加しました。
 設計は NOTATION-DESIGN.md にまとめています。
 Meta社のMuseが作成しました。
 発想の元は Reasonably Polymorphic の記事「An Overview of an Ambitious

@@ -627,7 +627,11 @@ PRIVATE>
 ! lyric-line assigns a sequence of syllable strings (the
 ! lyric conventions: "a-", "-men", "la_") to the notes of
 ! a voice in authored order, verse 1; lyric-line-verse
-! takes the verse number. Rests, spacer rests, grace
+! takes the verse number. A bare "_" entry consumes one
+! note without assigning a syllable: the untied melisma
+! continuation (the previous syllable carries the "_"
+! extender, e.g. { "la_" "_" "men" } over three notes).
+! Rests, spacer rests, grace
 ! notes and markers take no syllable, and neither does a
 ! tied continuation (a note or chord whose predecessor
 ! ties into it; a chord counts as tied-from when the
@@ -673,6 +677,8 @@ DEFER: (lyric-line-events)
             event grace-event? not and ]
           [ tied? syllables empty? or [
                 event syllables event (tie-out?)
+            ] [ syllables first "_" = [
+                event syllables rest event (tie-out?)
             ] [
                 event event-lyric-marks
                 [ lyric-mark-verse verse = ] any?
@@ -680,7 +686,7 @@ DEFER: (lyric-line-events)
                   throw ] when
                 event verse syllables first lyric-verse
                 syllables rest event (tie-out?)
-            ] if ] }
+            ] if ] if ] }
         { [ event rest-event? ]
           [ event syllables f ] }
         [ event syllables tied? ]
