@@ -115,12 +115,26 @@ HELP: decompose-duration
     { "durations" "writable note values" } }
 { $description "Writes a duration as writable note values (base 1 to 1/64 with up to two dots, the LilyPond projection's set), fewest pieces first and larger pieces preferred: 3/4 is { 3/4 }, 5/16 is { 1/4 1/16 }, 2 is { 7/4 1/4 }. Exact coin change, not greedy. Throws when the duration is not positive, not a multiple of 1/256, or not representable at all (5/256, 1/12); re-notation never approximates a duration." } ;
 
+HELP: decompose-duration-at
+{ $values { "duration" "a whole-note fraction" }
+    { "position" "offset from the bar start, whole-note fraction" }
+    { "meter" "a time signature { beats beat-type }" }
+    { "durations" "writable note values" } }
+{ $description "decompose-duration aware of where in the bar the duration starts. Pieces show the beat, the middle of an even-group bar, and compound beat groups (6/8, 9/8, 12/8 group in threes): a half note at 1/4 in 4/4 is { 1/4 1/4 }, at 0 or 1/2 it stays { 1/2 }; a half note at 0 in 6/8 is { 3/8 1/8 }; a dotted quarter at 1/4 in 4/4 is { 1/4 1/8 }; an offbeat quarter splits at the beat. A pickup sits at its place in the full meter (a quarter pickup in 4/4 is at 3/4), and a duration crossing the barline splits there. Chosen by exact dynamic programming minimizing rule breaks, then pieces, then preferring split points on stronger boundaries, so a duration with no readable writing still comes out exact with the fewest breaks. Throws as decompose-duration, and when position is not a non-negative multiple of 1/256 or the meter is not a valid time signature." } ;
+
 HELP: rebar-events
 { $values { "events" "a flat event sequence" }
     { "meter" "bar duration, whole-note fraction" }
     { "first-bar" "first bar duration" }
     { "bars" "a sequence of bars" } }
-{ $description "Re-bars a flat event stream (repeat-sections expand, barline markers are ignored) into bars of meter duration with a first bar of first-bar duration; pass meter twice for no pickup. Notes and chords tie-split at barlines and into writable durations, rests split untied, grace notes stay with the following main note, span-end marks and fermata land on the last piece of a split event, and a tuplet crossing a barline is an error. The final bar may be short." } ;
+{ $description "Re-bars a flat event stream (repeat-sections expand, barline markers are ignored) into bars of meter duration with a first bar of first-bar duration; pass meter twice for no pickup. Notes and chords tie-split at barlines and into beat-aware writable durations (decompose-duration-at), rests split untied at readable boundaries, grace notes stay with the following main note, span-end marks and fermata land on the last piece of a split event, and a tuplet crossing a barline is an error. The final bar may be short. A first bar shorter than the meter is a pickup, its events sitting at the end of the meter for decomposition. The time signature is guessed from the meter duration (a whole bar is 4/4, 3/4 stays 3/4); use rebar-events/time to state compound meters exactly." } ;
+
+HELP: rebar-events/time
+{ $values { "events" "a flat event sequence" }
+    { "time" "a time signature { beats beat-type }" }
+    { "first-bar" "first bar duration" }
+    { "bars" "a sequence of bars" } }
+{ $description "rebar-events with the time signature stated, so compound groupings (6/8, 12/8) decompose beat-aware exactly instead of by the bar-duration guess." } ;
 
 HELP: retrograde-voice
 { $values { "voice" "a voice-part" } { "voice'" "the retrograde" } }
@@ -130,7 +144,7 @@ HELP: augment-voice
 { $values { "voice" "a voice-part" }
     { "factor" "a positive rational" }
     { "voice'" "the augmented voice" } }
-{ $description "Scales every duration by factor and re-bars to the meter inferred from the voice (a time declaration on the first bar, else the most common bar total), tie-splitting at barlines and decomposing into writable durations. A pickup first bar scales with the music and is absorbed into full bars once it reaches the meter; grace durations do not scale; tuplets keep scale and label with inner durations scaled, and a tuplet crossing a re-barred barline is an error. The final bar may be short when the scaled total is not a multiple of the meter. Mid-voice key/time/clef changes and jump signs are dropped; a D.C./D.S. instruction is an error. augment-score takes meter and pickup from the score header instead of inferring them." } ;
+{ $description "Scales every duration by factor and re-bars to the meter inferred from the voice (a time declaration on the first bar, else the most common bar total), tie-splitting at barlines and decomposing into beat-aware writable durations (the declared or header time signature when known, else guessed from the bar duration). A pickup first bar scales with the music and is absorbed into full bars once it reaches the meter; grace durations do not scale; tuplets keep scale and label with inner durations scaled, and a tuplet crossing a re-barred barline is an error. The final bar may be short when the scaled total is not a multiple of the meter. Mid-voice key/time/clef changes and jump signs are dropped; a D.C./D.S. instruction is an error. augment-score takes meter and pickup from the score header instead of inferring them." } ;
 
 HELP: diminish-voice
 { $values { "voice" "a voice-part" }
@@ -213,6 +227,6 @@ ARTICLE: "music.notation.forms" "Factor Music Words: notation-level forms"
     augment-score diminish-score invert-score
     diatonic-invert-score retrograde-invert-score
     diatonic-retrograde-invert-score decompose-duration
-    rebar-events } ;
+    decompose-duration-at rebar-events rebar-events/time } ;
 
 ABOUT: "music.notation.forms"

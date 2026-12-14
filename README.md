@@ -326,7 +326,11 @@ retrograde-inversion compositions, and score wrappers): the voice
 flattens to a slot stream with repeats expanded, transforms, and
 re-bars with durations decomposed into writable values
 (`decompose-duration`, exact coin change) and ties re-split at
-barlines (`rebar-events`). Retrograde mirrors bar durations (a
+barlines (`rebar-events`). Decomposition is beat-aware when the
+meter is known (`decompose-duration-at`): pieces show the beat,
+the middle of an even-group bar, and compound beat groups, so a
+half note landing on beat 2 of 4/4 ties across the middle as two
+quarters and a half note in 6/8 ties at the dotted beat. Retrograde mirrors bar durations (a
 pickup becomes a final short bar), reverses ties so merged
 sounding durations survive, swaps span marks (hairpins flip
 cresc/dim, including one closed by a dynamic), and keeps grace

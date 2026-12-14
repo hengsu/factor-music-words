@@ -297,6 +297,14 @@ PRIVATE>
 !   tuplet boundary in retrograde, are not supported (the
 !   latter is an error). Invalid spans (unmatched ends,
 !   unclosed hairpins) may not survive reversal.
+! - Decomposition is beat-aware when the meter is known
+!   (decompose-duration-at): pieces show the beat, the
+!   middle of an even-group bar, and compound beat groups,
+!   instead of merely using the fewest pieces. The meter
+!   comes from the voice's first-bar time declaration or
+!   the score header; without one it is inferred from the
+!   bar duration (3/4 reads as 3/4, not 6/8), and inside
+!   tuplets decomposition stays fewest-pieces.
 ! The original voice is never mutated.
 
 <PRIVATE
@@ -342,6 +350,17 @@ CONSTANT: writable-coins
         n coin - counts (decompose-coins) coin prefix
     ] if ;
 
+! A duration in 1/256 units, or throw: positive and an
+! exact multiple of 1/256 (writability is checked by the
+! decomposition itself).
+:: (scaled-duration) ( duration -- n )
+    duration dup number? [ 0 > ] [ drop f ] if
+    [ "duration must be positive" throw ] unless
+    duration 256 * :> scaled
+    scaled integer?
+    [ "duration is not a multiple of 1/256" throw ] unless
+    scaled ;
+
 PRIVATE>
 
 ! decompose-duration writes a duration (fraction of a whole
@@ -352,14 +371,134 @@ PRIVATE>
 ! of 1/256, or not representable at all (5/256, 1/12):
 ! re-notation never approximates a duration.
 :: decompose-duration ( duration -- durations )
-    duration dup number? [ 0 > ] [ drop f ] if
-    [ "duration must be positive" throw ] unless
-    duration 256 * :> scaled
-    scaled integer?
-    [ "duration is not a multiple of 1/256" throw ] unless
+    duration (scaled-duration) :> scaled
     scaled (coin-counts) :> counts
     scaled counts nth
     [ scaled counts (decompose-coins) [ 256 / ] map ]
+    [ "duration cannot be written as note values" throw ] if ;
+
+<PRIVATE
+
+! --- beat-aware decomposition ---
+! All quantities in 1/256 units. A meter { beats type }
+! has bar = beats * 256/type; compound meters (beats a
+! multiple of 3 above 3: 6/8, 9/8, 12/8, 6/4, ...) group
+! in threes, simple meters group by the beat unit. A piece
+! at local position p (within the bar) of length d breaks
+! a readability rule when it
+! - crosses the barline,
+! - crosses a compound group boundary (unless it fills
+!   the whole bar),
+! - crosses the middle of an even-group bar from before
+!   the bar start (a half note on beat 2 of 4/4; a dotted
+!   half from beat 1 may cross),
+! - is unaligned: p is not a multiple of d, and not a
+!   beat-group start with d a multiple of the group (a
+!   half note on beat 2 of 3/4 is aligned, a quarter on
+!   the second eighth of a beat is not).
+! Decomposition minimizes (rule breaks, pieces, then
+! prefers split points on stronger boundaries) by exact
+! dynamic programming over the writable coins, so a
+! duration no readable writing exists for still comes out
+! exact with the fewest breaks, never approximated.
+
+:: (meter-units) ( meter -- bar group compound? groups )
+    meter first2 :> beat-type :> beats
+    beats 256 beat-type /i * :> bar
+    beats 3 > beats 3 mod zero? and :> compound?
+    compound? [ 3 256 beat-type /i * ]
+    [ 256 beat-type /i ] if :> group
+    bar group compound? bar group /i ;
+
+:: (piece-violations) ( pos coin bar group compound? groups -- n )
+    pos bar mod :> local
+    local coin + bar > 1 0 ?
+    compound? local zero? coin bar = and not and
+    [ local group /i local coin + 1 - group /i = not ]
+    [ f ] if 1 0 ? +
+    groups even? groups 2 >= and
+    [ local bar 2 / < local coin + bar 2 / > and
+      local zero? not and ]
+    [ f ] if 1 0 ? +
+    local coin mod zero?
+    local group mod zero? coin group mod zero? and or
+    not 1 0 ? + ;
+
+! Strength of a split point inside the bar, for tie-breaks:
+! barline, bar middle, group start, beat unit, half beat.
+:: (boundary-strength) ( pos bar group groups beat-unit -- n )
+    pos bar mod :> local
+    {
+        { [ local zero? ] [ 5 ] }
+        { [ groups even? local bar 2 / = and ] [ 4 ] }
+        { [ local group mod zero? ] [ 3 ] }
+        { [ local beat-unit mod zero? ] [ 2 ] }
+        { [ local beat-unit 2 /i mod zero? ] [ 1 ] }
+        [ 0 ]
+    } cond ;
+
+:: (beat-coins) ( n prev -- coins )
+    n zero? [ { } ] [
+        n prev nth :> coin
+        n coin - prev (beat-coins) coin suffix
+    ] if ;
+
+PRIVATE>
+
+! decompose-duration-at is decompose-duration aware of
+! where in the bar the duration starts: position is the
+! offset from the bar start (for a pickup, its place in
+! the full meter -- a quarter pickup in 4/4 is at 3/4),
+! meter a time signature { beats beat-type }. Pieces show
+! the beat, the middle of an even-group bar, and compound
+! beat groups: a half note at 1/4 in 4/4 is { 1/4 1/4 },
+! at 0 or 1/2 it stays { 1/2 }; a half note at 0 in 6/8
+! is { 3/8 1/8 }; a dotted quarter at 1/4 in 4/4 is
+! { 1/4 1/8 }. A duration crossing the barline splits
+! there. Exact or an error, as decompose-duration;
+! position must be a non-negative multiple of 1/256.
+:: decompose-duration-at ( duration position meter -- durations )
+    duration (scaled-duration) :> n
+    position number?
+    [ position 0 >= position 256 * integer? and ] [ f ] if
+    [ "position must be a non-negative multiple of 1/256"
+      throw ] unless
+    position 256 * :> start
+    meter check-time-signature (meter-units)
+    :> groups :> compound? :> group :> bar
+    256 meter second /i :> beat-unit
+    ! cost encodes (violations, pieces, -split strength)
+    ! as one integer: each field outweighs the next field's
+    ! whole range for this n.
+    n 10 + 10 * :> piece-weight
+    piece-weight n 10 + * :> violation-weight
+    n 1 + f <array> :> costs
+    n 1 + f <array> :> prev
+    0 0 costs set-nth
+    n <iota> [| i |
+        i costs nth [
+            :> cost
+            writable-coins [| coin |
+                i coin + n <= [
+                    i coin + :> j
+                    start i + coin bar group compound? groups
+                    (piece-violations) violation-weight *
+                    cost + piece-weight +
+                    j n < [
+                        start j + bar group groups beat-unit
+                        (boundary-strength) -
+                    ] when :> new-cost
+                    j costs nth :> old-cost
+                    old-cost [ new-cost old-cost < ] [ t ] if [
+                        new-cost j costs set-nth
+                        coin j prev set-nth
+                    ] when
+                ] when
+            ] each
+        ] when*
+    ] each
+    n costs nth
+    [ n prev (beat-coins) [ 256 / ] map ]
     [ "duration cannot be written as note values" throw ] if ;
 
 <PRIVATE
@@ -484,24 +623,30 @@ PRIVATE>
 ! possibly shorter first bar (augmentation). Notes/chords
 ! split at barlines and into writable pieces, tied between
 ! pieces; rests split untied (spacer marks on every piece).
-! Marks partition across pieces: span ends and fermata go
-! to the last piece, everything else (dynamics, span starts,
+! When the time signature is known, pieces decompose
+! beat-aware at their position in the bar
+! (decompose-duration-at); offset is the first bar's start
+! position in the meter (a pickup complement), 0 for
+! later bars and for explicit target bars. Marks partition
+! across pieces: span ends and fermata go to the last
+! piece, everything else (dynamics, span starts,
 ! ottava/pedal ends, text) to the first, spacer to all; a
 ! single piece keeps the original marks in order. Grace
 ! notes wait and print in the bar of the main note they
 ! precede; trailing grace notes stay in the final bar.
 ! Tuplets are atomic: one crossing a barline is an error.
 
-TUPLE: rebar-state bars current remaining targets meter graces ;
+TUPLE: rebar-state bars current remaining targets meter
+    graces time bar-length offset ;
 
-:: <rebar-state> ( targets meter first-bar -- state )
+:: <rebar-state> ( targets meter first-bar time offset -- state )
     targets [
         targets unclip :> target :> rest-targets
         V{ } clone V{ } clone target rest-targets f
-        V{ } clone rebar-state boa
+        V{ } clone time target offset rebar-state boa
     ] [
         V{ } clone V{ } clone first-bar f meter
-        V{ } clone rebar-state boa
+        V{ } clone time first-bar offset rebar-state boa
     ] if ;
 
 :: (rebar-finish-bar) ( state -- )
@@ -514,10 +659,15 @@ TUPLE: rebar-state bars current remaining targets meter graces ;
         dup empty?
         [ drop "re-barring ran out of bars" throw ]
         [ unclip :> target :> rest-targets
-          state target >>remaining rest-targets >>targets drop ]
+          state target >>remaining drop
+          state rest-targets >>targets drop
+          state target >>bar-length drop
+          state 0 >>offset drop ]
         if
     ] [
         state state meter>> >>remaining drop
+        state state meter>> >>bar-length drop
+        state 0 >>offset drop
     ] if* ;
 
 :: (rebar-ensure-space) ( state -- )
@@ -600,7 +750,12 @@ CONSTANT: last-piece-mark-kinds
             [ left 0 > ] [
                 state (rebar-ensure-space)
                 left state remaining>> min :> chunk
-                chunk decompose-duration [| piece-duration |
+                state offset>> state bar-length>> +
+                state remaining>> - :> position
+                state time>> :> time
+                time [ chunk position time decompose-duration-at ]
+                [ chunk decompose-duration ] if
+                [| piece-duration |
                     state slot piece-duration pieces empty?
                     (emit-piece) pieces push
                 ] each
@@ -621,10 +776,21 @@ CONSTANT: last-piece-mark-kinds
     ] when*
     state bars>> >array ;
 
-:: (rebar-slots) ( slots targets meter first-bar -- bars )
-    targets meter first-bar <rebar-state> :> state
+:: (rebar-slots) ( slots targets meter first-bar time offset -- bars )
+    targets meter first-bar time offset <rebar-state> :> state
     slots [| slot | state slot (rebar-slot) ] each
     state (rebar-finish) ;
+
+! A time signature guessed from a bar duration alone:
+! whole bar is 4/4, otherwise the reduced fraction reads
+! as beats/type (3/4, 9/8, 5/8 keep their shape; 6/8 and
+! 12/8 collapse to 3/4 and 3/2, so a declared signature
+! always wins over this guess). f when no signature fits.
+:: (duration>time-signature) ( duration -- time/f )
+    duration 1 = [ { 4 4 } ] [
+        duration numerator duration denominator 2array :> time
+        time valid-time-signature? [ time ] [ f ] if
+    ] if ;
 
 PRIVATE>
 
@@ -632,16 +798,36 @@ PRIVATE>
 ! expand, barline markers are ignored) into bars of meter
 ! duration with a first bar of first-bar duration (both
 ! whole-note fractions; pass meter twice for no pickup).
-! Notes/chords tie-split at barlines and into writable
-! durations, rests split untied, grace notes stay with the
-! following main note, and a tuplet crossing a barline is
-! an error. The final bar may be short.
+! Notes/chords tie-split at barlines and into beat-aware
+! writable durations, rests split untied at readable
+! boundaries, grace notes stay with the following main
+! note, and a tuplet crossing a barline is an error. The
+! final bar may be short. A first bar shorter than the
+! meter is a pickup: its events sit at the end of the
+! meter for decomposition. The time signature is guessed
+! from the meter duration (see rebar-events/time to state
+! it exactly, e.g. 6/8).
 :: rebar-events ( events meter first-bar -- bars )
     meter dup number? [ 0 > ] [ drop f ] if
     first-bar dup number? [ 0 > ] [ drop f ] if and
     [ "meter and first bar must be positive durations" throw ]
     unless
-    events (flatten-event-seq) f meter first-bar (rebar-slots) ;
+    events (flatten-event-seq) f meter first-bar
+    meter (duration>time-signature)
+    first-bar meter < [ meter first-bar - ] [ 0 ] if
+    (rebar-slots) ;
+
+! rebar-events/time is rebar-events with the time signature
+! stated, so compound groupings (6/8, 12/8) decompose
+! beat-aware exactly instead of by the duration guess.
+:: rebar-events/time ( events time first-bar -- bars )
+    time check-time-signature drop
+    first-bar dup number? [ 0 > ] [ drop f ] if
+    [ "first bar must be a positive duration" throw ] unless
+    time time-signature-duration :> meter
+    events (flatten-event-seq) f meter first-bar time
+    first-bar meter < [ meter first-bar - ] [ 0 ] if
+    (rebar-slots) ;
 
 <PRIVATE
 
@@ -855,7 +1041,7 @@ DEFER: (augment-events)
 :: (slots>events) ( slots -- events )
     slots [ duration>> ] map sum :> total
     total 0 > [ total ] [ 1 ] if :> bar-duration
-    slots f bar-duration bar-duration (rebar-slots)
+    slots f bar-duration bar-duration f 0 (rebar-slots)
     first events>> ;
 
 : (retrograde-events) ( events -- events' )
@@ -888,8 +1074,8 @@ DEFER: (augment-events)
 
 ! Assemble a re-barred voice, keeping the first bar's
 ! key/time/clef declarations on the new first bar.
-:: (renotated-voice) ( voice slots targets meter first-bar -- voice' )
-    slots targets meter first-bar (rebar-slots) :> bars
+:: (renotated-voice) ( voice slots targets meter first-bar time -- voice' )
+    slots targets meter first-bar time 0 (rebar-slots) :> bars
     voice (initial-attributes) [
         bars first clone swap >>attributes 0 bars set-nth
     ] when*
@@ -897,11 +1083,13 @@ DEFER: (augment-events)
 
 ! Meter inference for a bare voice: a time declaration on
 ! the first bar wins, else the most common positive bar
-! total (ties: the largest). A first bar shorter than the
-! meter, with some bar attaining it, is a pickup.
-:: (infer-meter) ( voice durations -- meter pickup )
-    voice bars>> first bar-time [
-        time-signature-duration
+! total (ties: the largest), with the signature guessed
+! from that duration. A first bar shorter than the meter,
+! with some bar attaining it, is a pickup.
+:: (infer-meter) ( voice durations -- meter pickup time )
+    voice bars>> first bar-time :> declared
+    declared [
+        declared time-signature-duration
     ] [
         durations [ 0 > ] filter :> positive
         positive empty?
@@ -919,19 +1107,43 @@ DEFER: (augment-events)
             pair second best second =
             pair first best first > and or
             pair best ? ] reduce first
-    ] if* :> meter
+    ] if :> meter
     durations first :> first-duration
-    meter first-duration 0 > first-duration meter < and
+    meter
+    first-duration 0 > first-duration meter < and
     durations [ meter = ] any? and
-    [ first-duration ] [ f ] if ;
+    [ first-duration ] [ f ] if
+    declared [ declared ]
+    [ meter (duration>time-signature) ] if ;
 
-:: (augment-voice/meter) ( voice factor meter first-bar -- voice' )
+:: (augment-voice/meter) ( voice factor meter first-bar time -- voice' )
     factor (check-factor) drop
     voice bars>> empty? [ voice clone ] [
         voice (check-no-jump)
         voice (flatten-voice) drop :> slots
         voice slots [ factor (augment-slot) ] map
-        f meter first-bar (renotated-voice)
+        f meter first-bar time (renotated-voice)
+    ] if ;
+
+! The time signature a bare voice decomposes against: its
+! first bar's declaration, else guessed from the longest
+! bar duration.
+:: (voice-time-signature) ( voice durations -- time/f )
+    voice bars>> first bar-time [
+    ] [
+        durations supremum (duration>time-signature)
+    ] if* ;
+
+:: (retrograde-voice/time) ( voice time -- voice' )
+    voice bars>> empty? [ voice clone ] [
+        voice (check-no-jump)
+        voice (flatten-voice) :> boundaries :> slots
+        boundaries (boundary-durations) :> durations
+        voice slots (retrograde-slots)
+        durations reverse f f
+        time [ time ]
+        [ voice durations (voice-time-signature) ] if
+        (renotated-voice)
     ] if ;
 
 PRIVATE>
@@ -948,13 +1160,7 @@ PRIVATE>
 ! D.C./D.S. instruction is an error. See the re-notation
 ! note at the head of this section for the full contract.
 :: retrograde-voice ( voice -- voice' )
-    voice bars>> empty? [ voice clone ] [
-        voice (check-no-jump)
-        voice (flatten-voice) :> boundaries :> slots
-        voice slots (retrograde-slots)
-        boundaries (boundary-durations) reverse f f
-        (renotated-voice)
-    ] if ;
+    voice f (retrograde-voice/time) ;
 
 ! augment-voice scales every duration by factor (a positive
 ! rational) and re-bars to the meter inferred from the
@@ -970,12 +1176,12 @@ PRIVATE>
     voice bars>> empty? [ voice clone ] [
         voice (flatten-voice) :> boundaries drop
         voice boundaries (boundary-durations)
-        (infer-meter) :> pickup :> meter
+        (infer-meter) :> time :> pickup :> meter
         pickup [
             pickup factor * dup meter <
             [ ] [ drop meter ] if
         ] [ meter ] if :> first-bar
-        voice factor meter first-bar (augment-voice/meter)
+        voice factor meter first-bar time (augment-voice/meter)
     ] if ;
 
 ! diminish-voice is augment-voice with a factor below 1:
@@ -1064,7 +1270,8 @@ PRIVATE>
 ! whose final bar was full ends with a short final bar,
 ! which validation flags. Voices are assumed bar-aligned.
 :: retrograde-score ( score -- score' )
-    score [ retrograde-voice ] (map-score-voices) :> score'
+    score [ score time>> (retrograde-voice/time) ]
+    (map-score-voices) :> score'
     score' score-voices dup empty? [ drop score' ] [
         first bars>> dup empty? [ drop score' ] [
             first bar-total :> first-duration
@@ -1086,7 +1293,8 @@ PRIVATE>
     [ factor * dup meter < [ ] [ drop f ] if ]
     [ drop f ] if :> partial'
     partial' [ partial' ] [ meter ] if :> first-bar
-    score [ factor meter first-bar (augment-voice/meter) ]
+    score [ factor meter first-bar score time>>
+        (augment-voice/meter) ]
     (map-score-voices)
     partial' >>partial ;
 

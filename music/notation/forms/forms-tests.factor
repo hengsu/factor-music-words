@@ -383,11 +383,117 @@ unit-test
 [ 5/256 decompose-duration ] must-fail
 [ 0 decompose-duration ] must-fail
 
+! decompose-duration-at: show the beat and the bar middle.
+! A half note on beat 2 of 4/4 splits at the middle, on
+! beats 1 and 3 it stays whole; a dotted quarter on beat 2
+! splits, on beat 1 it stays; an offbeat quarter splits at
+! the beat; a half note on beat 2 of 3/4 stays whole
+{ { 1/4 1/4 } { 1/2 } { 1/2 } { 3/4 } { 1/4 1/8 } { 3/8 }
+  { 1/8 1/8 } { 1/8 1/8 } { 1/2 } { 1/4 1/2 } }
+[ 1/2 1/4 { 4 4 } decompose-duration-at
+  1/2 0 { 4 4 } decompose-duration-at
+  1/2 1/2 { 4 4 } decompose-duration-at
+  3/4 0 { 4 4 } decompose-duration-at
+  3/8 1/4 { 4 4 } decompose-duration-at
+  3/8 0 { 4 4 } decompose-duration-at
+  1/4 3/8 { 4 4 } decompose-duration-at
+  1/4 1/8 { 4 4 } decompose-duration-at
+  1/2 1/4 { 3 4 } decompose-duration-at
+  3/4 1/4 { 4 4 } decompose-duration-at ] unit-test
+
+! compound groups: a half note in 6/8 splits at the second
+! dotted beat, the whole bar stays dotted-half, 9/8 splits
+! into dotted quarters, 12/8 likewise; a quarter crossing
+! a group boundary splits into eighths
+{ { 3/8 1/8 } { 3/4 } { 3/8 } { 3/8 3/8 } { 3/8 1/8 }
+  { 1/8 1/8 } { 1/8 1/8 } }
+[ 1/2 0 { 6 8 } decompose-duration-at
+  3/4 0 { 6 8 } decompose-duration-at
+  3/8 3/8 { 6 8 } decompose-duration-at
+  3/4 0 { 9 8 } decompose-duration-at
+  1/2 3/8 { 12 8 } decompose-duration-at
+  1/4 1/4 { 6 8 } decompose-duration-at
+  1/4 1/8 { 6 8 } decompose-duration-at ] unit-test
+
+! pickup positions and barline crossing: a quarter pickup
+! sits at 3/4 in 4/4 and stays whole; longer values split
+! at the barline, then decompose in the next bar
+{ { 1/4 } { 1/4 1/4 } { 1/4 1/2 } { 1/2 1/2 } }
+[ 1/4 3/4 { 4 4 } decompose-duration-at
+  1/2 3/4 { 4 4 } decompose-duration-at
+  3/4 3/4 { 4 4 } decompose-duration-at
+  1 1/2 { 2 2 } decompose-duration-at ] unit-test
+
+! subdivision alignment: an eighth starting on a sixteenth
+! splits at the eighth boundary, a dotted eighth starting
+! on an eighth splits at the beat
+{ { 1/16 1/16 } { 1/8 1/16 } { 1/16 1/8 1/16 } }
+[ 1/8 1/16 { 4 4 } decompose-duration-at
+  3/16 1/8 { 4 4 } decompose-duration-at
+  1/4 1/16 { 4 4 } decompose-duration-at ] unit-test
+
+! exactness: every decomposition sums to the duration,
+! across meters and positions (including unwritable-in-
+! place starts, which fall back to fewest rule breaks)
+{ t }
+[ { { 4 4 } { 3 4 } { 6 8 } { 9 8 } { 12 8 } { 5 8 } }
+  [| meter |
+      { 0 1/16 1/8 1/4 3/8 1/2 } [| position |
+          { 1/16 1/8 3/16 1/4 3/8 1/2 5/8 3/4 1 }
+          [| duration |
+              duration position meter decompose-duration-at
+              sum duration =
+          ] all?
+      ] all?
+  ] all? ] unit-test
+
+[ 1/2 0 { 4 3 } decompose-duration-at ] must-fail
+[ 1/2 -1/4 { 4 4 } decompose-duration-at ] must-fail
+[ 1/12 0 { 4 4 } decompose-duration-at ] must-fail
+
 ! rebar-events: tie-split at the barline, pickup first bar
 { "c'1~ | c'2 d'4" { 1/4 1 } }
 [ [ c4 w. , d4 q , ] cmn 1 1 rebar-events
   f voice-part boa >lilypond
   [ c4 q , d4 q , e4 q , f4 q , g4 q , ] cmn 1 1/4 rebar-events [ bar-total ] map ] unit-test
+
+! rebar-events is beat-aware: a syncopated half note ties
+! across the bar middle as two quarters, a rest splits the
+! same way, and compound time stated exactly splits at
+! the dotted beat (the duration guess would read 3/4)
+{ "c'4 d'4~ d'4 e'4" "c'4 r4 r4 e'4" "d'4.~ d'8 e'8" }
+[ [ c4 q , d4 h , e4 q , ] cmn 1 1 rebar-events
+  f voice-part boa >lilypond
+  [ c4 q , r h , e4 q , ] cmn 1 1 rebar-events
+  f voice-part boa >lilypond
+  [ d4 h , e4 e , ] cmn { 6 8 } 3/4 rebar-events/time
+  f voice-part boa >lilypond ] unit-test
+
+! pickup re-barring: the pickup quarter sits at the end of
+! the meter; the following half note on beat 2 of the full
+! bar still splits at the middle
+{ "c'4 | d'4 e'4~ e'4 f'4" { 1/4 1 } }
+[ [ c4 q , d4 q , e4 h , f4 q , ] cmn 1 1/4 rebar-events
+  [ f voice-part boa >lilypond ]
+  [ [ bar-total ] map ] bi ] unit-test
+
+! retrograde and augmentation inherit beat-aware splits:
+! the reversed half note lands on beat 2 and ties across
+! the middle; a declared 6/8 voice augmented by 2 splits
+! its half note at the dotted beat. Sounding is invariant
+! and both validate clean
+{ "e'4 d'4~ d'4 c'4" t { }
+  "\\time 6/8 c'2. | d'4.~ d'8 e'4" t { } }
+[ [ c4 q , d4 h , e4 q , ] voice
+  [ retrograde-voice >lilypond ]
+  [ dup retrograde-voice >sounding
+    swap mirror-sounding = ]
+  [ retrograde-voice errors-of ] tri
+  [ 6 8 time-change , c4 q. , d4 q , e4 e , ] voice
+  [ 2 augment-voice >lilypond ]
+  [ dup 2 augment-voice >sounding
+    swap 2 scaled-sounding = ]
+  [ 2 augment-voice errors-of ] tri ] unit-test
 
 ! retrograde sounding is the mirror of the original
 ! (ties merged, onsets mirrored), bars mirror, no errors
