@@ -126,10 +126,10 @@ unit-test
 { t }
 [| | 1 bar-of-duration
     3/4 bar-of-duration { 3 4 } bar-with-time 2array
-  f voice-part boa 1array "treble" swap f staff boa 1array
-  "PianoStaff" swap f staff-group boa 1array :> staves
+  f voice-part boa 1array "treble" swap f f staff boa 1array
+  "PianoStaff" swap f f staff-group boa 1array :> staves
   28 0 1 pitch boa "major" "triadic" 440 { 4 4 } f staves
-  f f f f score boa score-bars-valid? ] unit-test
+  f f f f f f score boa score-bars-valid? ] unit-test
 
 ! --- structured validation report ---
 
@@ -142,7 +142,7 @@ unit-test
 
 :: score-of ( staves -- score )
     28 0 1 pitch boa "major" "triadic" 440 { 4 4 } f staves
-    f f f f score boa ;
+    f f f f f f score boa ;
 
 : voice-of ( bars -- voice ) f voice-part boa ;
 
@@ -254,18 +254,18 @@ unit-test
   3/4 bar-of-duration { 3 4 } bar-with-time 2array voice-of
   1 bar-of-duration
   1/2 bar-of-duration { 2 4 } bar-with-time 2array voice-of
-  2array "treble" swap f staff boa 1array score-of
+  2array "treble" swap f f staff boa 1array score-of
   validate-score dup issue-kinds
   swap dup first voice>> swap first bar>>
   1 bar-of-duration 33 9 1 pitch boa "major" key-signature boa
   bar-with-key 1array voice-of
   1 bar-of-duration 33 9 1 pitch boa "minor" key-signature boa
   bar-with-key 1array voice-of
-  2array "treble" swap f staff boa 1array score-of
+  2array "treble" swap f f staff boa 1array score-of
   validate-score issue-kinds
   1 bar-of-duration "bass" bar-with-clef 1array voice-of
   1 bar-of-duration "tenor" bar-with-clef 1array voice-of
-  2array "treble" swap f staff boa 1array score-of
+  2array "treble" swap f f staff boa 1array score-of
   validate-score issue-kinds ]
 unit-test
 
@@ -274,9 +274,9 @@ unit-test
 { { } { "invalid-time" } { "invalid-partial" }
   { "invalid-key" } }
 [ 1 bar-of-duration "bass" bar-with-clef 1array voice-of
-  1array "treble" swap f staff boa
+  1array "treble" swap f f staff boa
   1 bar-of-duration "tenor" bar-with-clef 1array voice-of
-  1array "bass" swap f staff boa 2array score-of
+  1array "bass" swap f f staff boa 2array score-of
   validate-score issue-kinds
   { } score-of { 3 3 } >>time validate-score issue-kinds
   { } score-of 2 >>partial validate-score issue-kinds
@@ -370,7 +370,7 @@ unit-test
   1 bar-of-duration "fine" bar-with-jump-marker
   1 bar-of-duration
   2array voice-of
-  2array "treble" swap f staff boa 1array score-of
+  2array "treble" swap f f staff boa 1array score-of
   validate-score issue-kinds
   1 bar-of-duration "segno" bar-with-jump-marker
   1 bar-of-duration
@@ -378,7 +378,7 @@ unit-test
   1 bar-of-duration
   1 bar-of-duration "segno" bar-with-jump-marker
   2array voice-of
-  2array "treble" swap f staff boa 1array score-of
+  2array "treble" swap f f staff boa 1array score-of
   validate-score issue-kinds ] unit-test
 
 ! a jump marker inside events is misplaced; invalid or
@@ -422,11 +422,11 @@ unit-test
 ! the voice's group: 2 is outside a piano staff, 1 is not
 :: marker-score ( target -- score )
     target staff-change-marker boa 1array H{ } clone bar boa
-    1array f voice-part boa 1array "treble" swap f staff boa
-    { } f voice-part boa 1array "bass" swap f staff boa
-    2array "PianoStaff" swap f staff-group boa 1array :> staves
+    1array f voice-part boa 1array "treble" swap f f staff boa
+    { } f voice-part boa 1array "bass" swap f f staff boa
+    2array "PianoStaff" swap f f staff-group boa 1array :> staves
     28 0 1 pitch boa "major" "triadic" 440 { 4 4 } f staves
-    f f f f score boa ;
+    f f f f f f score boa ;
 { t f }
 [ 2 marker-score validate-score issue-kinds
   "invalid-staff-change" swap member?
@@ -517,8 +517,8 @@ unit-test
 ! different declaration conflicts in validation and in
 ! the effective-transposition resolution
 :: transposing-score ( staff-iv group-iv -- score )
-    { } f voice-part boa 1array "treble" swap staff-iv
-    staff boa 1array "StaffGroup" swap group-iv
+    { } f voice-part boa 1array "treble" swap staff-iv f
+    staff boa 1array "StaffGroup" swap group-iv f
     staff-group boa 1array score-of ;
 { t t t }
 [ f -1 -2 9/10 interval boa transposing-score
@@ -546,8 +546,20 @@ unit-test
   uniform-transposition swap
   -1 -2 9/10 interval boa transposition=? and
   { } f voice-part boa 1array "treble" swap
-  -1 -2 9/10 interval boa staff boa
-  { } f voice-part boa 1array "bass" swap f staff boa
+  -1 -2 9/10 interval boa f staff boa
+  { } f voice-part boa 1array "bass" swap f f staff boa
   2array score-of uniform-transposition nip
   f f transposing-score uniform-transposition
   swap f = and ] unit-test
+
+! invalid part name / subtitle / compress flag are errors
+{ t t t }
+[ { } f voice-part boa 1array "treble" swap f 42 staff boa
+  1array score-of validate-score issue-kinds
+  "invalid-name" swap member?
+  { } f voice-part boa 1array "treble" swap f f staff boa
+  1array score-of 42 >>subtitle validate-score
+  issue-kinds "invalid-name" swap member?
+  { } f voice-part boa 1array "treble" swap f f staff boa
+  1array score-of 42 >>compress-rests? validate-score
+  issue-kinds "invalid-compress-rests" swap member? ] unit-test

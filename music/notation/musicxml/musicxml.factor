@@ -331,15 +331,21 @@ DEFER: (item-transpositions)
         [ effective (item-transpositions) ] map concat
     ] [ effective 1array ] if ;
 
+! A part is one top-level item: its name is the item's
+! part name when declared, else "Piano" for a PianoStaff,
+! the group kind, or f (rendered "Staff N" by (part-name)).
 :: (score>parts) ( score -- parts )
     score staves>> [| item |
         item staff-group? [
-            item kind>> "PianoStaff" = "Piano" item kind>> ?
+            item name>> dup [ ] [
+                drop item kind>> "PianoStaff" = "Piano"
+                item kind>> ?
+            ] if
             item (item>staves) item f (item-transpositions)
             part-spec boa
         ] [
-            f item 1array item f (item-transpositions)
-            part-spec boa
+            item name>> item 1array
+            item f (item-transpositions) part-spec boa
         ] if
     ] map ;
 

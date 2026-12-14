@@ -96,6 +96,22 @@ HELP: score-title
     { "score'" "the headed score" } }
 { $description "Sets the score title on a clone. LilyPond emits it in \\header, MusicXML as work-title and movement-title; unset emits nothing. score-composer and score-opus are the same shape (\\header composer/opus; MusicXML creator type composer and work-number)." } ;
 
+HELP: score-subtitle
+{ $values { "score" "a score" } { "subtitle" "subtitle string" }
+    { "score'" "the headed score" } }
+{ $description "Sets the score subtitle on a clone: \\header subtitle in LilyPond, a second T: line in ABC. Part extraction puts the part name here. No MusicXML counterpart." } ;
+
+HELP: score-compress-rests
+{ $values { "score" "a score" }
+    { "score'" "the score with rest compression on" } }
+{ $description "Asks the LilyPond projection to merge consecutive whole-bar rests into counted multi-measure rests (R1*4) on a clone. Part extraction sets it; the model bars stay one rest per bar, so sounding, MIDI and the other projections are unaffected. A key, meter or clef change or head jump sign prints before the run it starts; a tail jump sign, any mark on the rest (tempo, rehearsal text), or the pickup bar breaks compression." } ;
+
+HELP: named
+{ $values { "item" "a staff or staff-group" }
+    { "name" "part name string" }
+    { "item'" "the named item" } }
+{ $description "Declares the part name of a staff or staff-group on a clone: [ c4 q , ] voice 1array treble-staff \"Soprano\" named. It prints as the instrument name (LilyPond instrumentName, MusicXML part-name, ABC name= on the V: line) and is how part extraction (music.notation.parts extract-part/named) finds the part." } ;
+
 HELP: score-composer
 { $values { "score" "a score" } { "composer" "composer string" }
     { "score'" "the headed score" } }
@@ -147,7 +163,7 @@ HELP: ottava-end
 
 HELP: <score>
 { $values { "staves" "a sequence of staves and staff-groups" } { "score" "a score" } }
-{ $description "A score with defaults: C major, triadic tuning, A4 = 440, 4/4, no pickup. Adjust with the score slot writers >>tonic, >>mode, >>tuning-name, >>reference, >>time, >>partial, >>title, >>composer, >>opus, >>paper, declare a pickup with pickup, or set the header with score-title, score-composer, score-opus, score-paper." } ;
+{ $description "A score with defaults: C major, triadic tuning, A4 = 440, 4/4, no pickup. Adjust with the score slot writers >>tonic, >>mode, >>tuning-name, >>reference, >>time, >>partial, >>title, >>subtitle, >>composer, >>opus, >>paper, >>compress-rests?, declare a pickup with pickup, or set the header with score-title, score-subtitle, score-composer, score-opus, score-paper." } ;
 
 HELP: text-above
 { $values { "event" "an event" } { "string" "the text" }
@@ -203,6 +219,6 @@ HELP: b-flat-transposition
 
 ARTICLE: "music.notation" "Factor Music Words: notation authoring"
 "The " { $vocab-link "music.notation" } " vocabulary is the CMN-style authoring DSL. Pitch words from " { $vocab-link "music.notation.pitches" } " return pitches; modifier words promote them to events; commas collect events in a quotation. Durations are w h q e s with dotted forms w. h. q. e. s., and dur sets any other value (c4 1/32 dur); r is a rest and spacer an invisible rest. Expression modifiers include tenuto, staccato, accent, marcato, fermata, the ornaments prall, mordent, turn, trill and arpeggio (realized by the MIDI performance layer, on the beat, with diatonic neighbors), tempo marks (1/4 72 metronome for a metronome mark with beat duration as a whole-note fraction, 60 ritardando-start / ritardando-end and the accelerando pair for interpolated spans, ritardando/accelerando alone for the default 3/4 resp. 4/3 target, a-tempo to restore the metronome tempo), tie, slur-start/slur-end, cresc-start/cresc-end, dim-start/dim-end, pedal-start/pedal-end, ottava-up/ottava-down/ottava-start/ottava-end, grace, forced-accidental, cautionary-accidental, and dynamics pp, piano, mp, mf, forte, ff, sfz, free text with text-above/text-below, and lyrics with lyric/lyric-verse/lyric-extend and whole-line assignment by lyric-line/lyric-line-verse. Modifier order is free. The MIDI export realizes dynamics, hairpins, articulations, fermata, pedal, ornaments and tempo marks as a performance layer; the sounding projection ignores them."
-{ $subsections cmn cmn-raw normalize voice chord triplet dur repeat-volta repeat-times repeat-endings barline key-change time-change clef-change staff-change segno coda fine to-coda dc-al-fine fingering text-above text-below lyric lyric-verse lyric-extend lyric-line lyric-line-verse ottava-start ottava-end spacer piano-staff pickup score-title score-composer score-opus score-paper <score> transposing b-flat-transposition } ;
+{ $subsections cmn cmn-raw normalize voice chord triplet dur repeat-volta repeat-times repeat-endings barline key-change time-change clef-change staff-change segno coda fine to-coda dc-al-fine fingering text-above text-below lyric lyric-verse lyric-extend lyric-line lyric-line-verse ottava-start ottava-end spacer piano-staff pickup named score-title score-subtitle score-composer score-opus score-paper score-compress-rests <score> transposing b-flat-transposition } ;
 
 ABOUT: "music.notation"

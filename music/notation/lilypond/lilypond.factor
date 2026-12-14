@@ -12,8 +12,18 @@
 ! its position in its voice. A staff-change marker emits
 ! \change Staff to a named staff of its group (staves are
 ! named only when a group contains a cross-staff voice,
-! so other output is unchanged). A score header emits
-! \header/\paper only when set.
+! so other output is unchanged). A staff or staff-group
+! name prints as instrumentName; a score header emits
+! \header/\paper only when set (title, subtitle, composer,
+! opus). When the score asks for rest compression
+! (compress-rests?, set by part extraction), a whole-bar
+! rest prints as a multi-measure rest R and consecutive
+! ones merge into a counted R1*4; a key, meter or clef
+! change or head jump sign prints before the run it
+! starts, while a tail jump sign, any mark on the rest
+! (tempo, rehearsal text), or the pickup bar breaks
+! compression. Compression is projection-level: the
+! model keeps one rest per bar.
 ! Tempo marks emit as \tempo for a metronome mark
 ! (prefix, like ottava) and ^\markup "rit." / "accel."
 ! / "a tempo" for tempo spans; span ends print nothing.
@@ -181,6 +191,16 @@ SYMBOL: concert?
 concert? [ f ] initialize
 SYMBOL: concert-interval
 concert-interval [ f ] initialize
+
+! Rest-compression state, set from the score being
+! rendered: compress-multi-rests? mirrors the score
+! compress-rests? slot, pickup-duration its partial (the
+! pickup bar never compresses). Both f outside a score
+! rendering, so standalone voices render as before.
+SYMBOL: compress-multi-rests?
+compress-multi-rests? [ f ] initialize
+SYMBOL: pickup-duration
+pickup-duration [ f ] initialize
 
 ! The pitch to engrave for a written pitch.
 : (display-pitch) ( pitch -- pitch' )
@@ -456,6 +476,74 @@ DEFER: (last-clef-change)
         } cond
     ] each found ;
 
+! A bar that compresses into a multi-measure rest: one
+! unmarked rest filling the meter in force, no jump sign
+! at its tail (a tempo or rehearsal-text mark rides on
+! the rest, so the empty-marks test breaks the run there
+! too), and not the pickup bar. A key, meter or clef
+! change or a head jump sign at its head does not break
+! compression: it prints before the multi-measure rest,
+! and only a further change inside the run starts a new
+! one. Returns the rest duration, or f.
+:: (whole-bar-rest) ( bar assigned union time index -- duration/f )
+    compress-multi-rests? get time and
+    index 0 = pickup-duration get and not and
+    assigned jumps>> [ jump-tail-kind? ] any? not and
+    union jumps>> [ jump-tail-kind? ] any? not and
+    bar events>> length 1 = and [
+        bar events>> first :> event
+        event rest-event? event spacer-event? not and
+        event marks>> empty? and
+        event duration>> time time-signature-duration = and
+        [ event duration>> ] [ f ] if
+    ] [ f ] if ;
+
+! Merge consecutive whole-bar-rest entries
+! { prefix duration } into one counted multi-measure
+! rest carrying the first entry's prefix (its key, meter
+! or clef change); a later entry with a prefix of its
+! own starts a new run. Other entries { string f } pass
+! through. A single whole-bar rest still prints as R,
+! the part style.
+:: (multi-rest>lilypond) ( duration count -- string )
+    "R" duration (duration>lilypond) append
+    count 1 > [ "*" append count number>string append ] when ;
+
+DEFER: (merge-rest-runs)
+
+:: (merge-rest-runs) ( entries -- strings )
+    entries empty? [ { } ] [
+        entries first second [
+            entries first first2 :> duration :> prefix
+            0 :> count!
+            [ count entries length <
+              [ count entries nth first2 duration =
+                swap count 0 = swap empty? or and ]
+              [ f ] if ]
+            [ count 1 + count! ] while
+            prefix duration count (multi-rest>lilypond)
+            append 1array
+            entries count tail (merge-rest-runs) append
+        ] [
+            entries first first 1array
+            entries rest (merge-rest-runs) append
+        ] if
+    ] if ;
+
+! One bar as a merge entry: { prefix duration } for a
+! whole-bar rest (the rendered bar minus its trailing
+! rest, which is exactly the change prefix), else
+! { string f }.
+:: (bar-entry) ( rendered rest-duration -- entry )
+    rest-duration [
+        "r" rest-duration (duration>lilypond) append
+        :> rest-string
+        rendered rest-string tail? [
+            rendered rendered length rest-string length -
+            head rest-duration 2array
+        ] [ rendered f 2array ] if
+    ] [ rendered f 2array ] if ;
+
 :: (voice-bars>lilypond) ( voice assigned-map union-map initial -- string )
     initial :> current!
     voice bars>> [| bar index |
@@ -463,11 +551,15 @@ DEFER: (last-clef-change)
         [ bar (bar-changes) ] if :> assigned
         union-map [ index union-map at (no-changes) or ]
         [ bar (bar-changes) ] if :> union
+        union time>> current time>> or :> time
+        bar assigned union time index (whole-bar-rest)
+        :> rest-duration
         bar assigned union current (bar>lilypond) current!
         bar events>> (last-clef-change) [
             current clone swap >>clef current!
         ] when*
-    ] map-index " | " join ;
+        rest-duration (bar-entry)
+    ] map-index (merge-rest-runs) " | " join ;
 
 ! --- lyric lines ---
 ! One token per pitched event, threading tied? (the
@@ -772,6 +864,14 @@ DEFER: (item-voices)
         append " " append
     ] if ;
 
+! The part name of a staff or staff-group as an
+! instrumentName context modifier, or "" when unnamed.
+:: (instrument>lilypond) ( item -- string )
+    item name>> [
+        " \\with { instrumentName = \"" swap (escape-text)
+        append "\" }" append
+    ] [ "" ] if* ;
+
 :: (staff>lilypond/inner)
     ( staff name prefix context initial time-union effective key
       -- string )
@@ -783,6 +883,7 @@ DEFER: (item-voices)
     0 union at dup [ key>> ] when key or :> initial-key
     "\\new Staff"
     name [ " = \"" append name append "\"" append ] when
+    staff (instrument>lilypond) append
     " { \\clef " append staff clef>> append " " append
     effective (transposition>lilypond) append
     initial-key [ (key-signature>lilypond) ] [ "" ] if* append
@@ -864,8 +965,9 @@ DEFER: (item-voices)
 
 :: (header>lilypond) ( score -- string )
     "title" score title>> (header-field)
+    "subtitle" score subtitle>> (header-field)
     "composer" score composer>> (header-field)
-    "opus" score opus>> (header-field) 3array sift :> fields
+    "opus" score opus>> (header-field) 4array sift :> fields
     fields empty? [ "" ] [
         "\\header { " fields " " join append " }" append
     ] if ;
@@ -893,7 +995,8 @@ DEFER: (score-item>lilypond)
             "staff-" prefix append "-" append
             i number>string append
         ] map 0 render-state boa :> inner
-        "\\new " group kind>> append " << " append
+        "\\new " group kind>> append group (instrument>lilypond)
+        append " << " append
         group staves>> [| item index |
             item prefix "-" append index number>string append
             context initial time-union inner effective key
@@ -902,7 +1005,8 @@ DEFER: (score-item>lilypond)
         state dup counter>>
         group (item-staves) length + >>counter drop
     ] [
-        "\\new " group kind>> append " << " append
+        "\\new " group kind>> append group (instrument>lilypond)
+        append " << " append
         group staves>> [| item index |
             item prefix "-" append index number>string append
             context initial time-union state effective key
@@ -933,10 +1037,15 @@ DEFER: (score-item>lilypond)
     append :> context
     f score score-key score time>> { } bar-changes boa :> initial
     <render-state> :> state
-    score staves>> [| item index |
-        item index number>string context initial time-union
-        state f score score-key (score-item>lilypond)
-    ] map-index "\n" join :> body
+    score compress-rests?>> compress-multi-rests? [
+        score partial>> pickup-duration [
+            score staves>> [| item index |
+                item index number>string context initial
+                time-union state f score score-key
+                (score-item>lilypond)
+            ] map-index "\n" join
+        ] with-variable
+    ] with-variable :> body
     score (header>lilypond) score (paper>lilypond) body 3array
     [ empty? not ] filter "\n" join ;
 

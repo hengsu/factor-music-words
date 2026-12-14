@@ -324,3 +324,15 @@ unit-test
 [ [ c4 q , ] voice 0 0 2 interval boa transposing ] must-fail
 [ [ c4 q , ] voice 1array treble-staff
   0 0 2 interval boa transposing ] must-fail
+
+! part names, subtitle, rest compression: clone semantics
+{ "Flute" f "Part" t }
+[ [ c4 q , ] voice 1array treble-staff
+  dup "Flute" named name>> swap
+  dup name>> swap
+  1array <score> "Part" score-subtitle
+  [ subtitle>> ] [ score-compress-rests compress-rests?>> ]
+  bi ] unit-test
+
+[ [ c4 q , ] voice "Flute" named ] must-fail
+[ [ c4 q , ] voice 1array treble-staff "" named ] must-fail

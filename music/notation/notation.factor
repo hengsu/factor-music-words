@@ -718,7 +718,7 @@ PRIVATE>
 :: lyric-line ( voice syllables -- voice' )
     voice 1 syllables lyric-line-verse ;
 
-: make-staff ( clef voices -- staff ) f staff boa ;
+: make-staff ( clef voices -- staff ) f f staff boa ;
 : treble-staff ( voices -- staff ) "treble" swap make-staff ;
 : bass-staff ( voices -- staff ) "bass" swap make-staff ;
 
@@ -726,9 +726,22 @@ PRIVATE>
 ! staff: \new PianoStaff << treble bass >>. A score's staves
 ! sequence may mix staff and staff-group values.
 : make-staff-group ( kind staves -- staff-group )
-    f staff-group boa ;
+    f f staff-group boa ;
 : piano-staff ( staves -- staff-group )
     "PianoStaff" swap make-staff-group ;
+
+! named declares the part name of a staff or staff-group:
+! [ c4 q , ] voice 1array treble-staff "Soprano" named.
+! It prints as the instrument name (LilyPond
+! instrumentName, MusicXML part-name) and is how part
+! extraction finds the part by name. The original item is
+! not mutated.
+:: named ( item name -- item' )
+    item dup staff? swap staff-group? or
+    [ "named needs a staff or staff-group" throw ] unless
+    name dup string? [ empty? not ] [ drop f ] if
+    [ "part name is not a non-empty string" throw ] unless
+    item clone name >>name ;
 
 ! Transposing instruments. transposing declares, on a
 ! staff or staff-group, the interval from written pitch to
@@ -771,23 +784,28 @@ PRIVATE>
 ! A score with defaults: C major, triadic tuning, A4 = 440,
 ! 4/4, no pickup, no header. Adjust with the score slot
 ! writers (>>tonic, >>mode, >>tuning-name, >>reference,
-! >>time, >>partial, >>title, >>composer, >>opus, >>paper).
+! >>time, >>partial, >>title, >>subtitle, >>composer,
+! >>opus, >>paper, >>compress-rests?).
 :: <score> ( staves -- score )
     28 0 spelled "major" "triadic" 440 { 4 4 } f staves
-    f f f f score boa ;
+    f f f f f f score boa ;
 
 ! pickup declares an anacrusis: the first bar lasts duration
 ! (a fraction of a whole note, e.g. 1/4) instead of a full bar.
 :: pickup ( score duration -- score' )
     score clone duration >>partial ;
 
-! Score header: title/composer/opus are plain strings
-! (escaped by each projection); paper is raw LilyPond
-! paper-block contents passed through verbatim, e.g.
-! "#(set-paper-size \"a4\")" score-paper. Each returns a
-! clone; unset header slots emit nothing anywhere.
+! Score header: title/subtitle/composer/opus are plain
+! strings (escaped by each projection); paper is raw
+! LilyPond paper-block contents passed through verbatim,
+! e.g. "#(set-paper-size \"a4\")" score-paper. Each returns
+! a clone; unset header slots emit nothing anywhere. Part
+! extraction puts the part name in the subtitle.
 :: score-title ( score title -- score' )
     score clone title >>title ;
+
+:: score-subtitle ( score subtitle -- score' )
+    score clone subtitle >>subtitle ;
 
 :: score-composer ( score composer -- score' )
     score clone composer >>composer ;
@@ -797,3 +815,10 @@ PRIVATE>
 
 :: score-paper ( score paper -- score' )
     score clone paper >>paper ;
+
+! score-compress-rests asks the LilyPond projection to
+! merge consecutive whole-bar rests into counted
+! multi-measure rests (R1*4). Part extraction sets it;
+! the model bars stay one rest per bar.
+:: score-compress-rests ( score -- score' )
+    score clone t >>compress-rests? ;

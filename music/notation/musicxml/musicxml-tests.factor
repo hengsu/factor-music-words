@@ -415,3 +415,9 @@ unit-test
 [ [ c4 q , ] voice 1array treble-staff
   0 1/2 35/34 interval boa transposing 1array <score>
   >musicxml ] must-fail
+
+! part name becomes part-name
+{ t }
+[ [ c4 w , ] voice 1array treble-staff "Flute" named
+  1array <score> >musicxml
+  "<part-name>Flute</part-name>" contains? ] unit-test

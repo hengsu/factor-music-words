@@ -116,18 +116,27 @@ TUPLE: voice-part bars stem ;
 ! redeclaring the same interval is harmless. A cross-staff
 ! voice keeps its home staff's transposition: staff-change
 ! is engraving only, the instrument does not change.
-TUPLE: staff clef voices transposition ;
+! name is f or the part name as printed (instrumentName in
+! LilyPond, part-name in MusicXML): "Clarinet in B-flat",
+! "Soprano". It is also how part extraction finds a part
+! by name (music.notation.parts).
+TUPLE: staff clef voices transposition name ;
 ! A staff-group bundles staves that engrave as one unit, e.g.
 ! kind "PianoStaff" for a piano grand staff. A score's staves
 ! sequence may mix staff and staff-group values.
-TUPLE: staff-group kind staves transposition ;
+TUPLE: staff-group kind staves transposition name ;
 ! partial is the pickup (anacrusis) duration as a fraction of a
 ! whole note, or f for none; the first bar is then that long.
-! title/composer/opus are header strings or f; paper is f
-! or raw LilyPond paper-block contents, passed through
+! title/subtitle/composer/opus are header strings or f; paper
+! is f or raw LilyPond paper-block contents, passed through
 ! verbatim by the LilyPond projection (trusted, unescaped).
+! compress-rests? asks the LilyPond projection to merge
+! consecutive whole-bar rests into counted multi-measure
+! rests (R1*4); part extraction sets it, the model bars
+! themselves stay one rest per bar so sounding, MIDI and
+! the other projections are unaffected.
 TUPLE: score tonic mode tuning-name reference time partial staves
-       title composer opus paper ;
+       title subtitle composer opus paper compress-rests? ;
 ! One finding from validate-voice / validate-score (below):
 ! severity is "error" or "warning", kind a stable string tag
 ! (e.g. "unbalanced-span"), voice and bar are 0-based indices
@@ -1898,6 +1907,35 @@ DEFER: (transposition-issues)
 :: (score-transposition-issues) ( score -- issues )
     score staves>> [ f (transposition-issues) ] map concat ;
 
+! Part names and header strings: f or a non-empty string.
+! compress-rests? is a boolean. Locations are f/f.
+:: (valid-name?) ( value -- ? )
+    value [
+        value string? [ value empty? not ] [ f ] if
+    ] [ t ] if ;
+
+DEFER: (name-issues)
+
+:: (name-issues) ( item -- issues )
+    item name>> (valid-name?) [ { } ] [
+        "error" "invalid-name" f f
+        "part name is not a non-empty string" (issue) 1array
+    ] if
+    item staff-group? [
+        item staves>> [ (name-issues) ] map concat append
+    ] when ;
+
+:: (score-name-issues) ( score -- issues )
+    score staves>> [ (name-issues) ] map concat
+    score subtitle>> (valid-name?) [ ] [
+        "error" "invalid-name" f f
+        "subtitle is not a non-empty string" (issue) suffix
+    ] if
+    score compress-rests?>> dup t = swap f = or [ ] [
+        "error" "invalid-compress-rests" f f
+        "compress-rests? is not a boolean" (issue) suffix
+    ] if ;
+
 PRIVATE>
 
 ! All checks for a score: per-voice checks with voice
@@ -1947,6 +1985,7 @@ PRIVATE>
     ] map concat append
     score (staff-change-issues) append
     score (score-transposition-issues) append
+    score (score-name-issues) append
     (finish-issues) ;
 
 : validation-errors ( issues -- errors )

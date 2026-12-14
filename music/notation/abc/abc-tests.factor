@@ -202,3 +202,11 @@ unit-test
 [ [ c4 q , ] voice 1array treble-staff
   0 1/2 35/34 interval boa transposing 1array <score>
   >abc ] must-fail
+
+! subtitle as second T: line, part name on the V: line
+{ t t }
+[ [ c4 w , ] voice 1array treble-staff "Flute" named
+  1array <score> "Suite" score-title "Flute" score-subtitle
+  >abc
+  [ "T:Suite\nT:Flute" swap subseq? ]
+  [ "name=\"Flute\"" swap subseq? ] bi ] unit-test

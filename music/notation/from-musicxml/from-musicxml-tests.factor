@@ -352,3 +352,14 @@ unit-test
   b-flat-transposition transposition=?
   staves second transposition>>
   f-transposition transposition=? ] unit-test
+
+! part name round-trips; exporter defaults stay unnamed
+{ "Flute" f f }
+[ [ c4 w , ] voice 1array treble-staff "Flute" named
+  1array <score> roundtrip staves>> first name>>
+  [ c4 w , ] voice 1array treble-staff 1array <score>
+  roundtrip staves>> first name>>
+  [ c4 w , ] voice 1array treble-staff
+  [ c3 w , ] voice 1array bass-staff 2array piano-staff
+  1array <score> roundtrip staves>> first name>> ]
+unit-test

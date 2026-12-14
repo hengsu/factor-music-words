@@ -416,3 +416,21 @@ unit-test
   b-flat-transposition transposing 1array <score>
   dup >lilypond-cents swap >lilypond-concert-cents ]
 unit-test
+
+! part name as instrumentName, subtitle in the header;
+! unnamed output unchanged (tests above)
+{ "\\header { title = \"Suite\" subtitle = \"Flute\" }\n\\new Staff \\with { instrumentName = \"Flute\" } { \\clef treble \\key c \\major \\time 4/4 { c'1 } }" }
+[ [ c4 w , ] voice 1array treble-staff "Flute" named
+  1array <score> "Suite" score-title "Flute" score-subtitle
+  >lilypond ] unit-test
+
+! rest compression only when the score asks for it:
+! counted multi-measure rest, single R, text mark breaks
+{ t t t }
+[ [ r w , barline , r w , barline , r w , barline ,
+    r w "B" text-above , barline , r w , ] voice
+  1array treble-staff 1array <score> score-compress-rests
+  >lilypond
+  [ "R1*3" swap subseq? ]
+  [ "r1^\\markup { \"B\" }" swap subseq? ]
+  [ "| R1 }" swap subseq? ] tri ] unit-test

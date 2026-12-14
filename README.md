@@ -82,6 +82,7 @@ music/notation/from-musicxml/ MusicXML back to notation model (IN: music.notatio
 music/notation/abc/          ABC text projection (IN: music.notation.abc)
 music/notation/emit/         score back to Factor DSL program (IN: music.notation.emit)
 music/notation/analysis/     sonority/comma analysis (IN: music.notation.analysis)
+music/notation/parts/        part extraction (IN: music.notation.parts)
 TUNING-ANALYSIS.md       tuning tables and comma analysis of the three pieces
 NOTATION-DESIGN.md       design notes for the notation DSL
 lean/NotationAlgebra.lean  interval-algebra laws proved in Lean 4 (core only)
@@ -114,6 +115,7 @@ examples/bach-chorale-notation.factor  Bach chorale BWV 244, SATB + lyrics, veri
 examples/ornament-tempo-demo.factor  ornament realization + tempo map verdicts
 examples/tuning-analysis.factor  tuning tables + comma analysis report generator
 examples/lyrics-transposing-demo.factor  two lyric verses + B-flat clarinet, MATCH verdicts
+examples/part-extraction-demo.factor  soprano/alto/clarinet/flute parts, MATCH verdicts
 js/factor.js                (branch factor-js) subset interpreter in JavaScript
 js/index.html               (branch factor-js) self-contained browser demo page
 js/README.md                (branch factor-js) plan and status of the JS experiment
@@ -488,6 +490,36 @@ interval triple plus `transposing`. `transpose-voice` on
 such a staff moves the written pitch, interval unchanged.
 A score with no transposition renders byte-identically
 in every projection.
+Parts extract from a full score with
+`music.notation.parts`: a staff or staff-group declares
+its part name with `"Flute" named` (LilyPond
+`instrumentName`, MusicXML `part-name`, ABC `name=`), and
+`extract-part` (by top-level index), `extract-part/named`,
+`extract-staff-part` (flattened staff index) and
+`extract-voice-part` (one voice of a shared staff, hymn
+style) return a standalone score: header, written key,
+tuning, meter and pickup kept, the part name as subtitle
+(`score-subtitle`), and rest compression on
+(`score-compress-rests`), so consecutive whole-bar rests
+print in LilyPond as counted multi-measure rests
+(`R1*4`; a key, meter or clef change or head jump sign
+prints before the run it starts, a tail jump sign, a
+tempo or rehearsal-text mark on the rest, or the pickup
+bar breaks it). A transposing part stays at written
+pitch with its transposition declared and sounds at
+concert pitch. Score-wide declarations merge into the
+part even when another part declared them -- meter
+changes, jump signs and tempo marks land in its first
+voice, voices pad with whole-bar rests to the score's
+bar count, and a voice taken from a shared staff also
+merges the staff's key/clef changes from its siblings
+and goes to neutral stems. Extracting a whole group
+keeps cross-staff voices; extracting one staff or voice
+keeps the voice whole on its origin staff and drops the
+staff-change markers. Cue notes from other parts are
+not generated. Emit writes name, subtitle and compression
+back; MusicXML import restores the part name (dropping
+the exporter's "Staff N"/"Piano" defaults).
 Where MusicXML can carry only the spelling, `>midi-bytes`
 (`music.notation.midi`) makes the sounding projection audible:
 a format 1 Standard MIDI File whose per-channel pitch bends
@@ -1087,6 +1119,16 @@ Eb 7/6、F# 7/5、Gb 10/7、Bb 7/4）と meantone（四分コンマ
 +0.000065セント）を名前で登録しました。music.notation.analysis
 で同じ綴りを各表で再解決し、3曲の垂直和音の純正比からの
 偏差と正確な三和音数を測った結果が TUNING-ANALYSIS.md です。
+パート譜抽出（music.notation.parts）も実装しました。
+譜表・譜表グループに `"Flute" named` でパート名を宣言し、
+`extract-part`／`extract-part/named`／`extract-staff-part`／
+`extract-voice-part`（共有譜表から1声部）で単独の楽譜に
+切り出します。ヘッダ・記譜調・拍子・弱起を保ち、パート名が
+副題になり、全小節休符は LilyPond で `R1*4` の数え付き
+複数小節休符に圧縮されます（調号・拍子変更はランの頭に印刷、
+テンポ・リハーサル記号・弱起小節は圧縮を切ります）。移調
+パートは記譜音高のまま実音で鳴り、他パートが宣言した
+拍子変更・ジャンプ記号・テンポ記号もパートへ統合されます。
 設計は NOTATION-DESIGN.md にまとめています。
 Meta社のMuseが作成しました。
 発想の元は Reasonably Polymorphic の記事「An Overview of an Ambitious

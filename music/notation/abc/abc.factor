@@ -3,10 +3,13 @@
 ! Renders a score as ABC text (abcnotation.com), the reverse
 ! direction of the music.abc importer, and verified against
 ! it by round-trip tests. Header X/T/C/M/L/V/K comes from the
-! score (title/composer only when set, L: fixed at 1/8 so a
+! score (title/subtitle/composer only when set, the
+! subtitle as a second T: line, L: fixed at 1/8 so a
 ! quarter note is length 2, an eighth length 1, a sixteenth
 ! /2); every voice of every staff becomes one V: voice in
-! staff order, declared with its staff clef. Accidentals
+! staff order, declared with its staff clef and, when the
+! staff or its group is named, name="..." (the importer
+! does not read it back). Accidentals
 ! follow the usual state machine -- key signature plus
 ! bar-local memory per exact step, reset at barlines -- so a
 ! note carries an accidental only when its alter differs from
@@ -487,9 +490,10 @@ DEFER: (collect-item)
 
 :: (collect-item)
     ( item index0 group-indices group-clefs entries inherited
-      -- staff-index' )
+      inherited-name -- staff-index' )
     item transposition>> inherited effective-transposition
     :> effective
+    item name>> inherited-name or :> name
     item staff-group? [
         item (item-staves) :> flat
         flat length <iota> [ index0 + ] map :> indices
@@ -497,7 +501,7 @@ DEFER: (collect-item)
         index0 :> staff-index!
         item staves>> [| sub |
             sub staff-index indices clefs entries effective
-            (collect-item) staff-index!
+            name (collect-item) staff-index!
         ] each
         staff-index
     ] [
@@ -505,7 +509,7 @@ DEFER: (collect-item)
         group-clefs [ ] [ item clef>> 1array ] if* :> clefs
         item voices>> [| voice |
             voice item clef>> index0 indices clefs effective
-            6 narray entries push
+            name 7 narray entries push
         ] each
         index0 1 +
     ] if ;
@@ -514,7 +518,7 @@ DEFER: (collect-item)
     V{ } clone :> entries
     0 :> staff-index!
     score staves>> [| item |
-        item staff-index f f entries f (collect-item)
+        item staff-index f f entries f f (collect-item)
         staff-index!
     ] each
     entries >array ;
@@ -725,6 +729,8 @@ DEFER: (lyric-events>abc)
     "X:1" lines push
     score title>> [ "T:" swap (field-text) append lines push ]
     when*
+    score subtitle>>
+    [ "T:" swap (field-text) append lines push ] when*
     score composer>>
     [ "C:" swap (field-text) append lines push ] when*
     "M:" score time>> [ (time>abc) ] [ "none" ] if* append
@@ -733,6 +739,10 @@ DEFER: (lyric-events>abc)
     entries [| entry index |
         "V:" index 1 + number>string append " clef=" append
         entry second append
+        6 entry nth [
+            swap " name=\"" append swap (field-text)
+            "\"" "" replace append "\"" append
+        ] when*
         5 entry nth (transpose>abc) append lines push
     ] each-index
     "K:" score score-key (key>abc) append lines push

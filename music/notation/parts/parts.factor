@@ -1,0 +1,385 @@
+! Factor Music Words -- part extraction.
+!
+! Extracting one part from a full score into a standalone
+! score that engraves and sounds on its own: the header
+! (title, composer, opus, paper), tonic/mode (the written
+! key), tuning, reference, meter and pickup carry over,
+! the part name becomes the subtitle, and rest compression
+! is switched on so consecutive whole-bar rests print as
+! counted multi-measure rests in LilyPond. A transposing
+! part stays at written pitch with its transposition
+! declared, exactly as in the full score; sounding and
+! MIDI still apply the interval, so the extracted part
+! sounds at concert pitch like its voices did in the
+! score.
+!
+! A part is a top-level item of the score (a staff, or a
+! staff-group such as a piano grand staff). extract-part
+! takes its index, extract-part/named its name (declared
+! with named in music.notation; a staff inside a group can
+! also be found by its own name and is then extracted
+! alone). extract-staff-part takes a flattened staff index
+! (score-staff-transpositions order), and
+! extract-voice-part one voice of one staff -- the hymn
+! style case, soprano out of a shared treble staff -- with
+! an explicit part name (or f). A voice taken from a
+! multi-voice staff gets neutral stems.
+!
+! Score-wide declarations survive extraction even when
+! another part declared them: meter changes and jump
+! signs (bar attributes) and tempo marks (metronome,
+! ritardando/accelerando spans, a tempo) are merged into
+! the part's first voice at their bars, so the part keeps
+! the performance plan and tempo line of the score.
+! Extracting one voice also merges its staff's key and
+! clef changes from the sibling voices. Key changes of
+! other staves do not carry over: they belong to those
+! staves' written keys.
+!
+! Cross-staff voices: extracting a whole staff-group
+! keeps staff-change markers and the voices they move.
+! Extracting a single staff or voice out of a group keeps
+! the voice whole -- its notes all engrave on the origin
+! staff -- and drops the staff-change markers, which
+! would point outside the part; clef-change markers stay,
+! so a passage written for the other staff may need its
+! clef checked. A staff extracted from a transposing or
+! named group inherits the group's transposition and name.
+!
+! Cue notes from other parts are not generated: a part
+! shows its own rests (compressed) and nothing else.
+USING: accessors arrays assocs combinators kernel locals
+       math music.notation.model sequences sets ;
+IN: music.notation.parts
+
+<PRIVATE
+
+CONSTANT: tempo-mark-kinds
+    { "metronome" "ritardando-start" "ritardando-end"
+      "accelerando-start" "accelerando-end" "a-tempo" }
+
+! { { staff effective-transposition inherited-name } ... }
+! for every staff, flattened in score order.
+DEFER: (located-staves)
+
+:: (located-staves) ( item inherited-transposition inherited-name
+                      -- located )
+    item transposition>> inherited-transposition
+    effective-transposition :> effective
+    item name>> inherited-name or :> name
+    item staff-group? [
+        item staves>> [
+            effective name (located-staves)
+        ] map concat
+    ] [ item effective name 3array 1array ] if ;
+
+: (score-located-staves) ( score -- located )
+    staves>> [ f f (located-staves) ] map concat ;
+
+: (item-voices) ( item -- voices )
+    dup staff-group?
+    [ staves>> [ (item-voices) ] map concat ] [ voices>> ] if ;
+
+:: (check-index) ( index seq what -- elt )
+    index dup integer? [ 0 >= ] [ drop f ] if
+    index seq length < and
+    [ index seq nth ]
+    [ what " index out of range" append throw ] if ;
+
+! --- dropping staff-change markers (single-staff part) ---
+
+DEFER: (strip-staff-changes)
+
+:: (strip-staff-changes) ( events -- events' )
+    events [ staff-change-marker? not ] filter [| event |
+        {
+            { [ event tuplet-group? ]
+              [ event clone event events>>
+                (strip-staff-changes) >>events ] }
+            { [ event repeat-section? ]
+              [ event clone
+                event body>> (strip-staff-changes) >>body
+                event alternatives>>
+                [ (strip-staff-changes) ] map
+                >>alternatives ] }
+            [ event ]
+        } cond
+    ] map ;
+
+: (voice-strip-staff-changes) ( voice -- voice' )
+    dup bars>> [| bar |
+        bar clone bar events>> (strip-staff-changes) >>events
+    ] map swap stem>> voice-part boa ;
+
+: (staff-strip-staff-changes) ( staff -- staff' )
+    clone dup voices>>
+    [ (voice-strip-staff-changes) ] map >>voices ;
+
+! --- score-wide declarations merged into the part ---
+
+! Meter changes by bar index, from every voice; a
+! conflicting declaration at one bar is an error, as in
+! the LilyPond projection.
+:: (score-time-changes) ( score -- assoc )
+    H{ } clone :> table
+    score score-voices [| voice |
+        voice bars>> [| bar index |
+            bar bar-time :> time
+            time [
+                index table at :> existing
+                existing [
+                    existing time =
+                    [ "conflicting time changes in score"
+                      throw ] unless
+                ] [ time index table set-at ] if
+            ] when
+        ] each-index
+    ] each table ;
+
+! Tempo marks by bar: { { bar kind value } ... } from the
+! top-level events of every voice, first declaration of a
+! kind at a bar winning. Marks inside repeat-sections or
+! tuplets are not collected.
+:: (score-tempo-marks) ( score -- triples )
+    { } :> found!
+    score score-voices [| voice |
+        voice bars>> [| bar index |
+            bar events>> [| event |
+                event dup note-event? swap chord-event? or
+                event rest-event? or [
+                    event marks>>
+                    [ kind>> tempo-mark-kinds member? ] filter
+                    [| mark |
+                        found [| triple |
+                            triple first index =
+                            triple second mark kind>> = and
+                        ] any? [
+                            found index mark kind>>
+                            mark value>> 3array suffix found!
+                        ] unless
+                    ] each
+                ] when
+            ] each
+        ] each-index
+    ] each found ;
+
+! Attach a tempo mark to the first note/chord/rest of a
+! bar; a bar without one (empty, or a repeat-section
+! alone) keeps no mark.
+:: (bar-with-tempo-mark) ( bar kind value -- bar' )
+    f :> done!
+    bar events>> [| event |
+        done not
+        event dup note-event? swap chord-event? or
+        event rest-event? or and [
+            t done!
+            event clone event marks>>
+            kind value f mark boa suffix >>marks
+        ] [ event ] if
+    ] map :> events
+    bar clone events >>events ;
+
+! Merge meter changes, jump signs and tempo marks into
+! one voice at their bars. Declarations the voice already
+! carries stay; a meter change the voice contradicts is
+! an error.
+:: (merge-score-declarations) ( voice score -- voice' )
+    score (score-time-changes) :> times
+    score score-jump-markers :> jumps
+    score (score-tempo-marks) :> tempos
+    voice bars>> [| bar index |
+        bar :> bar'!
+        index times at :> time
+        time [
+            bar' bar-time :> own
+            own [
+                own time =
+                [ "conflicting time changes in score"
+                  throw ] unless
+            ] [ bar' time bar-with-time bar'! ] if
+        ] when
+        jumps [ second index = ] filter [ first ] map
+        [| kind |
+            kind bar' bar-jump-markers member? [
+                bar' kind bar-with-jump-marker bar'!
+            ] unless
+        ] each
+        tempos [ first index = ] filter [| triple |
+            bar' events>> [| event |
+                event dup note-event? swap chord-event? or
+                event rest-event? or [
+                    event marks>> triple second has-mark?
+                ] [ f ] if
+            ] any? [
+                bar' triple second triple third
+                (bar-with-tempo-mark) bar'!
+            ] unless
+        ] each
+        bar'
+    ] map-index voice stem>> voice-part boa ;
+
+! Replace the first voice of an item with its merged form.
+DEFER: (item-merge-first-voice)
+
+:: (item-merge-first-voice) ( item score -- item' )
+    item staff-group? [
+        item clone item staves>> dup empty? [ ] [
+            dup first score (item-merge-first-voice)
+            swap rest swap prefix
+        ] if >>staves
+    ] [
+        item clone item voices>> dup empty? [ ] [
+            dup first score (merge-score-declarations)
+            swap rest swap prefix
+        ] if >>voices
+    ] if ;
+
+! Key and clef changes declared by sibling voices of one
+! staff, merged into the extracted voice by bar index.
+:: (merge-staff-declarations) ( voice staff -- voice' )
+    voice bars>> [| bar index |
+        bar :> bar'!
+        staff voices>> [| sibling |
+            index sibling bars>> ?nth [
+                dup bar-key :> key
+                key bar' bar-key not and [
+                    bar' key bar-with-key bar'!
+                ] when
+                bar-clef :> clef
+                clef bar' bar-clef not and [
+                    bar' clef bar-with-clef bar'!
+                ] when
+            ] when*
+        ] each
+        bar'
+    ] map-index voice stem>> voice-part boa ;
+
+! Pad a voice with whole-bar rests to the score's bar
+! count, so a part whose last written bar precedes the
+! final jump sign or meter change still carries them
+! (the merge below then lands on the padded bars). The
+! meter in force at each padded bar gives the rest
+! duration.
+:: (pad-voice) ( voice score bar-count -- voice' )
+    voice bars>> length bar-count >= [ voice ] [
+        score (score-time-changes) :> changes
+        score time>> { 4 4 } or :> time!
+        bar-count <iota> [| index |
+            index changes at [ time! ] when*
+            index voice bars>> length >= [
+                time time-signature-duration { } rest-event
+                boa 1array f bar boa
+            ] [ f ] if
+        ] map sift :> padding
+        voice bars>> padding append voice stem>>
+        voice-part boa
+    ] if ;
+
+DEFER: (pad-item)
+
+:: (pad-item) ( item score bar-count -- item' )
+    item staff-group? [
+        item clone item staves>>
+        [ score bar-count (pad-item) ] map >>staves
+    ] [
+        item clone item voices>>
+        [ score bar-count (pad-voice) ] map >>voices
+    ] if ;
+
+! The standalone part score: header and context from the
+! full score, one item padded to the score's bar count,
+! part name as subtitle, rest compression on.
+:: (part-score) ( score item name -- score' )
+    score score-voices [ bars>> length ] map
+    dup empty? [ drop 0 ] [ supremum ] if :> bar-count
+    score clone
+    item score bar-count (pad-item)
+    score (item-merge-first-voice) 1array >>staves
+    name [ name >>subtitle ] when
+    t >>compress-rests? ;
+
+! A staff taken out of its group: group transposition and
+! name inherited, staff-change markers dropped.
+:: (located-staff-part) ( score located -- score' )
+    located first :> staff
+    staff clone
+    located second >>transposition
+    staff name>> located third or >>name
+    (staff-strip-staff-changes) :> item
+    score item item name>> (part-score) ;
+
+PRIVATE>
+
+! The parts of a score: its top-level items (staves and
+! staff-groups) in order. extract-part indexes this.
+: score-parts ( score -- items ) staves>> ;
+
+! The part name of each top-level item, f when unnamed.
+: score-part-names ( score -- names )
+    staves>> [ name>> ] map ;
+
+! Extract the top-level item at index (a staff or a whole
+! staff-group, cross-staff voices intact) as a standalone
+! part score.
+:: (extract-item) ( score item -- score' )
+    item staff? [ item (staff-strip-staff-changes) ]
+    [ item ] if :> item'
+    score item' item name>> (part-score) ;
+
+:: extract-part ( score index -- score' )
+    index score staves>> "part" (check-index) :> item
+    score item (extract-item) ;
+
+! Extract a part by name: a top-level item of that name
+! wins; otherwise a staff of that name inside a group is
+! extracted alone (inheriting the group's transposition).
+! No match, or several at the same level, throws.
+:: extract-part/named ( score name -- score' )
+    score staves>> [ name>> name = ] filter :> items
+    items length 1 = [
+        score items first (extract-item)
+    ] [
+        items empty? [
+            score (score-located-staves)
+            [ first name>> name = ] filter :> located
+            located length 1 = [
+                score located first (located-staff-part)
+            ] [
+                located empty?
+                "no part named " "several staves named " ?
+                name append throw
+            ] if
+        ] [
+            "several parts named " name append throw
+        ] if
+    ] if ;
+
+! Extract the flattened staff at staff-index (groups
+! flattened in score order) as a standalone part.
+:: extract-staff-part ( score staff-index -- score' )
+    staff-index score (score-located-staves) "staff"
+    (check-index) :> located
+    score located (located-staff-part) ;
+
+! Extract one voice of one flattened staff as a part,
+! named name (f keeps the staff or group name). The
+! staff's key and clef changes merge in from its sibling
+! voices; stems go neutral when the staff had several
+! voices.
+:: extract-voice-part ( score staff-index voice-index name
+                        -- score' )
+    staff-index score (score-located-staves) "staff"
+    (check-index) :> located
+    located first :> staff
+    voice-index staff voices>> "voice" (check-index)
+    :> voice
+    voice staff (merge-staff-declarations)
+    (voice-strip-staff-changes) :> voice1!
+    staff voices>> length 1 > [
+        voice1 bars>> f voice-part boa voice1!
+    ] when
+    staff clone voice1 1array >>voices
+    located second >>transposition
+    name staff name>> or located third or :> part-name
+    part-name >>name :> item
+    score item part-name (part-score) ;

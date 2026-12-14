@@ -1345,6 +1345,27 @@ DEFER: (build-bars)
         ] map
     ] map ;
 
+! The part-name as a model part name, dropping the
+! exporter's defaults ("Staff N" for an unnamed staff,
+! "Piano"/the group kind for an unnamed group) so an
+! unnamed score round-trips unnamed. A real part actually
+! called "Staff 2" or "Piano" loses its name the same way.
+:: (default-part-name?) ( name -- ? )
+    name length 6 > [
+        name "Staff " head?
+        name 6 tail [ digit? ] all? and
+    ] [ f ] if ;
+
+:: (imported-part-name) ( name -- name/f )
+    name [
+        name empty? name (default-part-name?) or
+    ] [ t ] if [ f ] [ name ] if ;
+
+:: (imported-group-name) ( name -- name/f )
+    name (imported-part-name)
+    dup { "Piano" "PianoStaff" "StaffGroup" } member?
+    [ drop f ] when ;
+
 :: (parse-part) ( part-el name tonic score-key score-time
                   first-part? -- part-info staves-items )
     tonic (new-part-state) :> state
@@ -1362,13 +1383,14 @@ DEFER: (build-bars)
         [ ] [ index 0 = "treble" "bass" ? ] if*
         voices
         index 1 + state "transpositions" (state-get) at
+        staff-count 1 = name (imported-part-name) f ?
         staff boa
     ] map-index :> staves
     part
     staff-count 1 > [
         name "Piano" = staff-count 2 = or
         "PianoStaff" "StaffGroup" ? staves f
-        staff-group boa 1array
+        name (imported-group-name) staff-group boa 1array
     ] [ staves ] if ;
 
 :: (part-names) ( root -- assoc )
@@ -1429,8 +1451,8 @@ DEFER: (build-bars)
     parsed [ second ] map concat :> items
     parsed first first score-time (pickup-duration) :> partial
     score-key tonic>> score-key mode>> "triadic" 440
-    score-time { 4 4 } or partial items title composer opus f
-    score boa ;
+    score-time { 4 4 } or partial items title f composer opus
+    f f score boa ;
 
 PRIVATE>
 

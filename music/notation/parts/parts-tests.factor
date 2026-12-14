@@ -1,0 +1,171 @@
+USING: accessors arrays kernel locals make music.notation
+       music.notation.lilypond music.notation.model
+       music.notation.parts music.notation.pitches
+       music.notation.sounding sequences splitting strings
+       tools.test ;
+IN: music.notation.parts.tests
+
+! A two-part score: flute with a three-bar rest, cello
+! declaring the tempo and the D.S. al Fine.
+:: two-part-score ( -- score )
+    [ c4 q , d4 , e4 , f4 , barline ,
+      r w , barline , r w , barline , r w , barline ,
+      segno , g4 q , a4 , b4 , c5 , fine , ] voice
+    1array treble-staff "Flute" named
+    [ c3 q 1/4 72 metronome , d3 , e3 , f3 , barline ,
+      c3 w , barline , c3 w , barline , c3 w , barline ,
+      segno , g3 q , a3 , b3 , c4 , fine , barline ,
+      d4 w , ds-al-fine , ] voice
+    1array bass-staff "Cello" named 2array <score>
+    "Suite" score-title "Composer" score-composer ;
+
+! extraction keeps header, sets subtitle and compression,
+! merges the other part's tempo and jump signs, and the
+! rests compress to a counted multi-measure rest
+{ "Suite" "Flute" t t t t }
+[ two-part-score 0 extract-part
+  { [ title>> ] [ subtitle>> ] [ compress-rests?>> ]
+    [ >lilypond "R1*3" swap subseq? ]
+    [ >lilypond "\\tempo 4 = 72" swap subseq? ]
+    [ >lilypond "D.S. al Fine" swap subseq? ] } cleave ]
+unit-test
+
+! the extracted part sounds its voice plus the merged
+! D.S. al Fine repeat, the written pass equal to the
+! voice alone, and validates clean
+{ 12 t t }
+[ two-part-score 0 extract-part >sounding
+  [ length ] [ 8 head ] bi
+  two-part-score score-voices first >sounding =
+  two-part-score 0 extract-part validate-score empty? ]
+unit-test
+
+! by name, and the names list
+{ "Cello" { "Flute" "Cello" } }
+[ two-part-score "Cello" extract-part/named subtitle>>
+  two-part-score score-part-names ] unit-test
+
+! unknown name and bad index throw
+[ two-part-score "Oboe" extract-part/named ]
+[ "no part named Oboe" = ] must-fail-with
+
+[ two-part-score 5 extract-part ]
+[ "part index out of range" = ] must-fail-with
+
+! a meter change declared in another part breaks the
+! rest run at its bar and prints in the part
+:: meter-score ( -- score )
+    [ r w , barline , r h. , barline , r h. , barline ,
+      r h. , ] voice 1array treble-staff "Flute" named
+    [ c3 w , barline , 3 4 time-change , c3 h. , barline ,
+      c3 h. , barline , c3 h. , ] voice
+    1array bass-staff 2array <score> ;
+
+{ t t }
+[ meter-score 0 extract-part
+  [ >lilypond "R1 | \\time 3/4 R2.*3" swap subseq? ]
+  [ validate-score empty? ] bi ]
+unit-test
+
+! a key change in the part itself breaks the run; a
+! rehearsal text on a rest does too
+{ t t }
+[ [ r w , barline , g4 "major" key-change , r w , barline ,
+    r w , barline , r w "B" text-above , barline ,
+    r w , barline , r w , ] voice 1array treble-staff
+  "Flute" named 1array <score> 0 extract-part >lilypond
+  [ "R1 | \\key g \\major R1*2" swap subseq? ]
+  [ "R1*2" swap subseq? ] bi ]
+unit-test
+
+! the pickup bar never compresses, later rests do
+{ t }
+[ [ r q , barline , r w , barline , r w , barline ,
+    c4 w , ] voice 1array treble-staff "Flute" named
+  1array <score> 1/4 pickup 0 extract-part >lilypond
+  "\\partial 4 { r4 | R1*2 | c'1 }" swap subseq? ]
+unit-test
+
+! without compression the same rests print one per bar,
+! and a single whole-bar rest in a part prints as R
+{ t }
+[ two-part-score >lilypond "r1 | r1 | r1" swap subseq?
+  [ c4 w , barline , r w , barline , d4 w , ] voice
+  1array treble-staff 1array <score> 0 extract-part
+  >lilypond "| R1 |" swap subseq? and ]
+unit-test
+
+! hymn style: soprano and alto share a treble staff;
+! extracting the alto keeps its lyrics, neutral stems,
+! and the key change the soprano declared
+:: hymn-score ( -- score )
+    [ e4 q "La-" lyric , f4 "-men" lyric , g4 h ,
+      barline , g4 "major" key-change , a4 w , ] voice
+    stem-up
+    [ c4 q "La-" lyric , d4 "-men" lyric , e4 h ,
+      barline , fis4 w , ] voice stem-down 2array
+    treble-staff "Choir" named 1array <score> ;
+
+{ "Alto" f t t t }
+[ hymn-score 0 1 "Alto" extract-voice-part
+  { [ subtitle>> ]
+    [ staves>> first voices>> first stem>> ]
+    [ >lilypond "\\key g \\major" swap subseq? ]
+    [ >lilypond "La -- men" swap subseq? ]
+    [ validate-score empty? ] } cleave ]
+unit-test
+
+! the extracted alto sounds like the alto voice
+{ t }
+[ hymn-score dup 0 1 "Alto" extract-voice-part >sounding
+  swap score-voices second >sounding = ] unit-test
+
+! a transposing staff extracted from a named, transposing
+! group inherits transposition and name, stays written
+:: group-score ( -- score )
+    [ d5 q , e5 , fis5 , g5 , ] voice 1array treble-staff
+    [ d4 w , ] voice 1array treble-staff 2array
+    "StaffGroup" swap make-staff-group
+    b-flat-transposition transposing
+    "Clarinets" named 1array <score> d4 >>tonic ;
+
+{ "Clarinets" t t }
+[ group-score 0 extract-staff-part
+  [ subtitle>> ]
+  [ staves>> first transposition>>
+    b-flat-transposition transposition=? ]
+  [ >lilypond "\\transposition bes" swap subseq? ]
+  tri ]
+unit-test
+
+! extracting the whole group keeps both staves
+{ 2 }
+[ group-score 0 extract-part staves>> first staves>>
+  length ] unit-test
+
+! cross-staff voice: whole group keeps the marker, one
+! staff alone keeps the voice and drops the marker
+:: cross-score ( -- score )
+    [ c4 q , 1 staff-change , c3 q , 0 staff-change ,
+      e4 h , ] voice 1array treble-staff
+    [ r w , ] voice 1array bass-staff 2array piano-staff
+    1array <score> ;
+
+{ t f t }
+[ cross-score 0 extract-part >lilypond
+  "\\change Staff" swap subseq?
+  cross-score 0 extract-staff-part >lilypond
+  "\\change Staff" swap subseq?
+  cross-score 0 extract-staff-part validate-score
+  empty? ] unit-test
+
+! several parts of one name are ambiguous
+[ [ c4 w , ] voice 1array treble-staff "Flute" named
+  [ d4 w , ] voice 1array treble-staff "Flute" named
+  2array <score> "Flute" extract-part/named ]
+[ "several parts named Flute" = ] must-fail-with
+
+! an unnamed part keeps the score subtitle unset
+{ f }
+[ [ c4 w , ] voice 1array treble-staff 1array <score>
+  0 extract-part subtitle>> ] unit-test

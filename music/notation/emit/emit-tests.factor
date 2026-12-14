@@ -380,3 +380,18 @@ unit-test
   original >sounding rebuilt >sounding =
   original >lilypond rebuilt >lilypond = and
   rebuilt score>factor-program program = ] unit-test
+
+! part name, subtitle and rest compression round-trip
+:: named-part-check ( -- ? ? ? )
+    [ c4 w , barline , r w , ] voice 1array treble-staff
+  "Flute" named 1array <score> "Suite" score-title
+  "Flute" score-subtitle score-compress-rests :> original
+  original score>factor-program :> program
+  program "\"Flute\" named" swap subseq?
+  program "\"Flute\" score-subtitle" swap subseq? and
+  program "score-compress-rests" swap subseq? and
+  program run-emitted :> rebuilt
+  rebuilt >lilypond original >lilypond =
+  rebuilt score>factor-program program = ;
+
+{ t t t } [ named-part-check ] unit-test

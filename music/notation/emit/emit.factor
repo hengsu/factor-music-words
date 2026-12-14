@@ -1447,6 +1447,12 @@ CONSTANT: named-intervals
         " transposing" append
     ] [ "" ] if ;
 
+! A part name declaration as authored: "Name" named.
+:: (name>factor) ( item -- string )
+    item name>> [
+        " " swap (literal) append " named" append
+    ] [ "" ] if* ;
+
 :: (staff>factor) ( staff indent -- string )
     staff voices>>
     [ indent (voice>factor) ] map indent (sequence>factor)
@@ -1457,7 +1463,8 @@ CONSTANT: named-intervals
           [ (literal) "\n" append indent (spaces) append
             swap append " make-staff" append ]
           [ drop "staff clef is not a string" throw ] if ]
-    } case staff transposition>> (transposition>factor) append ;
+    } case staff transposition>> (transposition>factor) append
+    staff (name>factor) append ;
 
 DEFER: (item>factor)
 
@@ -1473,7 +1480,7 @@ DEFER: (item>factor)
               [ drop "staff-group kind is not a string" throw ]
               if ]
         } case item transposition>> (transposition>factor)
-        append
+        append item (name>factor) append
     ] [
         item staff?
         [ item indent (staff>factor) ]
@@ -1500,6 +1507,7 @@ DEFER: (item>factor)
 
 :: (header>factor) ( score indent -- string )
     "" score title>> " score-title" indent (header-line)
+    score subtitle>> " score-subtitle" indent (header-line)
     score composer>> " score-composer" indent (header-line)
     score opus>> " score-opus" indent (header-line)
     score paper>> " score-paper" indent (header-line) ;
@@ -1561,6 +1569,9 @@ DEFER: (item>factor)
         " pickup" append append
     ] [ drop ] if
     score 12 (header>factor) append
+    score compress-rests?>> [
+        "\n            score-compress-rests" append
+    ] when
     "\n        ] with-tuning\n" append
     "    ] with-tonic ;\n" append ;
 
