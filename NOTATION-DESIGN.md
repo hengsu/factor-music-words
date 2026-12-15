@@ -864,6 +864,27 @@ MusicXML 入力が往復する。フェルマータの余分な時間は後続�
 曲線を一時停止させる。素の書き出しはテンポ mark も無視する。
 検証は不正なメトロノーム値・目標 bpm を error とし、
 a-tempo／metronome は開いた rit./accel. 区間を閉じる。
+実装済み（2026-12-15）：演奏層の完成。弦楽奏法は声部の
+MIDI プログラムを切り替える（pizzicato 45、arco 48、
+con sordino 49 で velocity 7/8、senza sordino で戻る。
+奏法 mark のない声部は program 0 のままでバイト同一、
+チャンネル割り当ては bend と program の両方で一致を
+見る）。down-bow は velocity +8、up-bow は -4。
+`breath` はその声部だけに 1/4 拍の無音を挿入し
+（全体の間はフェルマータ）、フレーズ・スラーは
+velocity を正弦弧（中点 +8、両端 0）で膨らませる。
+スウィングは楽譜の `swing` スロット（`score-swing`、
+[1/2, 1) の有理数、2/3 が三連スウィング）で、裏拍の
+八分音符を swing-1/2 拍遅らせ表拍を伸ばす。記譜・
+発音射影・組版は不変で、検証は範囲外を error とする。
+ヒューマナイズは `score>midi-bytes/options` の
+`humanize-seed` で有効化する決定論的ジッタ
+（タイミング既定 1/64 拍、velocity 既定 4、種・声部・
+開始・音高のハッシュ）で、既定オフではバイト同一。
+`score>performance-events` が演奏済み音符
+（開始・長さ・周波数・velocity・program）を公開し、
+Markdown 埋め込みの音声合成はこれを使うため、奏法の
+音色・スウィング・ブレスが埋め込み再生でも聞こえる。
 
 ## 11. 実装記録と未決事項
 

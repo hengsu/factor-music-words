@@ -1,6 +1,6 @@
-USING: arrays combinators generalizations kernel locals math
-       math.order
-       music.notation music.notation.midi
+USING: accessors arrays combinators generalizations kernel locals
+       math math.order
+       music.notation music.notation.midi music.notation.model
        music.notation.pitches music.notation.tuning
        sequences sets sorting tools.test vectors ;
 IN: music.notation.midi.tests
@@ -552,3 +552,71 @@ unit-test
   2array bracket-group
   2array bracket-group 1array
   <score> >midi-bytes length 0 > ] unit-test
+
+! --- performance completion: technique, breath, phrase,
+! swing, humanization ---
+
+! programs per note: pizz 45, arco 48, muted 49, back 48;
+! bow boosts and muted velocity scale ride along
+{ { { 45 80 } { 45 80 } { 48 80 } { 48 88 } { 48 76 }
+    { 49 70 } { 48 80 } } }
+[ [ c4 q pizzicato , d4 , e4 arco , f4 down-bow ,
+    g4 up-bow , a4 con-sordino , b4 senza-sordino , ]
+  voice one-voice-score score>performance-events
+  [ [ 4 swap nth ] [ fourth ] bi 2array ] map ] unit-test
+
+! program changes are emitted (0xC0 channel, program) and
+! the plain export has none beyond channel setup program 0
+{ t }
+[ [ c4 q pizzicato , e4 arco , ] voice one-voice-score
+  >midi-bytes midi-events
+  [ dup third -4 shift 12 = swap fourth 45 = and ] any? ]
+unit-test
+{ f }
+[ [ c4 q pizzicato , e4 arco , ] voice one-voice-score
+  112 f score>midi-bytes-with midi-events
+  [ dup third -4 shift 12 = swap fourth 45 = and ] any? ]
+unit-test
+
+! breath inserts 1/4 beat in its voice only
+{ { 0 5/4 9/4 } }
+[ [ c4 q breath , d4 , e4 , ] voice one-voice-score
+  score>performance-events [ first ] map ] unit-test
+
+! phrase slur velocity arc: ends 80, midpoint +8
+{ { 80 86 88 86 80 } }
+[ [ c4 q phrase-slur-start , d4 , e4 , f4 ,
+    g4 phrase-slur-end , ] voice one-voice-score
+  score>performance-events [ fourth ] map ] unit-test
+
+! swing 2/3: offbeat eighth delayed to 2/3, onbeat
+! stretched; quarter on the beat untouched
+{ { { 0 2/3 } { 2/3 1/3 } { 1 2/3 } { 5/3 1/3 } { 2 1 } } }
+[ [ c4 e , d4 , e4 , f4 , g4 q , ] voice one-voice-score
+  2/3 score-swing score>performance-events
+  [ first2 2array ] map ] unit-test
+
+! swing validation: authoring throws outside [1/2, 1),
+! validate-score reports a hand-set bad ratio
+{ t }
+[ [ [ c4 q , ] voice one-voice-score 1/3 score-swing ]
+  [ drop t ] recover ] unit-test
+{ t }
+[ [ c4 q , ] voice one-voice-score 3/2 >>swing
+  validate-score [ kind>> "invalid-swing" = ] any? ] unit-test
+
+! humanization: deterministic per seed, different from
+! plain, and off (no seed) byte-identical to plain
+{ t t }
+[ [ c4 e , d4 , e4 , f4 , g4 , a4 , ] voice one-voice-score
+  dup dup 112 H{ { "humanize-seed" 42 } }
+  score>midi-bytes/options
+  swap 112 H{ { "humanize-seed" 42 } }
+  score>midi-bytes/options =
+  swap dup >midi-bytes
+  swap 112 H{ } score>midi-bytes/options = ] unit-test
+{ f }
+[ [ c4 e , d4 , e4 , f4 , g4 , a4 , ] voice one-voice-score
+  dup >midi-bytes
+  swap 112 H{ { "humanize-seed" 42 } }
+  score>midi-bytes/options = ] unit-test

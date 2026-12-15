@@ -551,7 +551,11 @@ CONSTANT: tempo-words
         words " " split [ empty? not ] filter " " join
         :> words'
         words' >lower { { "pizz." "pizzicato" }
-            { "pizzicato" "pizzicato" } { "arco" "arco" } }
+            { "pizzicato" "pizzicato" } { "arco" "arco" }
+            { "con sord." "con-sordino" }
+            { "con sordino" "con-sordino" }
+            { "senza sord." "senza-sordino" }
+            { "senza sordino" "senza-sordino" } }
         at :> technique
         technique [
             technique <mark> state key rot (add-pending)
@@ -605,7 +609,8 @@ CONSTANT: tempo-words
 
 CONSTANT: articulation-names
     H{ { "accent" "accent" } { "strong-accent" "marcato" }
-       { "staccato" "staccato" } { "tenuto" "tenuto" } }
+       { "staccato" "staccato" } { "tenuto" "tenuto" }
+       { "breath-mark" "breath" } }
 
 ! Ornament element names to mark kinds (prall is the
 ! MusicXML inverted-mordent).
@@ -1588,7 +1593,7 @@ DEFER: (build-bars)
     parsed first first score-time (pickup-duration) :> partial
     score-key tonic>> score-key mode>> "triadic" 440
     score-time { 4 4 } or partial items title f composer opus
-    f f score boa ;
+    f f f score boa ;
 
 PRIVATE>
 

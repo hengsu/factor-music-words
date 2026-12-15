@@ -174,6 +174,9 @@ CONSTANT: mark-words
        { "pizzicato" "pizzicato" } { "arco" "arco" }
        { "cue" "cue" }
        { "down-bow" "down-bow" } { "up-bow" "up-bow" }
+       { "con-sordino" "con-sordino" }
+       { "senza-sordino" "senza-sordino" }
+       { "breath" "breath" }
        { "prall" "prall" } { "mordent" "mordent" }
        { "turn" "turn" } { "trill" "trill" }
        { "arpeggio" "arpeggio" }
@@ -1601,6 +1604,10 @@ DEFER: (item>factor)
     score compress-rests?>> [
         "\n            score-compress-rests" append
     ] when
+    score swing>> dup [
+        "\n            " swap (literal) append
+        " score-swing" append append
+    ] [ drop ] if
     "\n        ] with-tuning\n" append
     "    ] with-tonic ;\n" append ;
 

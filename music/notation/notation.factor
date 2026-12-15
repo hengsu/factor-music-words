@@ -74,11 +74,22 @@ PRIVATE>
 ! String playing technique: pizzicato/arco switch the
 ! standing technique from the event they mark (the MIDI
 ! performance layer shortens pizzicato notes until arco);
-! down-bow/up-bow mark one stroke.
+! down-bow/up-bow mark one stroke (the performance layer
+! accents a down-bow and lightens an up-bow).
+! con-sordino/senza-sordino switch the mute standing.
 : pizzicato ( event -- event' ) "pizzicato" <mark> (add-mark) ;
 : arco ( event -- event' ) "arco" <mark> (add-mark) ;
 : down-bow ( event -- event' ) "down-bow" <mark> (add-mark) ;
 : up-bow ( event -- event' ) "up-bow" <mark> (add-mark) ;
+: con-sordino ( event -- event' )
+    "con-sordino" <mark> (add-mark) ;
+: senza-sordino ( event -- event' )
+    "senza-sordino" <mark> (add-mark) ;
+! breath marks the event after which the player breathes:
+! engraving prints the breath sign there, and the MIDI
+! performance layer inserts a short silence in that voice
+! before the next event (see music.notation.midi).
+: breath ( event -- event' ) "breath" <mark> (add-mark) ;
 ! A cue: another part's notes printed small in this part;
 ! occupies time, does not sound (see extract-part-with-cues).
 : cue ( event -- event' ) "cue" <mark> (add-mark) ;
@@ -834,7 +845,7 @@ PRIVATE>
 ! >>opus, >>paper, >>compress-rests?).
 :: <score> ( staves -- score )
     28 0 spelled "major" "triadic" 440 { 4 4 } f staves
-    f f f f f f score boa ;
+    f f f f f f f score boa ;
 
 ! pickup declares an anacrusis: the first bar lasts duration
 ! (a fraction of a whole note, e.g. 1/4) instead of a full bar.
@@ -868,3 +879,16 @@ PRIVATE>
 ! the model bars stay one rest per bar.
 :: score-compress-rests ( score -- score' )
     score clone t >>compress-rests? ;
+
+! score-swing sets the swing ratio: the first eighth of
+! each beat's pair takes this share of the beat in
+! performance (2/3 triplet swing, 3/4 dotted swing, 1/2
+! straight). Notation is unchanged; only the MIDI
+! performance layer (and audio rendered from it) delays
+! the offbeat eighth. Throws outside [1/2, 1).
+:: score-swing ( score ratio -- score' )
+    ratio dup rational?
+    [ dup 1/2 >= swap 1 < and ] [ drop f ] if
+    [ "swing ratio must be a rational in [1/2, 1)" throw ]
+    unless
+    score clone ratio >>swing ;

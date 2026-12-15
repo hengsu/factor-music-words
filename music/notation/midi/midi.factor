@@ -117,14 +117,46 @@
 ! written key is written instead (the meta event is
 ! advisory; notes are concert either way).
 !
+! - String technique switches the MIDI program of the
+!   voice: pizzicato 45 (pizzicato strings), arco 48
+!   (string ensemble), con sordino 49 (string ensemble 2,
+!   velocity scaled 7/8) until senza sordino. A voice
+!   with no technique mark stays on program 0, so
+!   unmarked scores are byte-identical; the first
+!   technique mark opts the voice into string programs
+!   from that event on. Program is a channel property,
+!   so channel allocation also matches on program:
+!   notes share a channel only when bend and program
+!   both match. down-bow adds 8 velocity, up-bow
+!   subtracts 4.
+! - breath inserts breath-gap (1/4 beat) of silence in
+!   its voice after the marked event; later onsets in
+!   that voice shift, other voices do not (an
+!   ensemble-wide pause is a fermata).
+! - A phrase slur shapes velocity in an arc: +phrase-arc
+!   (8) at the span's midpoint, 0 at its ends, sine
+!   shaped over the span's onsets. Nested phrase slurs
+!   add, capped by the 1..127 clamp.
+! - Swing (score-swing, ratio in [1/2, 1)) delays the
+!   offbeat eighth of each beat by ratio - 1/2 beats
+!   and lengthens the onbeat eighth by the same; other
+!   subdivisions, tuplets and ornament segments are
+!   untouched, and the notation is unchanged.
+! - Humanization is opt-in via score>midi-bytes/options
+!   (seeded, deterministic): per-note timing and
+!   velocity jitter from a hash of seed, voice, onset
+!   and pitch. Off by default; existing export words
+!   are byte-identical.
+!
 ! Marks on grace notes are ignored with the grace notes,
 ! ornament and tempo marks included.
 ! Dynamics, hairpins, pedal and fermata may sit on a note,
 ! a chord (or any of its heads), or a rest.
 USING: accessors arrays assocs byte-arrays combinators
-       generalizations io.encodings.binary io.files kernel locals math
-       math.functions math.order music.notation.model
-       music.notation.tuning sequences sets sorting vectors ;
+       generalizations hashtables io.encodings.binary io.files kernel
+       locals math math.constants math.functions math.order
+       music.notation.model music.notation.tuning sequences
+       sequences.generalizations sets sorting vectors ;
 IN: music.notation.midi
 
 CONSTANT: midi-ppq 960
@@ -148,6 +180,19 @@ CONSTANT: ornament-segment 1/4
 CONSTANT: arpeggio-stagger 1/32
 CONSTANT: ritardando-factor 3/4
 CONSTANT: accelerando-factor 4/3
+! General MIDI programs for string technique; a voice
+! with no technique mark stays on program 0.
+CONSTANT: pizzicato-program 45
+CONSTANT: arco-program 48
+CONSTANT: muted-program 49
+CONSTANT: down-bow-boost 8
+CONSTANT: up-bow-boost -4
+! Silence inserted in the voice after a breath mark.
+CONSTANT: breath-gap 1/4
+! Peak velocity added at a phrase slur's midpoint.
+CONSTANT: phrase-arc 8
+! Muted velocity scale under con sordino.
+CONSTANT: muted-velocity-factor 7/8
 
 : dynamic-velocity ( kind -- velocity/f )
     dynamic-velocities at ;
@@ -160,21 +205,22 @@ CONSTANT: bend-range 2
 
 <PRIVATE
 
-TUPLE: midi-note onset end note bend channel voice bend? velocity ;
-TUPLE: channel-state bend active bend-tick ;
+TUPLE: midi-note onset end note bend channel voice bend? velocity program program? freq ;
+TUPLE: channel-state bend active bend-tick program ;
 TUPLE: track-event tick order bytes ;
 ! Performance walk intermediates, in exact rational beats.
 ! perf-note velocity starts as the standing velocity and is
 ! resolved (hairpin interpolation, then boost) when the
 ! voice walk finishes; beats is the merged sounding length.
-TUPLE: perf-note onset beats ratio velocity boost staccato? voice end-shift? onset-shift? ;
+TUPLE: perf-note onset beats ratio velocity boost staccato? voice end-shift? onset-shift? program muted? ;
 TUPLE: hairpin-span
     start-onset start-velocity end-onset end-velocity kind ;
 ! repeats? is f on the jumped-back pass of a D.C./D.S.
 TUPLE: perf-state
     onset notes pending velocity hairpin hairpins pedals
     fermatas voice performance? repeats? tempos key keys
-    score factor pizz? ;
+    score factor pizz? muted? technique? phrase-starts
+    phrases ;
 
 CONSTANT: channel-pool
     { 0 1 2 3 4 5 6 7 8 10 11 12 13 14 15 }
@@ -280,7 +326,8 @@ DEFER: (item-voices)
     0 V{ } clone H{ } clone default-velocity f
     V{ } clone V{ } clone V{ } clone index performance? t
     V{ } clone score score-key score voice (voice-keys)
-    score factor f perf-state boa ;
+    score factor f f f V{ } clone V{ } clone
+    perf-state boa ;
 
 : (clamp-velocity) ( velocity -- velocity' ) 1 127 clamp ;
 
@@ -315,7 +362,9 @@ DEFER: (item-voices)
 :: (mark-boost) ( marks -- boost )
     marks "marcato" has-mark? [ marcato-boost ]
     [ marks "accent" has-mark? [ accent-boost ] [ 0 ] if ] if
-    marks "sfz" has-mark? [ sfz-boost + ] when ;
+    marks "sfz" has-mark? [ sfz-boost + ] when
+    marks "down-bow" has-mark? [ down-bow-boost + ] when
+    marks "up-bow" has-mark? [ up-bow-boost + ] when ;
 
 ! Mark order within one event is fixed, not authoring order:
 ! dynamic (or sfz) closes a hairpin, hairpin-end closes
@@ -366,15 +415,47 @@ DEFER: (item-voices)
 
 ! Pizzicato is a standing technique: it shortens notes
 ! (the staccato factor) from the marked event until arco.
+! Technique marks also select the voice's MIDI program;
+! con/senza sordino switch the mute standing over it.
 :: (process-technique) ( state marks -- )
-    marks "pizzicato" has-mark?
-    [ state t >>pizz? drop ] when
-    marks "arco" has-mark?
-    [ state f >>pizz? drop ] when ;
+    marks "pizzicato" has-mark? [
+        state t >>pizz? t >>technique? drop
+    ] when
+    marks "arco" has-mark? [
+        state f >>pizz? t >>technique? drop
+    ] when
+    marks "con-sordino" has-mark? [
+        state t >>muted? t >>technique? drop
+    ] when
+    marks "senza-sordino" has-mark? [
+        state f >>muted? t >>technique? drop
+    ] when ;
+
+:: (state-program) ( state -- program )
+    state technique?>> [
+        state muted?>> [ muted-program ] [
+            state pizz?>> pizzicato-program arco-program ?
+        ] if
+    ] [ 0 ] if ;
+
+! Phrase slur spans { start-onset end-onset } for the
+! velocity arc; starts stack, an end pops the latest.
+:: (process-phrase) ( state marks -- )
+    marks "phrase-slur-start" has-mark? [
+        state onset>> state phrase-starts>> push
+    ] when
+    marks "phrase-slur-end" has-mark? [
+        state phrase-starts>> dup empty? [
+            drop
+        ] [
+            pop state onset>> 2array state phrases>> push
+        ] if
+    ] when ;
 
 :: (process-marks) ( state marks beats -- )
     state performance?>> [
         state marks (process-technique)
+        state marks (process-phrase)
         state marks (process-dynamic)
         state marks (process-hairpin)
         state marks beats (process-pedal-fermata)
@@ -402,6 +483,7 @@ DEFER: (item-voices)
     ] [
         onset beats ratio state velocity>> boost
         staccato? state voice>> end-shift? onset-shift?
+        state (state-program) state muted?>>
         perf-note boa
         state notes>> push
         tied? [
@@ -534,6 +616,13 @@ DEFER: (item-voices)
 
 DEFER: (perf-events)
 
+! A breath mark inserts silence in this voice after the
+! marked event: the walk clock advances by breath-gap.
+:: (breath-after) ( state marks -- )
+    state performance?>> marks "breath" has-mark? and [
+        state state onset>> breath-gap + >>onset drop
+    ] when ;
+
 :: (perf-event) ( state event scale -- )
     {
         { [ event grace-event? ] [ ] }
@@ -549,7 +638,8 @@ DEFER: (perf-events)
             state event pitch>> event marks>> beats boost
             staccato? event marks>> "tie" has-mark? 0
             (sound-head)
-            state state onset>> beats + >>onset drop ] }
+            state state onset>> beats + >>onset drop
+            state event marks>> (breath-after) ] }
         { [ event chord-event? ]
           [ event scale (beats) :> beats
             event marks>>
@@ -574,11 +664,13 @@ DEFER: (perf-events)
                 event marks>> "tie" has-mark? or
                 index stagger * (sound-head)
             ] each-index
-            state state onset>> beats + >>onset drop ] }
+            state state onset>> beats + >>onset drop
+            state marks (breath-after) ] }
         { [ event rest-event? ]
           [ event scale (beats) :> beats
             state event marks>> beats (process-marks)
-            state state onset>> beats + >>onset drop ] }
+            state state onset>> beats + >>onset drop
+            state event marks>> (breath-after) ] }
         { [ event tuplet-group? ]
           [ state event events>> scale event scale>> *
             (perf-events) ] }
@@ -607,6 +699,19 @@ DEFER: (perf-events)
     note onset>> span start-onset>> - *
     span end-onset>> span start-onset>> - / + round >integer ;
 
+! Sine arc over a phrase span: 0 at the ends, phrase-arc
+! at the midpoint. Notes outside every span get 0.
+:: (phrase-boost) ( state note -- boost )
+    state phrases>> [| span |
+        span first note onset>> <=
+        note onset>> span second <= and
+        span second span first > and [
+            note onset>> span first -
+            span second span first - / >float
+            pi * sin phrase-arc * round >integer
+        ] [ 0 ] if
+    ] map sum ;
+
 :: (resolve-note-velocity) ( state note -- )
     state hairpins>> [| span |
         span start-onset>> note onset>> <=
@@ -615,12 +720,18 @@ DEFER: (perf-events)
     span [
         note note span (hairpin-velocity) >>velocity drop
     ] when
-    note note velocity>> note boost>> + (clamp-velocity)
+    note note velocity>> state note (phrase-boost) +
+    note muted?>> [ muted-velocity-factor * round >integer ]
+    when
+    note boost>> + (clamp-velocity)
     >>velocity drop ;
 
 ! Close a hairpin left open at the voice end (stepped) and
 ! release a pedal left open there, then resolve velocities.
 :: (finish-voice) ( state -- )
+    state phrase-starts>> [| start |
+        start state onset>> 2array state phrases>> push
+    ] each
     state (close-hairpin-stepped)
     state pedals>> dup empty? not [ last second ] [ drop f ] if
     [ state onset>> f 2array state pedals>> push ] when
@@ -678,28 +789,73 @@ DEFER: (perf-events)
 :: (end-shift) ( fermatas end -- shift )
     fermatas [ first end < ] filter [ second ] map sum ;
 
-:: (perf-note>midi-note) ( note score fermatas -- midi-note )
+! Swing timing for one note: the offbeat eighth of a
+! beat (onset fraction 1/2, written length at most an
+! eighth) starts swing - 1/2 beats late and ends on
+! time; the onbeat eighth stretches to meet it. Ornament
+! segments (onset-shift? f) keep their written span.
+:: (swing-adjust) ( note swing -- onset beats )
+    note onset>> note beats>>
+    swing note onset-shift?>> and [
+        note onset>> dup floor - :> frac
+        swing 1/2 - :> delay
+        frac 1/2 = note beats>> 1/2 <= and [
+            swap delay + swap delay -
+        ] [
+            frac 0 = note beats>> 1/2 = and [
+                delay +
+            ] when
+        ] if
+    ] when ;
+
+! Deterministic humanization hash: an integer LCG mix of
+! seed, voice, onset tick and pitch, mapped to [-1, 1).
+! Same inputs, same jitter, on every run and platform.
+:: (humanize-unit) ( seed voice tick note salt -- x )
+    seed 1103515245 * voice 12345 * + tick 2654435761 *
+    + note 97 * + salt 40503 * + 2147483648 mod
+    1073741824 / 1 - ;
+
+! humanize is f or { seed timing-beats velocity }.
+:: (perf-note>midi-note)
+    ( note score fermatas swing humanize -- midi-note )
     note ratio>> score (midi-float) (float>note-bend)
     :> bend :> note-number
-    note onset>> :> raw-onset
+    note swing (swing-adjust) :> beats :> raw-onset
     raw-onset note onset-shift?>>
     [ fermatas raw-onset (onset-shift) + ] when :> onset
-    raw-onset note beats>>
+    raw-onset beats
     note staccato?>> [ staccato-factor * ] when + :> raw-end
     raw-end note end-shift?>>
     [ fermatas raw-end (end-shift) + ] when :> end
-    onset (ticks) :> onset-tick
-    end (ticks) onset-tick 1 + max :> end-tick
+    onset (ticks) :> onset-tick!
+    end (ticks) onset-tick 1 + max :> end-tick!
+    note velocity>> :> velocity!
+    humanize [
+        humanize first3 :> hvel :> htime :> seed
+        seed note voice>> onset-tick note-number 1
+        (humanize-unit) htime * (ticks) :> shift
+        onset-tick shift + 0 max onset-tick!
+        end-tick shift + onset-tick 1 + max end-tick!
+        seed note voice>> onset-tick note-number 2
+        (humanize-unit) hvel * round >integer
+        velocity + (clamp-velocity) velocity!
+    ] when
     onset-tick end-tick note-number bend f note voice>> f
-    note velocity>> midi-note boa ;
+    velocity note program>> f
+    note ratio>> score (midi-float) 69 - 12 / 2 swap ^ 440 *
+    midi-note boa ;
 
 :: (all-notes)
-    ( score performance? -- notes pedals fermatas tempos end-beats )
+    ( score performance? humanize
+      -- notes pedals fermatas tempos end-beats )
     score performance? (score-performance)
     :> tempos :> fermatas :> pedals :> perf-notes
     fermatas (merge-fermatas) :> merged
+    performance? score swing>> f ? :> swing
     perf-notes [| note |
-        note score merged (perf-note>midi-note)
+        note score merged swing humanize
+        (perf-note>midi-note)
     ] map
     [ [ onset>> ] [ voice>> ] [ note>> ] tri 3array ] sort-by
     pedals merged tempos
@@ -730,8 +886,10 @@ DEFER: (perf-events)
     state bend-tick>> note onset>> =
     active [ fourth note onset>> = ] any? and or :> conflict?
     state bend>> note bend>> = :> bend-matches?
+    state program>> note program>> = :> program-matches?
     same-note? [ 3 ] [
-        bend-matches? conflict? not and [ 0 ] [
+        bend-matches? program-matches? and
+        conflict? not and [ 0 ] [
             active empty? [ 1 ] [ 2 ] if
         ] if
     ] if
@@ -749,13 +907,15 @@ DEFER: (perf-events)
     note channel >>channel drop
     channel states at :> state
     note state bend>> note bend>> = not >>bend? drop
-    state note bend>> >>bend drop
+    note state program>> note program>> = not
+    >>program? drop
+    state note bend>> >>bend note program>> >>program drop
     note bend?>> [ state note onset>> >>bend-tick drop ] when
     note end>> note note>> note bend>> note onset>> 4array
     state active>> push ;
 
 : (fresh-states) ( -- states )
-    channel-pool [ 8192 V{ } clone -1 channel-state boa ]
+    channel-pool [ 8192 V{ } clone -1 0 channel-state boa ]
     H{ } map>assoc ;
 
 : (allocate-channels) ( notes -- notes )
@@ -776,10 +936,15 @@ DEFER: (perf-events)
       note bend>> 127 bitand note bend>> -7 shift 127 bitand
       3array >byte-array track-event boa ]
     [ f ] if
+    note program?>>
+    [ note onset>> 1
+      0xC0 channel (status) note program>>
+      2array >byte-array track-event boa ]
+    [ f ] if
     note onset>> 2
     0x90 channel (status) note note>> note velocity>>
     3array >byte-array track-event boa
-    3array sift ;
+    4array sift ;
 
 : (sort-events) ( events -- events' )
     [ [ tick>> ] [ order>> ] bi 2array ] sort-by ;
@@ -1064,8 +1229,32 @@ PRIVATE>
 ! pedal events. performance? realizes the expression marks
 ! (see the file header); f is the plain export at fixed
 ! velocity default-velocity, with no timing changes.
-:: score>midi-bytes-with ( score bpm performance? -- bytes )
-    score performance? (all-notes)
+:: (humanize-option) ( options -- humanize/f )
+    "humanize-seed" options at [
+        :> seed
+        seed integer? seed 0 >= and
+        [ "humanize-seed must be a non-negative integer" throw ]
+        unless
+        "humanize-timing" options at 1/64 or :> timing
+        "humanize-velocity" options at 4 or :> velocity
+        timing rational? timing 0 >= and
+        [ "humanize-timing must be a non-negative rational" throw ]
+        unless
+        velocity integer? velocity 0 >= and
+        [ "humanize-velocity must be a non-negative integer" throw ]
+        unless
+        seed timing velocity 3array
+    ] [ f ] if* ;
+
+! Options assoc for score>midi-bytes/options:
+! "performance" (default t), "humanize-seed" (integer;
+! its presence enables humanization), "humanize-timing"
+! (max timing jitter in beats, default 1/64),
+! "humanize-velocity" (max velocity jitter, default 4).
+:: score>midi-bytes/options ( score bpm options -- bytes )
+    "performance" options key?
+    [ "performance" options at ] [ t ] if :> performance?
+    score performance? options (humanize-option) (all-notes)
     :> end-beats :> tempos :> fermatas :> pedals :> notes
     notes (allocate-channels) drop
     notes [ channel>> ] map members sort :> channels
@@ -1083,8 +1272,26 @@ PRIVATE>
     ] each
     acc ;
 
+:: score>midi-bytes-with ( score bpm performance? -- bytes )
+    score bpm "performance" performance? 2array 1array
+    >hashtable score>midi-bytes/options ;
+
 : score>midi-bytes ( score bpm -- bytes )
     t score>midi-bytes-with ;
+
+! Performed events for audio rendering outside MIDI:
+! { onset-beats beats frequency velocity program } per
+! note, performance layer applied (dynamics, ornaments,
+! fermata and breath timing, swing, technique program).
+! Frequency is the exact-ratio anchor frequency.
+:: score>performance-events ( score -- events )
+    score t f (all-notes) 4drop
+    [| note |
+        note onset>> midi-ppq /
+        note end>> note onset>> - midi-ppq /
+        note freq>>
+        note velocity>> note program>> 5 narray
+    ] map ;
 
 : >midi-bytes ( score -- byte-array )
     default-tempo score>midi-bytes ;

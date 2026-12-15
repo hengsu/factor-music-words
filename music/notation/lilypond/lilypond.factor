@@ -149,6 +149,11 @@ CONSTANT: base-durations
                 { "down-bow" "\\downbow" } { "up-bow" "\\upbow" }
                 { "pizzicato" "^\\markup { \"pizz.\" }" }
                 { "arco" "^\\markup { \"arco\" }" }
+                { "con-sordino"
+                  "^\\markup { \"con sord.\" }" }
+                { "senza-sordino"
+                  "^\\markup { \"senza sord.\" }" }
+                { "breath" "\\breathe" }
                 { "prall" "\\prall" } { "mordent" "\\mordent" }
                 { "turn" "\\turn" } { "trill" "\\trill" }
                 { "arpeggio" "\\arpeggio" }

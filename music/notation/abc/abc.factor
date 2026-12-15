@@ -208,6 +208,9 @@ TUPLE: abc-unions key time jumps clefs ;
                 { "down-bow" "!downbow!" } { "up-bow" "!upbow!" }
                 { "pizzicato" "\"^pizz.\"" }
                 { "arco" "\"^arco\"" }
+                { "con-sordino" "\"^con sord.\"" }
+                { "senza-sordino" "\"^senza sord.\"" }
+                { "breath" "!breath!" }
                 { "prall" "!prall!" } { "mordent" "!mordent!" }
                 { "turn" "!turn!" } { "trill" "!trill!" }
                 { "arpeggio" "!arpeggio!" }

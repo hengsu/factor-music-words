@@ -583,7 +583,21 @@ sfz add 16/24/32 (clamped, sfz momentary), staccato halves the
 sounding duration, fermata doubles its event and inserts the
 extra time score-wide so all voices shift together, and
 `pedal-start`/`pedal-end` become sustain CC64 merged from all
-voices onto every used channel. Ornaments are realized in
+voices onto every used channel. String technique switches the
+voice's MIDI program (pizzicato 45, arco 48, con sordino 49 at
+7/8 velocity until senza sordino; unmarked voices stay on
+program 0, channel allocation matches on program as well as
+bend), down-bow/up-bow shape velocity by +8/-4, `breath`
+inserts 1/4 beat of silence in its voice, a phrase slur arcs
+velocity (+8 at the midpoint), `score-swing` (2/3 triplet
+swing) delays offbeat eighths in performance only, and
+`score>midi-bytes/options` adds seeded deterministic
+humanization (off by default, byte-identical when off).
+`score>performance-events` exposes the performed notes
+(onset, beats, frequency, velocity, program) for audio
+rendering; the Markdown embedding synthesizes from them, so
+technique timbre, swing and breath are audible in the
+embedded player (examples/performance.md). Ornaments are realized in
 the same layer, on the beat (Baroque convention): with
 short = min(note/4, a sixteenth), prall is main-upper-main,
 mordent main-lower-main and turn upper-main-lower-main, the

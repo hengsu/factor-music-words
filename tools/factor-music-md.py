@@ -15,8 +15,12 @@ plays MP3 (and AAC) natively in <audio>, but it does not play
 MIDI files at all, and uncompressed WAV would make the
 self-contained HTML tens of megabytes for a short excerpt; MP3
 at 64 kbit/s mono keeps a one-minute excerpt under half a
-megabyte after base64.  The synthesis itself is exact-ratio:
-each sounding event's frequency is reference * ratio / ratio(A4)
+megabyte after base64.  The synthesis itself is exact-ratio and performed:
+events come from the MIDI performance layer
+(score>performance-events), so dynamics, ornaments,
+fermata/breath timing, swing and string technique
+(pizzicato/arco/con sordino timbre and velocity) are
+audible; each frequency is reference * ratio / ratio(A4)
 under the score's tonic and tuning table (the same anchor the
 MIDI projection uses), rendered as a decaying harmonic tone in
 WAV by the standard library and encoded to MP3 with ffmpeg when
@@ -87,20 +91,20 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 FACTOR_PRELUDE = """\
 USING: accessors arrays io kernel make math music.notation
        music.notation.abc music.notation.analysis
-       music.notation.lilypond music.notation.model
-       music.notation.pitches music.notation.sounding
+       music.notation.lilypond music.notation.midi
+       music.notation.model music.notation.pitches
        music.notation.tuning parser sequences vocabs words ;
 IN: markdown-music-block
 
 :: md-events. ( score -- )
-    score tonic>> [ score tuning-name>> tuning-by-name
-        [ 33 9 spelled ratio>> ] with-tuning ] with-tonic
-    :> a4-ratio
-    score >sounding [ first3 :> beats :> ratio :> onset
+    score score>performance-events [
+        dup 4 swap nth :> program
+        first4 :> velocity :> freq :> beats :> onset
         onset >float number>string " " append
-        score reference>> ratio * a4-ratio / >float
-        number>string append " " append
-        beats >float number>string append print ] each ;
+        freq >float number>string append " " append
+        beats >float number>string append " " append
+        velocity number>string append " " append
+        program number>string append print ] each ;
 
 :: md-analysis. ( score names -- )
     names [| name | score name analyze-tuning :> a
@@ -208,8 +212,10 @@ def run_factor_block(code):
     """Evaluate one DSL block.
 
     Return (lilypond_text, abc_text, events) where events is a
-    list of (onset_beats, frequency_hz, beats) from the sounding
-    projection, frequencies at the score's exact ratios anchored
+    list of (onset_beats, frequency_hz, beats, velocity, program)
+    from the MIDI performance layer (dynamics, ornaments,
+    fermata/breath timing, swing and string-technique program
+    applied), frequencies at the score's exact ratios anchored
     so A4 sounds at the score reference (default 440 Hz).
     """
     program = (FACTOR_PRELUDE + code.rstrip() + "\n"
@@ -228,8 +234,12 @@ def run_factor_block(code):
     events = []
     for line in events_text.splitlines():
         if line.strip():
-            onset, freq, beats = line.split()
-            events.append((float(onset), float(freq), float(beats)))
+            fields = line.split()
+            onset, freq, beats = fields[:3]
+            velocity = int(fields[3]) if len(fields) > 3 else 80
+            program = int(fields[4]) if len(fields) > 4 else 0
+            events.append((float(onset), float(freq), float(beats),
+                           velocity, program))
     return head.strip(), abc.strip(), events
 
 
@@ -269,12 +279,29 @@ PARTIALS = ((1, 1.0), (2, 0.45), (3, 0.18), (4, 0.07))
 def synthesize_wav(events, tempo=DEFAULT_TEMPO):
     """Sounding events -> WAV bytes (16-bit mono)."""
     seconds_per_beat = 60.0 / tempo
-    total_beats = max((onset + beats for onset, _, beats in events),
+    total_beats = max((e[0] + e[2] for e in events),
                       default=0.0)
     frames = int((total_beats * seconds_per_beat + 0.4)
                  * SAMPLE_RATE) + 1
     mix = [0.0] * frames
-    for onset, freq, beats in events:
+    for event in events:
+        onset, freq, beats = event[:3]
+        velocity = event[3] if len(event) > 3 else 80
+        program = event[4] if len(event) > 4 else 0
+        gain = min(velocity, 112) / 80.0
+        # String-technique timbres (MIDI programs from the
+        # performance layer): pizzicato decays fast with few
+        # partials, arco strings attack slowly and sustain,
+        # con sordino is darker and softer.
+        if program == 45:
+            partials, decay, attack_s = PARTIALS[:2], 7.0, 0.004
+        elif program == 49:
+            partials, decay, attack_s = PARTIALS[:3], 1.2, 0.03
+            gain *= 0.8
+        elif program == 48:
+            partials, decay, attack_s = PARTIALS, 1.2, 0.03
+        else:
+            partials, decay, attack_s = PARTIALS, 2.2, 0.008
         start = int(onset * seconds_per_beat * SAMPLE_RATE)
         length = max(int(beats * seconds_per_beat * SAMPLE_RATE), 1)
         release = int(0.35 * SAMPLE_RATE)
@@ -284,18 +311,18 @@ def synthesize_wav(events, tempo=DEFAULT_TEMPO):
                 break
             t = i / SAMPLE_RATE
             if i < length:
-                attack = min(1.0, i / (0.008 * SAMPLE_RATE))
+                attack = min(1.0, i / (attack_s * SAMPLE_RATE))
                 envelope = attack * (0.35 + 0.65
-                                     * math.exp(-2.2 * t))
+                                     * math.exp(-decay * t))
             else:
                 envelope = 0.35 * math.exp(
-                    -2.2 * length / SAMPLE_RATE) * math.exp(
+                    -decay * length / SAMPLE_RATE) * math.exp(
                     -9.0 * (i - length) / SAMPLE_RATE)
             value = 0.0
-            for harmonic, gain in PARTIALS:
-                value += gain * math.sin(
+            for harmonic, partial_gain in partials:
+                value += partial_gain * math.sin(
                     2.0 * math.pi * freq * harmonic * t)
-            mix[index] += envelope * value
+            mix[index] += gain * envelope * value
     peak = max((abs(v) for v in mix), default=0.0) or 1.0
     scale = 0.82 * 32767 / peak
     pcm = b"".join(struct.pack("<h", int(max(-32767, min(32767,

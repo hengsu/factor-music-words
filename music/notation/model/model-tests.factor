@@ -129,7 +129,7 @@ unit-test
   f voice-part boa 1array "treble" swap f f staff boa 1array
   "PianoStaff" swap f f staff-group boa 1array :> staves
   28 0 1 pitch boa "major" "triadic" 440 { 4 4 } f staves
-  f f f f f f score boa score-bars-valid? ] unit-test
+  f f f f f f f score boa score-bars-valid? ] unit-test
 
 ! --- structured validation report ---
 
@@ -142,7 +142,7 @@ unit-test
 
 :: score-of ( staves -- score )
     28 0 1 pitch boa "major" "triadic" 440 { 4 4 } f staves
-    f f f f f f score boa ;
+    f f f f f f f score boa ;
 
 : voice-of ( bars -- voice ) f voice-part boa ;
 
@@ -426,7 +426,7 @@ unit-test
     { } f voice-part boa 1array "bass" swap f f staff boa
     2array "PianoStaff" swap f f staff-group boa 1array :> staves
     28 0 1 pitch boa "major" "triadic" 440 { 4 4 } f staves
-    f f f f f f score boa ;
+    f f f f f f f score boa ;
 { t f }
 [ 2 marker-score validate-score issue-kinds
   "invalid-staff-change" swap member?

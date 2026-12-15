@@ -687,7 +687,8 @@ CONSTANT: accidental-names
 
 :: (articulations>xml) ( marks -- string )
     { { "accent" "accent" } { "marcato" "strong-accent" }
-      { "staccato" "staccato" } { "tenuto" "tenuto" } }
+      { "staccato" "staccato" } { "tenuto" "tenuto" }
+      { "breath" "breath-mark" } }
     [ first marks swap has-mark? ] filter
     [ second "<" swap append "/>" append ] map concat :> inner
     inner empty? [ "" ] [ "articulations" inner (el) ] if ;

@@ -153,9 +153,15 @@ TUPLE: ensemble-group < staff-group delimiter barline? ;
 ! consecutive whole-bar rests into counted multi-measure
 ! rests (R1*4); part extraction sets it, the model bars
 ! themselves stay one rest per bar so sounding, MIDI and
-! the other projections are unaffected.
+! the other projections are unaffected. swing is f
+! (straight) or the first eighth of a swung pair's share
+! of the beat, a rational in [1/2, 1): 2/3 is triplet
+! swing, 3/4 dotted swing. It is performance only: the
+! notation, sounding projection and engraving keep the
+! written eighths; the MIDI performance layer delays the
+! offbeat eighth (see music.notation.midi).
 TUPLE: score tonic mode tuning-name reference time partial staves
-       title subtitle composer opus paper compress-rests? ;
+       title subtitle composer opus paper compress-rests? swing ;
 ! One finding from validate-voice / validate-score (below):
 ! severity is "error" or "warning", kind a stable string tag
 ! (e.g. "unbalanced-span"), voice and bar are 0-based indices
@@ -1032,7 +1038,8 @@ CONSTANT: known-mark-kinds
       "text" "lyric" "spacer" "pp" "p" "mp" "mf" "f" "ff" "sfz"
       "metronome" "ritardando-start" "ritardando-end"
       "accelerando-start" "accelerando-end" "a-tempo"
-      "pizzicato" "arco" "down-bow" "up-bow" "cue" }
+      "pizzicato" "arco" "down-bow" "up-bow" "cue"
+      "breath" "con-sordino" "senza-sordino" }
 
 ! Located events are { event bar } pairs, containers
 ! (tuplet/repeat) included before their contents, in
@@ -1852,6 +1859,14 @@ DEFER: (item-staves)
     score score-key (valid-key?) not [
         issues "error" "invalid-key" f f
         "invalid initial key signature" (issue)
+        suffix issues!
+    ] when
+    score swing>> dup [
+        dup rational? [ dup 1/2 >= swap 1 < and ]
+        [ drop f ] if not
+    ] [ drop f ] if [
+        issues "error" "invalid-swing" f f
+        "swing is not a rational in [1/2, 1)" (issue)
         suffix issues!
     ] when
     score reference>> dup
