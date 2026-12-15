@@ -166,6 +166,14 @@ unit-test
   dup issue-kinds swap validation-ok? ]
 unit-test
 
+! a pedal span may stay open to the end ("sempre Ped.");
+! a stray pedal-end is still an unbalanced-span error
+{ { } { "unbalanced-span" } }
+[ 0 1 1/4 "pedal-start" <mark> 1array pitched 1array
+  validate-events issue-kinds
+  0 1 1/4 "pedal-end" <mark> 1array pitched 1array
+  validate-events issue-kinds ] unit-test
+
 ! tie to a different pitch, tie with no target, tie into a
 ! rest: errors. A respelled tie only warns.
 { { "tie-pitch-mismatch" } { "tie-without-target" }
@@ -584,3 +592,60 @@ unit-test
   "treble" { } f f staff boa 1array
   f f "bracket" t ensemble-group boa 1array
   score-of validate-score issue-kinds ] unit-test
+
+! rehearsal values and the automatic label sequence
+{ t t t f f f "A" "Z" "AA" "AB" "12" f }
+[ f valid-rehearsal-value? "B" valid-rehearsal-value?
+  12 valid-rehearsal-value? "" valid-rehearsal-value?
+  0 valid-rehearsal-value? -1 valid-rehearsal-value?
+  0 auto-rehearsal-label 25 auto-rehearsal-label
+  26 auto-rehearsal-label 27 auto-rehearsal-label
+  12 rehearsal-label f rehearsal-label ] unit-test
+
+! notehead kinds
+{ t t t t f }
+[ "normal" valid-notehead? "x" valid-notehead?
+  "diamond" valid-notehead? "harmonic" valid-notehead?
+  "slash" valid-notehead? ] unit-test
+
+! rehearsal/notehead/parenthesized validation: bad values
+! and placements are errors, duplicates too
+{ { "invalid-rehearsal" } { "duplicate-rehearsal" }
+  { "invalid-notehead" } { "duplicate-notehead" }
+  { "notehead-on-rest" } { "parenthesized-on-rest" }
+  { } }
+[ 0 1 1/4 "rehearsal" "" <mark-value> 1array pitched
+  1array validate-events issue-kinds
+  0 1 1/4 "rehearsal" <mark> "rehearsal" "B" <mark-value>
+  2array pitched 1array validate-events issue-kinds
+  0 1 1/4 "notehead" "slash" <mark-value> 1array pitched
+  1array validate-events issue-kinds
+  0 1 1/4 "notehead" "x" <mark-value>
+  "notehead" "diamond" <mark-value> 2array pitched 1array validate-events issue-kinds
+  1/4 "notehead" "x" <mark-value> 1array rest-event boa
+  1array validate-events issue-kinds
+  1/4 "parenthesized-accidental" <mark> 1array
+  rest-event boa 1array validate-events issue-kinds
+  0 1 1/4 "rehearsal" <mark>
+  "notehead" "harmonic" <mark-value>
+  "parenthesized-accidental" <mark> 3array pitched 1array validate-events issue-kinds ] unit-test
+
+! rehearsal on a chord head, notehead/parenthesized on
+! the chord event: errors; on heads they are clean
+{ { "rehearsal-on-chord-head" } { "notehead-on-chord" }
+  { "parenthesized-on-chord" } { } }
+[ 28 0 1 pitch boa "rehearsal" <mark> 1array note-head boa
+  1array 1/4 { } chord-event boa 1array
+  validate-events issue-kinds
+  28 0 1 pitch boa { } note-head boa 1array 1/4
+  "notehead" "x" <mark-value> 1array chord-event boa
+  1array validate-events issue-kinds
+  28 0 1 pitch boa { } note-head boa 1array 1/4
+  "parenthesized-accidental" <mark> 1array chord-event boa
+  1array validate-events issue-kinds
+  28 0 1 pitch boa
+  "notehead" "x" <mark-value>
+  "parenthesized-accidental" <mark> 2array
+  note-head boa 1array 1/4 "rehearsal" <mark> 1array
+  chord-event boa 1array validate-events issue-kinds ]
+unit-test

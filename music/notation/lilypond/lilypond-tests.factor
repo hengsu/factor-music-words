@@ -20,6 +20,12 @@ unit-test
     d4 e grace , e4 q tie , e4 e , f4 q. , ] cmn >lilypond ]
 unit-test
 
+! acciaccatura and appoggiatura keep their own commands
+{ "\\acciaccatura { d'16 } \\appoggiatura { d'16 } e'4" }
+[ [ d4 s acciaccatura , d4 s appoggiatura , e4 q , ]
+  cmn >lilypond ]
+unit-test
+
 { "c'4\\mf( d'8-.\\< e'8) f'4\\f-3" }
 [ [ c4 q mf slur-start , d4 e staccato cresc-start ,
     e4 e slur-end , f4 q forte 3 fingering , ] cmn >lilypond ]
@@ -310,6 +316,18 @@ unit-test
 [ [ c4 q , 1 staff-change , d4 q , ] voice 1array
   treble-staff 1array <score> >lilypond ] must-fail
 
+! stem slots in a cross-staff group also set rest
+! direction, so crossed and resident rests resolve
+{ t t }
+[ [ [ r e , 1 staff-change , r e , ] voice stem-up
+      1array treble-staff
+    [ r e , r e , ] voice stem-down 1array bass-staff
+    2array piano-staff 1array <score> ] call >lilypond
+  dup "\\stemUp \\override Rest.direction = #UP"
+  swap subseq?
+  swap "\\stemDown \\override Rest.direction = #DOWN"
+  swap subseq? ] unit-test
+
 ! tempo marks: \tempo prefix, rit./a tempo markup
 { t t t }
 [ [ c4 q 1/4 72 metronome , d4 ritardando ,
@@ -321,11 +339,22 @@ unit-test
 
 ! lyrics: named voice, one Lyrics line per verse, hyphen,
 ! extender, melisma skip under the extender, blank skip
-{ "\\new Staff { \\clef treble \\key c \\major \\time 4/4 << \\new Voice = \"voice-0-0\" { \\set melismaBusyProperties = #'() c'4 d'4 e'4 f'4 } \\new Lyrics \\lyricsto \"voice-0-0\" { \\lyricmode { a -- men la __ _ } } \\new Lyrics \\lyricsto \"voice-0-0\" { \\lyricmode { b -- } } >> }" }
+{ "\\new Staff { \\clef treble \\key c \\major \\time 4/4 << \\new Voice = \"voice-0-0\" { \\set melismaBusyProperties = #'() c'4 d'4 e'4 f'4 } >> } \\new Lyrics \\lyricsto \"voice-0-0\" { \\lyricmode { a -- men la __ _ } } \\new Lyrics \\lyricsto \"voice-0-0\" { \\lyricmode { b -- } }" }
 [ [ c4 q "a-" lyric 2 "b-" lyric-verse , d4 "-men" lyric ,
     e4 "la_" lyric , f4 , ] voice 1array treble-staff
   1array <score> >lilypond ]
 unit-test
+
+! in an ensemble the Lyrics lines sit between the vocal
+! staff and the piano, not nested inside the staff (where
+! LilyPond would hoist them below the piano)
+{ t }
+[ [ c4 q "a" lyric , ] voice 1array treble-staff
+  [ e4 q , ] voice 1array treble-staff
+  [ c3 q , ] voice 1array bass-staff 2array piano-staff
+  2array choir-group 1array <score> >lilypond
+  ">> } \\new Lyrics \\lyricsto \"voice-0-0-0\" { \\lyricmode { a } } \\new PianoStaff"
+  swap subseq? ] unit-test
 
 ! standalone voice: \addlyrics per verse; tied
 ! continuation is a melisma skip, rest takes no token
@@ -455,13 +484,14 @@ unit-test
 
 ! ensemble groups: StaffGroup bracket with connected
 ! barlines, brace and choir forms, no-delimiter form;
-! the ensemble name is not engraved
+! the ensemble name engraves as a bold section label on
+! the group context, clear of the part names
 { t t t t t }
 [ [ c4 q , ] voice 1array treble-staff "Vn1" named
   [ e4 q , ] voice 1array treble-staff "Vn2" named
   2array bracket-group "Strings" named 1array <score>
   >lilypond
-  [ "\\new StaffGroup \\with { systemStartDelimiter = #'SystemStartBracket }"
+  [ "\\new StaffGroup \\with { systemStartDelimiter = #'SystemStartBracket instrumentName = \\markup { \\bold \"Strings\" } }"
     swap subseq? ]
   [ "instrumentName = \"Strings\"" swap subseq? not ]
   [ "instrumentName = \"Vn1\"" swap subseq? ] tri
@@ -480,3 +510,52 @@ unit-test
   2array f f make-ensemble-group 1array <score> >lilypond
   "\\new ChoirStaff \\with { systemStartDelimiter = #'SystemStartBar }"
   swap subseq? ] unit-test
+
+! rehearsal marks: automatic, letter, number, on a rest
+{ "\\mark \\default c'4 | \\mark \\markup { \\bold \"B\" } d'4 | \\mark \\markup { \\bold \"12\" } e'4 | \\mark \\default r4" }
+[ [ c4 q rehearsal , barline , d4 q "B" rehearsal-mark ,
+    barline , e4 q 12 rehearsal-mark , barline ,
+    r q rehearsal , ] voice >lilypond ] unit-test
+
+! parenthesized accidental: override plus forced print,
+! cautionary combination keeps ?, chord head tweak
+{ t t t }
+[ [ fis4 q parenthesized-accidental , ] voice >lilypond
+  "\\once \\override Accidental.parenthesized = ##t fis'!4"
+  swap subseq?
+  [ fis4 q cautionary-accidental
+      parenthesized-accidental , ] voice >lilypond
+  "fis'?4" swap subseq?
+  [ [ fis4 parenthesized-accidental , a4 , ]
+    cmn-raw chord q , ] voice >lilypond
+  "<\\tweak Accidental.parenthesized ##t fis'! a'>4"
+  swap subseq? ] unit-test
+
+! notehead changes on a note and chord heads
+{ t t t t }
+[ [ c4 q "x" notehead , d4 q "diamond" notehead ,
+    e4 q "harmonic" notehead , f4 q "normal" notehead , ]
+  voice >lilypond
+  dup "\\tweak NoteHead.style #'cross c'4" swap subseq?
+  swap dup "\\tweak NoteHead.style #'diamond d'4"
+  swap subseq?
+  swap dup "\\tweak NoteHead.style #'harmonic e'4"
+  swap subseq?
+  swap "\\tweak NoteHead.style #'default f'4"
+  swap subseq? ] unit-test
+
+{ t }
+[ [ [ c4 "x" notehead , e4 "diamond" notehead , ]
+    cmn-raw chord q , ] voice >lilypond
+  "<\\tweak NoteHead.style #'cross c' \\tweak NoteHead.style #'diamond e'>4"
+  swap subseq? ] unit-test
+
+! a rehearsal mark on a whole-bar rest breaks
+! multi-measure rest compression at that bar
+{ t t }
+[ [ r w , barline , r w , barline , r w rehearsal ,
+    barline , r w , barline , r w , ] voice
+  1array treble-staff 1array <score> score-compress-rests
+  >lilypond
+  dup "R1*2" swap subseq?
+  swap "\\mark \\default r1" swap subseq? ] unit-test

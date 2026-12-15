@@ -3,7 +3,8 @@
 !
 ! A miniature orchestra: winds (flute, B-flat clarinet)
 ! and strings (violin, cello) are bracket-groups named as
-! sections, nested inside one outer bracket-group, with a
+! sections (engraved as bold section labels clear of the
+! part names), nested inside one outer bracket-group, with a
 ! piano grand staff (a plain staff-group, one part)
 ! between them. LilyPond engraves nested StaffGroup
 ! contexts with brackets and connected barlines; MusicXML
@@ -102,8 +103,10 @@ IN: ensemble-group-demo
     score >lilypond {
     [ "\\new StaffGroup \\with { systemStartDelimiter"
       swap subseq? ]
-    [ "instrumentName = \"Winds\"" swap subseq? not ]
-    [ "instrumentName = \"Strings\"" swap subseq? not ]
+    [ "instrumentName = \\markup { \\bold \"Winds\" }"
+      swap subseq? ]
+    [ "instrumentName = \\markup { \\bold \"Strings\" }"
+      swap subseq? ]
     [ "SystemStartBracket" swap subseq? ]
     [ "\\new PianoStaff" swap subseq? ] }
     cleave 5 narray [ ] all? verdict

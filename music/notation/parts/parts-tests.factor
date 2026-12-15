@@ -231,3 +231,29 @@ unit-test
   swap subtitle>> "Strings" =
   ensemble-score 1 0 extract-part-with-cues >lilypond
   "\\tweak font-size #-3" swap subseq? ] unit-test
+
+! rehearsal marks declared in one part merge into an
+! extracted part that rests through them, breaking
+! multi-measure rest compression there
+:: rehearsal-score ( -- score )
+    [ c4 w rehearsal , barline , d4 w , barline ,
+      e4 w "B" rehearsal-mark , barline , f4 w , ]
+    voice 1array treble-staff "Violin" named
+    [ r w , barline , r w , barline , r w , barline ,
+      r w , ] voice 1array bass-staff "Cello" named
+    2array bracket-group "Strings" named
+    1array <score> ;
+
+{ t t t }
+[ rehearsal-score "Cello" extract-part/named >lilypond
+  dup "\\mark \\default r1" swap subseq?
+  swap dup "\\mark \\markup { \\bold \"B\" } r1"
+  swap subseq?
+  swap "R1*4" swap subseq? not ] unit-test
+
+! the declaring part keeps its own marks once
+{ 2 }
+[ rehearsal-score "Violin" extract-part/named
+  staves>> first voices>> first bars>>
+  [ events>> [ marks>> "rehearsal" has-mark? ] any? ]
+  filter length ] unit-test

@@ -164,3 +164,10 @@ unit-test
 ! cue notes occupy time but do not sound
 { { { 2 1 1 } } }
 [ [ e4 h cue , c4 q , ] cmn >sounding ] unit-test
+
+! rehearsal, parenthesized accidental and notehead
+! marks do not change sounding: an x head and a
+! harmonic head sound their written pitch
+{ { { 0 1 4 } { 4 10/9 4 } } }
+[ [ c4 w rehearsal "x" notehead ,
+    d4 w "harmonic" notehead , ] cmn >sounding ] unit-test

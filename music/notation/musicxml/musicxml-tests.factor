@@ -109,7 +109,7 @@ unit-test
 ! cautionary accidental attributes
 { t }
 [ [ fis4 q cautionary-accidental , ] xml-of
-  "<accidental cautionary=\"yes\" parentheses=\"yes\">sharp</accidental>"
+  "<accidental cautionary=\"yes\">sharp</accidental>"
   contains? ]
 unit-test
 
@@ -181,7 +181,7 @@ unit-test
     fis5 q cautionary-accidental , ] voice one-voice-score
   a3 >>tonic "minor" >>mode >musicxml
   dup "<accidental>sharp</accidental>" contains?
-  swap "<accidental cautionary=\"yes\" parentheses=\"yes\">sharp</accidental>"
+  swap "<accidental cautionary=\"yes\">sharp</accidental>"
   contains? ]
 unit-test
 
@@ -459,4 +459,52 @@ unit-test
   2array f f make-ensemble-group 1array <score> >musicxml
   dup "<group-symbol>none</group-symbol>" contains?
   swap "<group-barline>no</group-barline>" contains? ]
+unit-test
+
+! rehearsal directions: automatic letters counted per
+! voice, explicit letter and number labels
+{ t t t t }
+[ [ c4 q rehearsal , d4 q rehearsal ,
+    e4 q "B" rehearsal-mark , f4 q 12 rehearsal-mark , ]
+  xml-of
+  dup "<rehearsal>A</rehearsal>" contains?
+  swap dup "<rehearsal>B</rehearsal>" contains?
+  swap dup "<rehearsal>12</rehearsal>" contains?
+  swap "<direction placement=\"above\"><direction-type><rehearsal>A</rehearsal>"
+  contains? ] unit-test
+
+! parenthesized accidental: parentheses attribute,
+! distinct from and combining with cautionary; it
+! forces the accidental to print in a sharp key
+{ t t t }
+[ [ fis4 q parenthesized-accidental , ] xml-of
+  "<accidental parentheses=\"yes\">sharp</accidental>"
+  contains?
+  [ fis4 q cautionary-accidental
+      parenthesized-accidental , ] xml-of
+  "<accidental cautionary=\"yes\" parentheses=\"yes\">sharp</accidental>"
+  contains?
+  [ fis4 q parenthesized-accidental , ] voice
+  one-voice-score g4 >>tonic >musicxml
+  "<accidental parentheses=\"yes\">sharp</accidental>"
+  contains? ] unit-test
+
+! notehead elements: x, diamond, normal, and harmonic
+! as diamond plus technical/harmonic
+{ t t t t t }
+[ [ c4 q "x" notehead , d4 q "diamond" notehead ,
+    e4 q "normal" notehead , f4 q "harmonic" notehead , ]
+  xml-of
+  dup "<notehead>x</notehead>" contains?
+  swap dup "<notehead>diamond</notehead>" contains?
+  swap dup "<notehead>normal</notehead>" contains?
+  swap dup "<harmonic><natural/></harmonic>" contains?
+  swap "<technical>" contains? ] unit-test
+
+! group-name already carries the section name
+{ t }
+[ [ c4 w , ] voice 1array treble-staff "Vn1" named
+  [ e4 w , ] voice 1array treble-staff "Vn2" named
+  2array bracket-group "Strings" named 1array <score>
+  >musicxml "<group-name>Strings</group-name>" contains? ]
 unit-test

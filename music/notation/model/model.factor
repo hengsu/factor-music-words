@@ -140,8 +140,10 @@ TUPLE: staff-group kind staves transposition name ;
 ! barline?). delimiter is "bracket", "brace", or f (no system
 ! start delimiter beyond the barline); barline? says whether
 ! barlines connect across the group. name, when set, is the
-! group name (LilyPond instrumentName on the group context,
-! MusicXML group-name), not a part name. A transposition
+! group name (engraved as a bold section label in the
+! group context's instrumentName slot, clear of the part
+! names inside; MusicXML group-name), not a part name.
+! A transposition
 ! declared here inherits inward like any staff-group's.
 TUPLE: ensemble-group < staff-group delimiter barline? ;
 ! partial is the pickup (anacrusis) duration as a fraction of a
@@ -585,6 +587,58 @@ PRIVATE>
 
 : find-mark ( marks kind -- mark/f )
     [ mark-kind? ] curry find nip ;
+
+! Rehearsal marks are marks of kind "rehearsal" on a note,
+! chord or rest event (never a chord head): the value is
+! f for an automatic label (A, B, C, ... in authored
+! order within the voice or part that declares them), a
+! non-empty string for a letter or free label, or a
+! positive integer for a numbered mark. The placement
+! slot is unused (f); the mark always stands above the
+! staff. Declare rehearsal marks in one voice of the
+! score, like tempo marks; part extraction merges them
+! into every extracted part.
+:: valid-rehearsal-value? ( value -- ? )
+    value f = [
+        t
+    ] [
+        value string? [
+            value empty? not
+        ] [
+            value integer? [ value 0 > ] [ f ] if
+        ] if
+    ] if ;
+
+! The printed label of an explicit rehearsal value, or f
+! for the automatic sequence.
+: rehearsal-label ( value -- string/f )
+    dup integer? [ number>string ] when ;
+
+! Automatic rehearsal label by 0-based index: A..Z, then
+! AA, AB, ... (the LilyPond \mark \default sequence;
+! projections that need explicit text compute it).
+:: auto-rehearsal-label ( n -- string )
+    n 26 < [
+        CHAR: A n + 1string
+    ] [
+        n 26 /i 1 - auto-rehearsal-label
+        CHAR: A n 26 mod + 1string append
+    ] if ;
+
+! Notehead changes are marks of kind "notehead" on a
+! note event or a chord head (never the chord event or
+! a rest), the value one of these kinds. "normal" is the
+! explicit ordinary head, for overriding an earlier
+! modifier or round-tripping an explicit normal head.
+! The sounding pitch is unchanged whatever the head:
+! an x head still sounds its written pitch and a
+! harmonic head sounds the written pitch, not the
+! harmonic partial (write the sounding pitch, or use a
+! cue/rest, when that is what is meant).
+CONSTANT: notehead-kinds { "normal" "x" "diamond" "harmonic" }
+
+: valid-notehead? ( value -- ? )
+    notehead-kinds member? ;
 
 ! --- lyrics ---
 ! A lyric mark's value is a lyric-syllable (see the tuple
@@ -1034,7 +1088,9 @@ CONSTANT: known-mark-kinds
       "phrase-slur-end" "cresc-start" "cresc-end" "dim-start"
       "dim-end" "beam-start" "beam-end" "pedal-start"
       "pedal-end" "ottava-start" "ottava-end" "grace"
-      "forced-accidental" "cautionary-accidental" "fingering"
+      "forced-accidental" "cautionary-accidental"
+      "parenthesized-accidental" "rehearsal" "notehead"
+      "fingering"
       "text" "lyric" "spacer" "pp" "p" "mp" "mf" "f" "ff" "sfz"
       "metronome" "ritardando-start" "ritardando-end"
       "accelerando-start" "accelerando-end" "a-tempo"
@@ -1154,12 +1210,17 @@ DEFER: (played-located)
             ] when
         ] if ] if
     ] each
+    ! A pedal span may stay open to the end of the voice
+    ! ("sempre Ped."); the MIDI layer releases it at the
+    ! voice's end. A stray pedal-end is still an error.
     open [| family stack |
-        stack [| bar |
-            issues "error" "unbalanced-span" voice bar
-            "unclosed " family append " span" append
-            (issue) suffix issues!
-        ] each
+        family "pedal" = not [
+            stack [| bar |
+                issues "error" "unbalanced-span" voice bar
+                "unclosed " family append " span" append
+                (issue) suffix issues!
+            ] each
+        ] when
     ] assoc-each
     issues ;
 
@@ -1241,6 +1302,30 @@ DEFER: (played-located)
         mark placement>> [
             issues "warning" "invalid-placement" voice bar
             "lyric placement is unused; it should be f"
+            (issue) suffix issues!
+        ] when
+    ] when
+    kind "rehearsal" = [
+        mark value>> valid-rehearsal-value? not [
+            issues "error" "invalid-rehearsal" voice bar
+            "rehearsal value is not f, a non-empty string or a positive integer"
+            (issue) suffix issues!
+        ] when
+        mark placement>> [
+            issues "warning" "invalid-placement" voice bar
+            "rehearsal placement is unused; it should be f"
+            (issue) suffix issues!
+        ] when
+    ] when
+    kind "notehead" = [
+        mark value>> valid-notehead? not [
+            issues "error" "invalid-notehead" voice bar
+            "notehead value is not normal, x, diamond or harmonic"
+            (issue) suffix issues!
+        ] when
+        mark placement>> [
+            issues "warning" "invalid-placement" voice bar
+            "notehead placement is unused; it should be f"
             (issue) suffix issues!
         ] when
     ] when
@@ -1357,13 +1442,89 @@ DEFER: (played-located)
     ] when
     issues ;
 
+! Placement checks for rehearsal, notehead and
+! parenthesized-accidental marks. A rehearsal mark
+! belongs on the event (note, chord or rest), once; on a
+! chord head it has no engraving position, and on a
+! grace note it would stand before the bar it heads
+! (warning). A notehead or parenthesized accidental
+! belongs on a note or one chord head, once each; on
+! the chord event or a rest there is no head or
+! accidental to change.
+:: (notation-event-issues) ( event voice bar -- issues )
+    { } :> issues!
+    event dup note-event? swap chord-event? or
+    event rest-event? or [
+        event marks>> [ kind>> "rehearsal" = ] filter
+        length 1 > [
+            issues "error" "duplicate-rehearsal" voice bar
+            "two rehearsal marks on one event"
+            (issue) suffix issues!
+        ] when
+        event grace-event?
+        event marks>> "rehearsal" has-mark? and [
+            issues "warning" "rehearsal-on-grace" voice bar
+            "rehearsal mark on a grace note; it stands before the bar"
+            (issue) suffix issues!
+        ] when
+    ] when
+    event chord-event? [
+        event heads>> [| head |
+            head marks>> "rehearsal" has-mark? [
+                issues "error" "rehearsal-on-chord-head"
+                voice bar
+                "rehearsal mark on a chord head; it belongs on the chord event"
+                (issue) suffix issues!
+            ] when
+            head marks>> [ kind>> "notehead" = ] filter
+            length 1 > [
+                issues "error" "duplicate-notehead" voice bar
+                "two notehead marks on one chord head"
+                (issue) suffix issues!
+            ] when
+        ] each
+        event marks>> "notehead" has-mark? [
+            issues "error" "notehead-on-chord" voice bar
+            "notehead mark on a chord event; it belongs on each head"
+            (issue) suffix issues!
+        ] when
+        event marks>>
+        "parenthesized-accidental" has-mark? [
+            issues "error" "parenthesized-on-chord" voice bar
+            "parenthesized-accidental on a chord event; it belongs on each head"
+            (issue) suffix issues!
+        ] when
+    ] when
+    event note-event? [
+        event marks>> [ kind>> "notehead" = ] filter
+        length 1 > [
+            issues "error" "duplicate-notehead" voice bar
+            "two notehead marks on one note"
+            (issue) suffix issues!
+        ] when
+    ] when
+    event rest-event? [
+        event marks>> "notehead" has-mark? [
+            issues "error" "notehead-on-rest" voice bar
+            "notehead mark on a rest" (issue) suffix issues!
+        ] when
+        event marks>>
+        "parenthesized-accidental" has-mark? [
+            issues "error" "parenthesized-on-rest" voice bar
+            "parenthesized-accidental mark on a rest"
+            (issue) suffix issues!
+        ] when
+    ] when
+    issues ;
+
 :: (event-issues) ( event voice bar -- issues )
     {
         { [ event note-event? ]
           [ event pitch>> voice bar (pitch-issues)
             event duration>> voice bar (duration-issues) append
             event marks>> voice bar (marks-issues) append
-            event voice bar (lyric-event-issues) append ] }
+            event voice bar (lyric-event-issues) append
+            event voice bar (notation-event-issues) append ] }
         { [ event chord-event? ]
           [ event heads>> empty?
             [ "error" "empty-chord" voice bar
@@ -1375,11 +1536,13 @@ DEFER: (played-located)
             ] map concat append
             event duration>> voice bar (duration-issues) append
             event marks>> voice bar (marks-issues) append
-            event voice bar (lyric-event-issues) append ] }
+            event voice bar (lyric-event-issues) append
+            event voice bar (notation-event-issues) append ] }
         { [ event rest-event? ]
           [ event duration>> voice bar (duration-issues)
             event marks>> voice bar (marks-issues) append
             event voice bar (lyric-event-issues) append
+            event voice bar (notation-event-issues) append
             event marks>> "tie" has-mark?
             [ "warning" "tie-on-rest" voice bar
               "tie mark on a rest" (issue) 1array ]

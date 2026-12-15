@@ -2,7 +2,7 @@ USING: accessors arrays kernel locals make math
        music.notation
        music.notation.analysis music.notation.model
        music.notation.pitches music.notation.sounding
-       music.notation.tuning sequences tools.test ;
+       music.notation.tuning sequences sorting tools.test ;
 IN: music.notation.analysis.tests
 
 :: one-voice-score ( voice -- score )
@@ -80,6 +80,33 @@ IN: music.notation.analysis.tests
 unit-test
 
 [ c-major-score "no-such-tuning" score-retune ] must-fail
+
+! a transposing staff resolves under its written tonic:
+! clarinet in A written C-G-Bb over concert A-E-G.  Under
+! fifth-chain the written dominant still lands on
+! the strings' E (5/2) while written Bb takes the fifth-
+! chain minor seventh (concert G 3/2, not the harmonic
+! seventh 35/24 triadic/septimal give).  Resolving the
+! written pitches under the concert tonic would put the
+! written G a septimal comma flat of E instead.
+: clarinet-score ( -- score )
+    [ a4 q , e5 , g5 , ] voice 1array treble-staff
+    [ c5 q , g5 , bes4 , ] voice 1array treble-staff
+    a-transposition transposing
+    2array bracket-group 1array <score> a4 >>tonic ;
+
+:: clarinet-check ( -- original triadic fifth septimal )
+    clarinet-score :> score
+    score sounding-ratios sort
+    score "triadic" score-retune sounding-ratios sort
+    score "fifth-chain" score-retune sounding-ratios sort
+    score "septimal" score-retune sounding-ratios sort ;
+
+{ { 35/24 5/3 5/3 5/2 5/2 3 }
+  { 35/24 5/3 5/3 5/2 5/2 35/12 }
+  { 3/2 5/3 5/3 5/2 5/2 3 }
+  { 35/24 5/3 5/3 5/2 5/2 35/12 } }
+[ clarinet-check ] unit-test
 
 ! --- score-sonorities ---
 
@@ -262,9 +289,12 @@ unit-test
 
 { "la" f } [ lyric-check ] unit-test
 
-! a transposing staff-group keeps its interval: written D
-! sounds a minor tone lower, so triadic D is concert C and
-! fifth-chain D is a syntonic comma sharp of it
+! a transposing staff-group keeps its interval and resolves
+! under its written tonic: written D is the written tonic
+! over concert C, so it sounds concert C exactly under
+! every table (the tonic anchor is preserved), not a comma
+! sharp under fifth-chain as reading it as degree 2 of the
+! concert key would give
 :: transposing-check ( -- triadic fifth-chain )
     [ d4 w , ] voice 1array treble-staff 1array piano-staff
     b-flat-transposition transposing 1array <score>
@@ -272,7 +302,7 @@ unit-test
     score sounding-ratios
     score "fifth-chain" score-retune sounding-ratios ;
 
-{ { 1 } { 81/80 } } [ transposing-check ] unit-test
+{ { 1 } { 1 } } [ transposing-check ] unit-test
 
 ! anchored retune: V7 on the dominant degree closes in
 ! septimal only when the anchor moves to the dominant

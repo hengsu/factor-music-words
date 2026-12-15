@@ -34,6 +34,18 @@ IN: music.notation
 :: (add-mark) ( event mark -- event' )
     event >event dup marks>> mark suffix >>marks ;
 
+! Set a mark of one kind, replacing an existing mark of
+! that kind in place (the lyric-verse/duration modifier
+! convention), for kinds an event carries at most once.
+:: (set-mark) ( event mark -- event' )
+    event >event :> event'
+    event' marks>>
+    [ kind>> mark kind>> = ] find drop :> index
+    index [
+        event' marks>> clone dup mark index rot set-nth
+        event' swap >>marks
+    ] [ event' mark (add-mark) ] if ;
+
 PRIVATE>
 
 ! Durations are fractions of a whole note.
@@ -125,6 +137,52 @@ PRIVATE>
     "forced-accidental" <mark> (add-mark) ;
 : cautionary-accidental ( event -- event' )
     "cautionary-accidental" <mark> (add-mark) ;
+! A parenthesized accidental: the accidental prints in
+! parentheses, distinct from a cautionary accidental
+! (the two combine: cautionary and parenthesized). On a
+! note or a chord head, like forced/cautionary.
+: parenthesized-accidental ( event -- event' )
+    "parenthesized-accidental" <mark> (add-mark) ;
+
+! Rehearsal marks stand above the staff at the event
+! they mark (usually the first event of a bar, a rest
+! included). rehearsal is the automatic sequence
+! (A, B, C, ...); rehearsal-mark takes an explicit
+! label, a string or a positive integer:
+! c4 q rehearsal , barline , d4 q "B" rehearsal-mark ,
+! barline , e4 q 12 rehearsal-mark , . Declare them in
+! one voice of the score, like tempo marks; part
+! extraction merges them into every part, and a
+! rehearsal mark on a whole-bar rest breaks
+! multi-measure rest compression there. Writing a
+! second rehearsal mark on one event replaces the first.
+: rehearsal ( event -- event' )
+    "rehearsal" <mark> (set-mark) ;
+
+:: rehearsal-mark ( event label -- event' )
+    label f = label valid-rehearsal-value? not or
+    [ "rehearsal label is not a non-empty string or a positive integer"
+      throw ] when
+    event "rehearsal" label <mark-value> (set-mark) ;
+
+! Notehead changes: "x" notehead, "diamond" notehead,
+! "harmonic" notehead, "normal" notehead on a note, or
+! on one head inside a chord quotation:
+! [ c4 "x" notehead , e4 , ] cmn-raw chord q . A second
+! notehead word replaces the first, so "normal" undoes
+! an earlier change in the modifier chain. The sounding
+! pitch is unchanged: an x head sounds its written
+! pitch, a harmonic head the written pitch rather than
+! the harmonic partial.
+:: notehead ( event kind -- event' )
+    kind valid-notehead?
+    [ "notehead kind is not normal, x, diamond or harmonic"
+      throw ] unless
+    event >event :> event'
+    event' note-event?
+    [ "notehead needs a note or a chord head" throw ]
+    unless
+    event' "notehead" kind <mark-value> (set-mark) ;
 
 ! Dynamics. f is the false literal, so forte/piano spell it out.
 : pp ( event -- event' ) "pp" <mark> (add-mark) ;
@@ -761,7 +819,8 @@ PRIVATE>
 ! connected barlines (the hymn/choir form). Items are
 ! staves and staff-groups, and ensemble groups nest
 ! (orchestra sections inside the whole). named declares
-! the group name; transposing inherits inward.
+! the group name, engraved as a bold section label clear
+! of the part names inside; transposing inherits inward.
 ! make-ensemble-group is the general form: delimiter
 ! "bracket"/"brace"/f, barline? whether barlines connect.
 :: make-ensemble-group ( items delimiter barline?
@@ -791,8 +850,11 @@ PRIVATE>
 ! [ c4 q , ] voice 1array treble-staff "Soprano" named.
 ! It prints as the instrument name (LilyPond
 ! instrumentName, MusicXML part-name) and is how part
-! extraction finds the part by name. The original item is
-! not mutated.
+! extraction finds the part by name. On an ensemble
+! group it declares the section name instead: a bold
+! section label in LilyPond, the MusicXML group-name,
+! and how extraction finds the section. The original
+! item is not mutated.
 :: named ( item name -- item' )
     item dup staff? swap staff-group? or
     [ "named needs a staff or staff-group" throw ] unless

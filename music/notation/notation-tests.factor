@@ -389,3 +389,33 @@ must-fail-with
   "line" t make-ensemble-group ]
 [ "ensemble delimiter is not bracket, brace or f" = ]
 must-fail-with
+
+! rehearsal authoring: automatic, letter, number; a
+! second mark replaces the first
+{ f "B" 12 1 }
+[ c4 q rehearsal marks>> "rehearsal" find-mark value>>
+  c4 q "B" rehearsal-mark marks>> "rehearsal" find-mark
+  value>>
+  c4 q rehearsal 12 rehearsal-mark marks>>
+  "rehearsal" find-mark value>>
+  c4 q rehearsal "B" rehearsal-mark marks>>
+  [ kind>> "rehearsal" = ] filter length ] unit-test
+
+[ c4 q "" rehearsal-mark ] must-fail
+[ c4 q 0 rehearsal-mark ] must-fail
+[ c4 q -2 rehearsal-mark ] must-fail
+
+! notehead authoring on a note and a chord head, replace
+! semantics, and the parenthesized accidental mark
+{ "x" "normal" "diamond" t }
+[ c4 q "x" notehead marks>> "notehead" find-mark value>>
+  c4 q "x" notehead "normal" notehead marks>>
+  "notehead" find-mark value>>
+  [ c4 "diamond" notehead , e4 , ] cmn-raw chord
+  heads>> first marks>> "notehead" find-mark value>>
+  fis4 q parenthesized-accidental marks>>
+  "parenthesized-accidental" has-mark? ] unit-test
+
+[ c4 q "slash" notehead ] must-fail
+[ r q "x" notehead ] must-fail
+[ [ c4 , e4 , ] cmn-raw chord q "x" notehead ] must-fail

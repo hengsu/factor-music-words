@@ -68,6 +68,17 @@ IN: music.notation.from-musicxml.tests
 
 { t t t t t } [ synthetic-check ] unit-test
 
+! --- explicit hairpin end sharing an event with a dynamic
+! round-trips (wedge stop prints after the dynamic); a
+! hairpin closed by a dynamic alone gains no end mark
+: hairpin-end-score ( -- score )
+    [ c4 q pp cresc-start , d4 q cresc-end sfz ,
+      e4 q dim-start , f4 q forte , ]
+    voice 1array treble-staff 1array <score> { 4 4 } >>time ;
+
+{ t } [ hairpin-end-score dup roundtrip mark-kinds
+        swap mark-kinds = ] unit-test
+
 ! --- jumps and plain repeat times=3 round-trip
 : jump-score ( -- score )
     [ c4 q , d4 q , barline ,
@@ -441,3 +452,51 @@ unit-test
   dup ensemble-group?
   swap dup delimiter>> "bracket" =
   swap barline?>> and ] unit-test
+
+! --- rehearsal marks, parenthesized accidental,
+! notehead changes round-trip. An automatic rehearsal
+! mark exports as its letter and returns explicit.
+: notation-elements-score ( -- score )
+    [ c4 q "A" rehearsal-mark , fis4 q
+        parenthesized-accidental ,
+      g4 q "x" notehead , a4 q "harmonic" notehead ,
+      barline ,
+      b4 q 12 rehearsal-mark ,
+      [ c5 "diamond" notehead ,
+        fis5 cautionary-accidental
+          parenthesized-accidental , ]
+      cmn-raw chord h , d5 q "normal" notehead , ]
+    voice 1array treble-staff 1array <score> ;
+
+:: notation-elements-check ( -- a b c d e )
+    notation-elements-score :> orig
+    orig roundtrip :> back
+    orig back sounding-eq?
+    orig mark-kinds back mark-kinds =
+    back voices-of first bars>> first events>> first
+    marks>> "rehearsal" find-mark value>> "A" =
+    back voices-of first bars>> second events>> first
+    marks>> "rehearsal" find-mark value>> 12 =
+    [ c4 q rehearsal , d4 q rehearsal , ] voice
+    1array treble-staff 1array <score> roundtrip
+    voices-of first bars>> first events>>
+    [ marks>> "rehearsal" find-mark value>> ] map
+    { "A" "B" } = ;
+
+{ t t t t t } [ notation-elements-check ] unit-test
+
+! a rehearsal direction from another exporter reads as
+! a rehearsal mark, not free text
+{ "B" }
+[ { "<score-partwise><part-list><score-part id=\"P1\">"
+    "<part-name>Staff</part-name></score-part></part-list>"
+    "<part id=\"P1\"><measure number=\"1\">"
+    "<direction placement=\"above\"><direction-type>"
+    "<rehearsal>B</rehearsal></direction-type></direction>"
+    "<note><pitch><step>C</step><octave>4</octave></pitch>"
+    "<duration>1920</duration><voice>1</voice>"
+    "<type>quarter</type></note></measure></part>"
+    "</score-partwise>" } concat
+  musicxml>notation-score voices-of first bars>> first
+  events>> first marks>> "rehearsal" find-mark value>> ]
+unit-test

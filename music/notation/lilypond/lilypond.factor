@@ -17,9 +17,21 @@
 ! group emits \new StaffGroup (barlines connected) or
 ! \new ChoirStaff (not) with a systemStartDelimiter
 ! override for its bracket/brace/no delimiter, nested as
-! authored, and its name is not engraved (it would collide
-! with the part names; it serves extraction and the
-! MusicXML group-name). A score header emits
+! authored, and its name engraves as a bold section
+! label (instrumentName = \markup { \bold "..." } on
+! the group context), which LilyPond places clear of the
+! part names inside the bracket; it also serves
+! extraction and the MusicXML group-name. Rehearsal
+! marks emit \mark \default (automatic A, B, C, ...) or
+! \mark \markup { \bold "label" } before their event;
+! a parenthesized accidental emits an Accidental
+! parenthesized override (\once on a note, \tweak on a
+! chord head) and forces the accidental to print (!
+! unless cautionary ? is also marked -- LilyPond prints
+! a cautionary accidental in parentheses too, so the two
+! look alike here and differ in the model and MusicXML);
+! a notehead change emits a NoteHead.style tweak
+! (cross/diamond/harmonic/default) on the note or head. A score header emits
 ! \header/\paper only when set (title, subtitle, composer,
 ! opus). When the score asks for rest compression
 ! (compress-rests?, set by part extraction), a whole-bar
@@ -29,7 +41,7 @@
 ! a key, meter or clef
 ! change or head jump sign prints before the run it
 ! starts, while a tail jump sign, any mark on the rest
-! (tempo, rehearsal text), or the pickup bar breaks
+! (tempo, a rehearsal mark), or the pickup bar breaks
 ! compression. Compression is projection-level: the
 ! model keeps one rest per bar.
 ! Tempo marks emit as \tempo for a metronome mark
@@ -178,13 +190,55 @@ CONSTANT: base-durations
     ] if ;
 
 ! Forced/cautionary accidental signs go before the duration;
-! every other mark is a suffix in authoring order.
+! every other mark is a suffix in authoring order. A
+! parenthesized accidental forces the accidental to print
+! (like forced) unless cautionary is also marked; forced
+! keeps its old priority over cautionary when both are
+! marked, so existing output is unchanged.
 : (accidental-sign) ( marks -- string )
     dup "forced-accidental" has-mark? [
         drop "!"
     ] [
-        "cautionary-accidental" has-mark? "?" "" ?
+        dup "cautionary-accidental" has-mark? [
+            drop "?"
+        ] [
+            "parenthesized-accidental" has-mark? "!" "" ?
+        ] if
     ] if ;
+
+! A rehearsal mark is a prefix command, like ottava and
+! tempo: \mark \default for the automatic sequence, a
+! bold markup label otherwise (a numeric label as markup
+! text, since \mark #12 would read as the 12th letter).
+:: (rehearsal-prefix) ( marks -- string )
+    marks "rehearsal" find-mark [
+        value>> rehearsal-label [
+            "\\mark \\markup { \\bold \""
+            swap (escape-text) append "\" } " append
+        ] [ "\\mark \\default " ] if*
+    ] [ "" ] if* ;
+
+! NoteHead.style tweak for a notehead mark, or "".
+:: (notehead-tweak) ( marks -- string )
+    marks "notehead" find-mark [
+        value>> H{
+            { "x" "cross" } { "diamond" "diamond" }
+            { "harmonic" "harmonic" } { "normal" "default" }
+        } at [
+            "\\tweak NoteHead.style #'" swap append " " append
+        ] [ "" ] if*
+    ] [ "" ] if* ;
+
+! Parenthesized-accidental override prefix for a whole
+! note (\once \override) or a chord head (\tweak, the
+! only form that reaches one head's accidental).
+:: (parenthesized-prefix) ( marks head? -- string )
+    marks "parenthesized-accidental" has-mark? [
+        head?
+        "\\tweak Accidental.parenthesized ##t "
+        "\\once \\override Accidental.parenthesized = ##t "
+        ?
+    ] [ "" ] if ;
 
 : (marks>lilypond) ( marks -- string )
     [ (mark>lilypond) ] map "" join ;
@@ -278,7 +332,9 @@ pickup-duration [ f ] initialize
     ] [ "" ] if* ;
 
 :: (head>lilypond) ( head -- string )
-    head pitch>> (display-pitch) pitch>lilypond
+    head marks>> (notehead-tweak)
+    head marks>> t (parenthesized-prefix) append
+    head pitch>> (display-pitch) pitch>lilypond append
     head marks>> (accidental-sign) append
     head marks>> (marks>lilypond) append ;
 
@@ -309,9 +365,12 @@ staff-names [ f ] initialize
 
 :: (note>lilypond) ( event -- string )
     event pitch>> (display-pitch) :> pitch
-    event marks>> (ottava-prefix)
+    event marks>> (rehearsal-prefix)
+    event marks>> (ottava-prefix) append
     event marks>> (tempo-prefix) append
+    event marks>> f (parenthesized-prefix) append
     event (cue-prefix) append
+    event marks>> (notehead-tweak) append
     pitch pitch>lilypond append
     event marks>> (accidental-sign) append
     event duration>> (duration>lilypond) append
@@ -320,11 +379,16 @@ staff-names [ f ] initialize
 
 :: (grace>lilypond) ( event -- string )
     event marks>> "grace" find-mark value>> :> kind
-    event marks>> (ottava-prefix)
-    kind "acciaccatura" = "\\acciaccatura" "\\grace" ? append
+    event marks>> (rehearsal-prefix)
+    event marks>> (ottava-prefix) append
+    kind {
+        { "acciaccatura" [ "\\acciaccatura" ] }
+        { "appoggiatura" [ "\\appoggiatura" ] }
+        [ drop "\\grace" ]
+    } case append
     " { " append
     event clone dup marks>>
-    [ kind>> { "grace" "ottava-start" "ottava-end" "metronome" } member? not ]
+    [ kind>> { "grace" "ottava-start" "ottava-end" "metronome" "rehearsal" } member? not ]
     filter >>marks (note>lilypond) append
     " }" append ;
 
@@ -348,7 +412,8 @@ staff-names [ f ] initialize
     ] if ;
 
 :: (chord>lilypond) ( event -- string )
-    event marks>> (ottava-prefix)
+    event marks>> (rehearsal-prefix)
+    event marks>> (ottava-prefix) append
     event marks>> (tempo-prefix) append
     event (cue-prefix) append "<" append
     event heads>> [ (head>lilypond) ] map " " join append
@@ -358,7 +423,8 @@ staff-names [ f ] initialize
     event marks>> (marks>lilypond) append ;
 
 :: (rest>lilypond) ( event -- string )
-    event marks>> (ottava-prefix)
+    event marks>> (rehearsal-prefix)
+    event marks>> (ottava-prefix) append
     event marks>> (tempo-prefix) append
     event spacer-event? "s" "r" ? append
     event duration>> (duration>lilypond) append
@@ -500,7 +566,7 @@ DEFER: (last-clef-change)
 
 ! A bar that compresses into a multi-measure rest: one
 ! unmarked rest filling the meter in force, no jump sign
-! at its tail (a tempo or rehearsal-text mark rides on
+! at its tail (a tempo or rehearsal mark rides on
 ! the rest, so the empty-marks test breaks the run there
 ! too), and not the pickup bar. A key, meter or clef
 ! change or a head jump sign at its head does not break
@@ -896,13 +962,16 @@ DEFER: (item-voices)
 
 ! The \with block of a staff-group: a plain group keeps the
 ! instrumentName form above byte-identical; an ensemble
-! group declares only its system start delimiter
+! group declares its system start delimiter
 ! (bracket/brace, or SystemStartBar for none), overriding
 ! the context default so delimiter and barline connection
-! (the StaffGroup/ChoirStaff kind) stay independent. The
-! ensemble name is not engraved: as instrumentName it
-! would collide with the part names it bundles; it serves
-! part extraction and the MusicXML group-name.
+! (the StaffGroup/ChoirStaff kind) stay independent, and
+! its name, when set, as a bold section label in the
+! instrumentName slot: LilyPond sets a group context's
+! instrument name outside the bracket, clear of the part
+! names inside, so the section label and the part names
+! do not collide. An unnamed ensemble group renders
+! byte-identically to before.
 :: (group-with>lilypond) ( group -- string )
     group ensemble-group? [
         " \\with { systemStartDelimiter = #'"
@@ -912,7 +981,13 @@ DEFER: (item-voices)
             { f [ "SystemStartBar" ] }
             [ drop "ensemble delimiter is not bracket, brace or f"
               throw ]
-        } case append " }" append
+        } case append
+        group name>> [
+            swap
+            " instrumentName = \\markup { \\bold \""
+            append swap (escape-text) append "\" }" append
+        ] when*
+        " }" append
     ] [ group (instrument>lilypond) ] if ;
 
 :: (staff>lilypond/inner)
@@ -940,13 +1015,17 @@ DEFER: (item-voices)
     ! Stem direction prints only inside a named
     ! (cross-staff) group, where a crossed voice meets
     ! the staff's own voices; elsewhere output is
-    ! byte-identical to before. (The lyric branch below
-    ! re-derives stems for explicit voices from the raw
-    ! music and does not use this prefix.)
+    ! byte-identical to before. Rest direction follows
+    ! the stem there, or LilyPond cannot resolve rest
+    ! collisions between the crossed and resident voices.
+    ! (The lyric branch below re-derives stems for
+    ! explicit voices from the raw music and does not
+    ! use this prefix.)
     staff voices>> raw-voices zip [| pair |
         pair first stem>> {
-            { "up" [ "\\stemUp " ] }
-            { "down" [ "\\stemDown " ] }
+            { "up" [ "\\stemUp \\override Rest.direction = #UP " ] }
+            { "down"
+              [ "\\stemDown \\override Rest.direction = #DOWN " ] }
             [ drop "" ]
         } case name [ ] [ drop "" ] if pair second append
     ] map :> voices
@@ -961,8 +1040,13 @@ DEFER: (item-voices)
                 index number>string append (lyrics>lilypond)
             ] if
         ] map-index [ empty? not ] filter :> lyric-lines
-        "<< " contexts " " join append " " append
-        lyric-lines " " join append " >>" append
+        ! Lyrics contexts are siblings after the staff,
+        ! not children of it: nested inside \new Staff,
+        ! LilyPond hoists them below every following staff
+        ! of an ensemble (a song's verses landed under the
+        ! piano instead of between voice and piano).
+        "<< " contexts " " join append " >>" append
+        " " lyric-lines " " join append
     ] [
         voices length 1 = [
             "{ " voices first append " }" append
@@ -970,8 +1054,9 @@ DEFER: (item-voices)
             "<< { " voices first append " }" append
             voices rest [ " \\\\ { " swap append " }" append ]
             map concat append " >>" append
-        ] if
-    ] if " }" append staff-prefix swap append ;
+        ] if ""
+    ] if :> suffix :> body
+    staff-prefix body append " }" append suffix append ;
 
 :: (staff>lilypond)
     ( staff name prefix context initial time-union inherited key

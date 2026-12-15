@@ -27,9 +27,25 @@ WAV by the standard library and encoded to MP3 with ffmpeg when
 available; without ffmpeg the WAV is embedded as-is (still
 playable in Safari, just larger).  Fence options:
 ``factor-music tempo=60`` sets quarter-note beats per minute
-(default 72), ``audio=off`` suppresses the player;
-``factor-music-analysis tunings=triadic,septimal`` restricts the
-tables compared (default all four).
+(default 72), ``audio=off`` suppresses the player and
+``staff=off`` suppresses the staff image and ABC (audio only).
+``bars=FROM-TO`` excerpts bar containers FROM..TO-1 (0-based,
+TO exclusive; the pickup bar is 0) from every voice, carrying
+the key/time/clef state in force at FROM into the first excerpt
+bar; standing dynamics and technique marks before FROM are not
+carried.  ``tuning=septimal`` re-resolves every ratio under
+that table (score-retune) and labels the player, with its
+analysis row; ``anchor=BAR:PITCH`` (with ``tuning=``) instead
+re-anchors the table at PITCH (a pitch word such as ``c4``)
+from excerpt bar BAR (score-retune/anchored).
+``compare=triadic,fifth-chain,septimal,meantone`` renders the
+staff once and embeds one labelled player plus one analysis
+row per table, all from a single Factor run, so the same
+excerpt can be heard under each table; ``anchored=septimal@2:c4``
+adds one more player/row for that table re-anchored at the
+pitch from excerpt bar 2.  ``factor-music-analysis
+tunings=triadic,septimal`` restricts the tables compared
+(default all four) and also accepts ``bars=``.
 
 Usage:
     python3 tools/factor-music-md.py INPUT.md [-o OUTPUT.html]
@@ -37,7 +53,10 @@ Usage:
 
 A fenced block whose info string is ``factor-music`` contains Factor
 code that must leave exactly one score (music.notation.model score)
-on the stack and must not print.  The code runs with these
+on the stack.  Output printed while the block runs (for
+example an example file's verification verdicts when it is
+loaded with run-file) is discarded; only the projections after
+the block are read.  The code runs with these
 vocabularies already imported:
 
     arrays io kernel make music.notation music.notation.abc
@@ -89,11 +108,13 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 FACTOR_PRELUDE = """\
-USING: accessors arrays io kernel make math music.notation
-       music.notation.abc music.notation.analysis
-       music.notation.lilypond music.notation.midi
-       music.notation.model music.notation.pitches
-       music.notation.tuning parser sequences vocabs words ;
+USING: accessors arrays assocs hashtables io kernel make
+       math math.parser
+       music.notation music.notation.abc
+       music.notation.analysis music.notation.lilypond
+       music.notation.midi music.notation.model
+       music.notation.pitches music.notation.tuning parser
+       sequences vocabs words ;
 IN: markdown-music-block
 
 :: md-events. ( score -- )
@@ -106,26 +127,100 @@ IN: markdown-music-block
         velocity number>string append " " append
         program number>string append print ] each ;
 
+:: (md-analysis-row.) ( label analysis -- )
+    label write "\t" write
+    analysis sonorities>> length number>string write "\t" write
+    analysis exact-triads>> number>string write "/" write
+    analysis triads>> number>string write "\t" write
+    analysis exact-sevenths>> number>string write "/" write
+    analysis sevenths>> number>string write "\t" write
+    analysis mean-deviation>> >float number>string write "\t" write
+    analysis max-deviation>> >float number>string print ;
+
 :: md-analysis. ( score names -- )
-    names [| name | score name analyze-tuning :> a
-        name write "\t" write
-        a sonorities>> length number>string write "\t" write
-        a exact-triads>> number>string write "/" write
-        a triads>> number>string write "\t" write
-        a exact-sevenths>> number>string write "/" write
-        a sevenths>> number>string write "\t" write
-        a mean-deviation>> >float number>string write "\t" write
-        a max-deviation>> >float number>string print ] each ;
+    names [| name |
+        name score name analyze-tuning (md-analysis-row.)
+    ] each ;
+
+! One compared table: its analysis row, the events marker,
+! then the performance events of the score retuned to it, so
+! the player and the numbers describe the same ratios.
+:: md-tuning. ( score name -- )
+    name score name analyze-tuning (md-analysis-row.)
+    "<<<factor-music-events>>>" print
+    score name score-retune md-events. ;
+
+:: md-tuning-anchored. ( score name label bar anchor -- )
+    bar anchor 2array 1array >hashtable :> anchors
+    label score name anchors analyze-tuning/anchored
+    (md-analysis-row.)
+    "<<<factor-music-events>>>" print
+    score name anchors score-retune/anchored md-events. ;
+
+! Excerpt support for bars=FROM-TO: slice every voice's bar
+! containers, carrying the key/time/clef state in force at
+! FROM into the first excerpt bar (a bar attribute the excerpt
+! bar already carries wins).  Jump markers are not carried:
+! they would restart a repeat plan inside the excerpt.
+:: (md-attribute-state) ( bars from -- assoc )
+    H{ } clone :> state
+    0 from bars subseq [ attributes>> dup [
+        [| key value |
+            { "key" "time" "clef" } key member? [
+                value key state set-at
+            ] when
+        ] assoc-each
+    ] [ drop ] if ] each state ;
+
+:: (md-slice-voice) ( voice from to -- voice' )
+    from to voice bars>> subseq [ clone ] map >array :> bars
+    from 0 > bars empty? not and [
+        voice bars>> from (md-attribute-state) :> state
+        state assoc-empty? not [
+            bars first :> first-bar
+            first-bar attributes>> [ clone ]
+            [ H{ } clone ] if* :> attrs
+            state [| key value |
+                key attrs at [ value key attrs set-at ] unless
+            ] assoc-each
+            attrs first-bar attributes<<
+        ] when
+    ] when
+    voice clone bars >>bars ;
+
+DEFER: (md-slice-item)
+
+:: (md-slice-item) ( item from to -- item' )
+    item staff-group? [
+        item clone
+        item staves>> [ from to (md-slice-item) ] map >array
+        >>staves
+    ] [
+        item clone
+        item voices>> [ from to (md-slice-voice) ] map >array
+        >>voices
+    ] if ;
+
+:: md-excerpt ( score from to -- score' )
+    score score-voices first bars>> length :> count
+    from 0 >= to from > and to count <= and
+    [ "bars= range out of bounds" throw ] unless
+    score clone :> result
+    from 0 > [ f result partial<< ] when
+    score staves>> [ from to (md-slice-item) ] map >array
+    result staves<< result ;
 """
 
+START_MARKER = "<<<factor-music-start>>>"
 ABC_MARKER = "<<<factor-music-abc>>>"
 EVENTS_MARKER = "<<<factor-music-events>>>"
+TUNING_MARKER = "<<<factor-music-tuning>>>"
 DEFAULT_TEMPO = 72.0
 DEFAULT_TUNINGS = ("triadic", "fifth-chain", "septimal", "meantone")
 
 LILYPOND_TEMPLATE = """\
 \\version "2.24.4"
-\\paper { indent = 0\\mm line-width = 170\\mm }
+\\paper { indent = 0\\mm line-width = 170\\mm %s }
 \\score {
 %s
 \\layout { }
@@ -152,6 +247,10 @@ code { font-family: ui-monospace, Menlo, monospace; }
   font-size: 0.85em; }
 figure.factor-music audio { display: block; margin: 0.6em auto 0;
   max-width: 100%; }
+.factor-music-players p { margin: 0.5em 0; }
+.factor-music-players span { font-family: -apple-system,
+  "Hiragino Sans", sans-serif; font-size: 0.9em; color: #444; }
+.factor-music-players audio { margin-top: 0.2em; }
 table.factor-music-analysis { border-collapse: collapse;
   margin: 1em auto; font-size: 0.9em; }
 table.factor-music-analysis th, table.factor-music-analysis td {
@@ -208,31 +307,122 @@ def _run_factor(program):
     return proc.stdout
 
 
-def run_factor_block(code):
-    """Evaluate one DSL block.
+# --- fence options -----------------------------------------------------
+# tempo/audio/staff are presentation; bars/tuning/anchor/compare/
+# anchored select the excerpt and the table(s) it is heard under.
+# Options are validated here, before any Factor code is generated
+# from them, so a fence can only name a known table, a bar range
+# and a pitch word.
 
-    Return (lilypond_text, abc_text, events) where events is a
-    list of (onset_beats, frequency_hz, beats, velocity, program)
-    from the MIDI performance layer (dynamics, ornaments,
-    fermata/breath timing, swing and string-technique program
-    applied), frequencies at the score's exact ratios anchored
-    so A4 sounds at the score reference (default 440 Hz).
+PITCH_WORD_RE = re.compile(r"^[a-g](?:is|es)?[0-9]$")
+
+
+def _parse_bars(value):
+    match = re.fullmatch(r"(\d+)-(\d+)", value or "")
+    if not match or int(match.group(2)) <= int(match.group(1)):
+        raise BlockError(f"bars= must be FROM-TO with TO > FROM, "
+                         f"got {value!r}")
+    return int(match.group(1)), int(match.group(2))
+
+
+def _parse_anchor(value):
+    match = re.fullmatch(r"(\d+):([a-z0-9]+)", value or "")
+    if not match or not PITCH_WORD_RE.match(match.group(2)):
+        raise BlockError(f"anchor must be BAR:PITCH (e.g. 2:c4), "
+                         f"got {value!r}")
+    return int(match.group(1)), match.group(2)
+
+
+def _check_tuning(name):
+    if name not in DEFAULT_TUNINGS:
+        raise BlockError(
+            f"unknown tuning {name!r} "
+            f"(known: {', '.join(DEFAULT_TUNINGS)})")
+    return name
+
+
+def music_options(options):
+    """Fence options -> validated dict for a factor-music block."""
+    options = options or {}
+    compare = None
+    if "compare" in options:
+        compare = [_check_tuning(name) for name in
+                   options["compare"].split(",") if name]
+        if not compare or len(set(compare)) != len(compare):
+            raise BlockError("compare= must list distinct tunings")
+    tuning = options.get("tuning")
+    if tuning is not None:
+        _check_tuning(tuning)
+        if compare:
+            raise BlockError("tuning= and compare= cannot combine")
+    anchor = None
+    if "anchor" in options:
+        if not tuning:
+            raise BlockError("anchor= needs tuning=")
+        anchor = _parse_anchor(options["anchor"])
+    anchored = None
+    if "anchored" in options:
+        if not compare:
+            raise BlockError("anchored= needs compare=")
+        name, sep, rest = options["anchored"].partition("@")
+        if not sep:
+            raise BlockError("anchored= must be NAME@BAR:PITCH, "
+                             f"got {options['anchored']!r}")
+        _check_tuning(name)
+        if name not in compare:
+            raise BlockError(f"anchored= table {name!r} is not in "
+                             "compare=")
+        bar, pitch = _parse_anchor(rest)
+        anchored = (name, bar, pitch)
+    return {
+        "tempo": float(options.get("tempo", DEFAULT_TEMPO)),
+        "audio": options.get("audio", "on") != "off",
+        "staff": options.get("staff", "on") != "off",
+        "bars": (_parse_bars(options["bars"])
+                 if "bars" in options else None),
+        "tuning": tuning, "anchor": anchor,
+        "compare": compare, "anchored": anchored}
+
+
+def _excerpt_factor(opts):
+    if not opts["bars"]:
+        return ""
+    start, end = opts["bars"]
+    return f"{start} {end} md-excerpt\n"
+
+
+def _tuning_specs(opts):
+    """[(label, factor_call)] per player, or [] for a plain block.
+
+    The call consumes a dup of the (excerpted) score and prints
+    the analysis row, the events marker and the events.
     """
-    program = (FACTOR_PRELUDE + code.rstrip() + "\n"
-               'dup score? [ "block must leave a score" throw ] unless\n'
-               "dup >lilypond print\n"
-               f'"{ABC_MARKER}" print\n'
-               "dup >abc print\n"
-               f'"{EVENTS_MARKER}" print\n'
-               "md-events.\n")
-    out = _run_factor(program)
-    head, sep, rest = out.partition(ABC_MARKER + "\n")
-    abc, sep2, events_text = rest.partition(EVENTS_MARKER + "\n")
-    if not sep or not sep2:
-        raise BlockError("Factor output missing markers "
-                         "(block must not print)")
+    specs = []
+    if opts["compare"]:
+        for name in opts["compare"]:
+            specs.append((name, f'dup "{name}" md-tuning.\n'))
+        if opts["anchored"]:
+            name, bar, pitch = opts["anchored"]
+            label = f"{name}（{pitch} に再錨定）"
+            specs.append((label,
+                          f'dup "{name}" "{label}" {bar} {pitch} '
+                          "md-tuning-anchored.\n"))
+    elif opts["tuning"]:
+        name = opts["tuning"]
+        if opts["anchor"]:
+            bar, pitch = opts["anchor"]
+            label = f"{name}（{pitch} に再錨定）"
+            specs.append((label,
+                          f'dup "{name}" "{label}" {bar} {pitch} '
+                          "md-tuning-anchored.\n"))
+        else:
+            specs.append((name, f'dup "{name}" md-tuning.\n'))
+    return specs
+
+
+def _parse_events(lines):
     events = []
-    for line in events_text.splitlines():
+    for line in lines:
         if line.strip():
             fields = line.split()
             onset, freq, beats = fields[:3]
@@ -240,31 +430,106 @@ def run_factor_block(code):
             program = int(fields[4]) if len(fields) > 4 else 0
             events.append((float(onset), float(freq), float(beats),
                            velocity, program))
-    return head.strip(), abc.strip(), events
+    return events
 
 
-def run_analysis_block(code, tunings=DEFAULT_TUNINGS):
+def _parse_analysis_row(line):
+    name, sonorities, triads, sevenths, mean, worst = \
+        line.split("\t")
+    return {"name": name, "sonorities": int(sonorities),
+            "triads": triads, "sevenths": sevenths,
+            "mean": float(mean), "max": float(worst)}
+
+
+def run_factor_block(code, options=None):
+    """Evaluate one DSL block.
+
+    Return (lilypond_text, abc_text, entries): the staff/ABC
+    projections of the (possibly excerpted) score -- empty
+    strings when staff=off -- and one entry per player, each
+    {"name": label or None, "analysis": row or None, "events":
+    [(onset_beats, frequency_hz, beats, velocity, program)]}
+    from the MIDI performance layer (dynamics, ornaments,
+    fermata/breath timing, swing and string-technique program
+    applied), frequencies at the exact ratios of the entry's
+    tuning table anchored so A4 sounds at the score reference
+    (default 440 Hz).  A plain block has one unnamed entry; a
+    tuning=/compare= block has one entry per table, with the
+    analysis row computed from the same retuned excerpt.
+    Output the block itself prints (an example file's verdicts)
+    precedes the start marker and is discarded.
+    """
+    opts = music_options(options)
+    specs = _tuning_specs(opts)
+    program = [FACTOR_PRELUDE, code.rstrip() + "\n",
+               'dup score? [ "block must leave a score" throw ] '
+               "unless\n",
+               _excerpt_factor(opts),
+               f'"{START_MARKER}" print\n']
+    if opts["staff"]:
+        program += ["dup >lilypond print\n",
+                    f'"{ABC_MARKER}" print\n',
+                    "dup >abc print\n"]
+    if specs:
+        for _label, call in specs:
+            program += [f'"{TUNING_MARKER}" print\n', call]
+    else:
+        program += [f'"{EVENTS_MARKER}" print\n', "dup md-events.\n"]
+    program.append("drop\n")
+    out = _run_factor("".join(program))
+    _discarded, sep, rest = out.rpartition(START_MARKER + "\n")
+    if not sep:
+        raise BlockError("Factor output missing markers")
+    lilypond_lines, abc_lines = [], []
+    entries = []
+    section = "lilypond" if opts["staff"] else None
+    for line in rest.splitlines():
+        if line == ABC_MARKER:
+            section = "abc"
+        elif line == TUNING_MARKER:
+            entries.append({"name": None, "analysis": None,
+                            "events": []})
+            section = "analysis"
+        elif line == EVENTS_MARKER:
+            if not entries:
+                entries.append({"name": None, "analysis": None,
+                                "events": []})
+            section = "events"
+        elif section == "lilypond":
+            lilypond_lines.append(line)
+        elif section == "abc":
+            abc_lines.append(line)
+        elif section == "analysis" and "\t" in line:
+            row = _parse_analysis_row(line)
+            entries[-1]["name"] = row["name"]
+            entries[-1]["analysis"] = row
+        elif section == "events":
+            entries[-1]["events"].extend(_parse_events([line]))
+    if len(entries) != max(len(specs), 1):
+        raise BlockError("Factor output incomplete "
+                         f"({len(entries)} player(s))")
+    return ("\n".join(lilypond_lines).strip(),
+            "\n".join(abc_lines).strip(), entries)
+
+
+def run_analysis_block(code, tunings=DEFAULT_TUNINGS, options=None):
     """Evaluate a score block; return one dict per tuning table."""
+    for name in tunings:
+        _check_tuning(name)
+    opts = music_options(options)
     names = " ".join(f'"{name}"' for name in tunings)
     program = (FACTOR_PRELUDE + code.rstrip() + "\n"
-               'dup score? [ "block must leave a score" throw ] unless\n'
-               f"{{ {names} }} md-analysis.\n")
-    rows = []
-    for line in _run_factor(program).splitlines():
-        # A block may load an example file that prints its own
-        # verdicts; only TSV rows for requested tables count.
-        if "\t" not in line or \
-                line.split("\t")[0] not in tunings:
-            continue
-        name, sonorities, triads, sevenths, mean, worst = \
-            line.split("\t")
-        rows.append({
-            "name": name, "sonorities": int(sonorities),
-            "triads": triads, "sevenths": sevenths,
-            "mean": float(mean), "max": float(worst)})
-    if len(rows) != len(tunings):
-        raise BlockError("analysis output incomplete "
-                         "(block must not print)")
+               'dup score? [ "block must leave a score" throw ] '
+               "unless\n"
+               + _excerpt_factor(opts)
+               + f'"{START_MARKER}" print\n'
+               + f"{{ {names} }} md-analysis.\n")
+    out = _run_factor(program)
+    _discarded, sep, rest = out.rpartition(START_MARKER + "\n")
+    rows = [_parse_analysis_row(line)
+            for line in rest.splitlines() if "\t" in line]
+    if not sep or len(rows) != len(tunings):
+        raise BlockError("analysis output incomplete")
     return rows
 
 
@@ -353,11 +618,38 @@ def encode_audio(events, tempo=DEFAULT_TEMPO):
     return proc.stdout, "audio/mpeg"
 
 
+def _hoist_paper(lilypond_text):
+    """(paper contents, rest): lift a top-level \\paper block.
+
+    A score with a paper slot makes >lilypond emit
+    \\paper { ... } before the music; inside the template's
+    \\score that is an error, so the contents move into the
+    template's own \\paper (after the defaults, so a score's
+    indent for instrument names wins).
+    """
+    match = re.search(r"\\paper\s*\{", lilypond_text)
+    if not match:
+        return "", lilypond_text
+    depth = 0
+    for index in range(match.end() - 1, len(lilypond_text)):
+        if lilypond_text[index] == "{":
+            depth += 1
+        elif lilypond_text[index] == "}":
+            depth -= 1
+            if depth == 0:
+                contents = lilypond_text[match.end():index]
+                rest = (lilypond_text[:match.start()]
+                        + lilypond_text[index + 1:])
+                return contents.strip(), rest.strip()
+    return "", lilypond_text
+
+
 def render_staff_png(lilypond_text):
     """LilyPond text -> cropped PNG bytes."""
+    paper, music = _hoist_paper(lilypond_text)
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / "staff.ly"
-        src.write_text(LILYPOND_TEMPLATE % lilypond_text,
+        src.write_text(LILYPOND_TEMPLATE % (paper, music),
                        encoding="utf-8")
         proc = subprocess.run(
             [lilypond_bin(), "-fpng", "-dcrop", "-dresolution=250",
@@ -383,37 +675,8 @@ def parse_options(info):
     return parts[0], options
 
 
-def block_html(code, lineno, options=None):
-    """HTML for one factor-music block; raises BlockError."""
-    options = options or {}
-    lilypond_text, abc_text, events = run_factor_block(code)
-    png = render_staff_png(lilypond_text)
-    b64 = base64.b64encode(png).decode("ascii")
-    audio = ""
-    if options.get("audio", "on") != "off" and events:
-        tempo = float(options.get("tempo", DEFAULT_TEMPO))
-        data, mime = encode_audio(events, tempo)
-        audio_b64 = base64.b64encode(data).decode("ascii")
-        audio = (f'<audio controls preload="metadata" '
-                 f'src="data:{mime};base64,{audio_b64}"></audio>\n')
-    return (
-        '<figure class="factor-music">\n'
-        f'<img alt="楽譜（{lineno}行目のブロック）" '
-        f'src="data:image/png;base64,{b64}">\n'
-        + audio +
-        "<details><summary>ABC</summary>\n"
-        f"<pre><code>{html.escape(abc_text)}</code></pre></details>\n"
-        "<details><summary>Factor DSL（原本）</summary>\n"
-        f"<pre><code>{html.escape(code.rstrip())}</code></pre>"
-        "</details>\n</figure>")
-
-
-def analysis_html(code, lineno, options=None):
-    """HTML table + verdict for one factor-music-analysis block."""
-    options = options or {}
-    tunings = tuple(options.get(
-        "tunings", ",".join(DEFAULT_TUNINGS)).split(","))
-    rows = run_analysis_block(code, tunings)
+def _analysis_table_html(rows):
+    """Analysis table + mechanical verdict for tuning rows."""
     body = "".join(
         f"<tr><td>{html.escape(row['name'])}</td>"
         f"<td>{row['sonorities']}</td><td>{row['triads']}</td>"
@@ -429,14 +692,72 @@ def analysis_html(code, lineno, options=None):
         f"最も多いのは {best_triads['name']} "
         f"（{best_triads['triads']}）である。")
     return (
-        '<figure class="factor-music">\n'
         '<table class="factor-music-analysis">\n'
         "<tr><th>調律表</th><th>同時音</th><th>三和音 完全/全体</th>"
         "<th>七の和音 完全/全体</th><th>平均偏差（セント）</th>"
         "<th>最大偏差（セント）</th></tr>\n"
         + body + "\n</table>\n"
-        f"<figcaption>{html.escape(verdict)}</figcaption>\n"
+        f"<figcaption>{html.escape(verdict)}</figcaption>\n")
+
+
+def _player_html(entry, tempo):
+    data, mime = encode_audio(entry["events"], tempo)
+    audio_b64 = base64.b64encode(data).decode("ascii")
+    audio = (f'<audio controls preload="metadata" '
+             f'src="data:{mime};base64,{audio_b64}"></audio>')
+    if entry["name"]:
+        return (f"<p><span>{html.escape(entry['name'])}</span>\n"
+                f"{audio}</p>\n")
+    return audio + "\n"
+
+
+def block_html(code, lineno, options=None):
+    """HTML for one factor-music block; raises BlockError."""
+    opts = music_options(options)
+    lilypond_text, abc_text, entries = \
+        run_factor_block(code, options)
+    parts = ['<figure class="factor-music">\n']
+    if opts["staff"]:
+        png = render_staff_png(lilypond_text)
+        b64 = base64.b64encode(png).decode("ascii")
+        parts.append(
+            f'<img alt="楽譜（{lineno}行目のブロック）" '
+            f'src="data:image/png;base64,{b64}">\n')
+    rows = [entry["analysis"] for entry in entries
+            if entry["analysis"]]
+    if rows:
+        parts.append(_analysis_table_html(rows))
+    if opts["audio"]:
+        players = "".join(
+            _player_html(entry, opts["tempo"])
+            for entry in entries if entry["events"])
+        if players:
+            if any(entry["name"] for entry in entries):
+                players = ('<div class="factor-music-players">\n'
+                           + players + "</div>\n")
+            parts.append(players)
+    if opts["staff"]:
+        parts.append(
+            "<details><summary>ABC</summary>\n"
+            f"<pre><code>{html.escape(abc_text)}</code></pre>"
+            "</details>\n")
+    parts.append(
         "<details><summary>Factor DSL（原本）</summary>\n"
+        f"<pre><code>{html.escape(code.rstrip())}</code></pre>"
+        "</details>\n</figure>")
+    return "".join(parts)
+
+
+def analysis_html(code, lineno, options=None):
+    """HTML table + verdict for one factor-music-analysis block."""
+    options = options or {}
+    tunings = tuple(options.get(
+        "tunings", ",".join(DEFAULT_TUNINGS)).split(","))
+    rows = run_analysis_block(code, tunings, options)
+    return (
+        '<figure class="factor-music">\n'
+        + _analysis_table_html(rows)
+        + "<details><summary>Factor DSL（原本）</summary>\n"
         f"<pre><code>{html.escape(code.rstrip())}</code></pre>"
         "</details>\n</figure>")
 

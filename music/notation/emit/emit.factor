@@ -192,6 +192,8 @@ CONSTANT: mark-words
        { "ottava-end" "ottava-end" }
        { "forced-accidental" "forced-accidental" }
        { "cautionary-accidental" "cautionary-accidental" }
+       { "parenthesized-accidental"
+         "parenthesized-accidental" }
        { "pp" "pp" } { "p" "piano" } { "mp" "mp" }
        { "mf" "mf" } { "f" "forte" } { "ff" "ff" }
        { "sfz" "sfz" }
@@ -220,6 +222,23 @@ CONSTANT: mark-words
                 { "appoggiatura" [ "appoggiatura" ] }
                 [ "unknown grace kind cannot be emitted" throw ]
             } case ] }
+        { [ kind "rehearsal" = ]
+          [ mark placement>>
+            [ "rehearsal placement cannot be emitted" throw ]
+            when
+            mark value>> dup valid-rehearsal-value?
+            [ "rehearsal value cannot be emitted" throw ]
+            unless
+            [ (literal) " rehearsal-mark" append ]
+            [ "rehearsal" ] if* ] }
+        { [ kind "notehead" = ]
+          [ mark placement>>
+            [ "notehead placement cannot be emitted" throw ]
+            when
+            mark value>> valid-notehead?
+            [ "notehead value cannot be emitted" throw ]
+            unless
+            mark value>> (literal) " notehead" append ] }
         { [ kind "fingering" = ]
           [ mark placement>>
             [ "fingering placement cannot be emitted" throw ]

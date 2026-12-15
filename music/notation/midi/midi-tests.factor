@@ -583,6 +583,20 @@ unit-test
 [ [ c4 q breath , d4 , e4 , ] voice one-voice-score
   score>performance-events [ first ] map ] unit-test
 
+! a following rest absorbs the breath gap: an eighth
+! rest covers it whole, a 32nd rest leaves 1/8 beat
+{ { 0 3/2 } }
+[ [ c4 q breath , r e , d4 q , ] voice one-voice-score
+  score>performance-events [ first ] map ] unit-test
+{ { 0 5/4 } }
+[ [ c4 q breath , r 1/32 dur , d4 q , ] voice
+  one-voice-score score>performance-events [ first ] map ]
+unit-test
+{ { 0 3/2 } }
+[ [ c4 q breath , spacer e , d4 q , ] voice
+  one-voice-score score>performance-events [ first ] map ]
+unit-test
+
 ! phrase slur velocity arc: ends 80, midpoint +8
 { { 80 86 88 86 80 } }
 [ [ c4 q phrase-slur-start , d4 , e4 , f4 ,

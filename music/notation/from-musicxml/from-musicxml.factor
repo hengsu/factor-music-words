@@ -56,6 +56,17 @@
 !   syllables duplicated on several heads collapse to
 !   one, and elision, extra text elements and lyric
 !   print/placement attributes are ignored;
+! - rehearsal directions read back as rehearsal marks
+!   (a numeric label as an integer, an empty one as the
+!   automatic mark; an automatic mark exports as its
+!   computed letter, so it returns explicit);
+!   accidental parentheses="yes" and cautionary="yes"
+!   read back as the distinct parenthesized-accidental
+!   and cautionary-accidental marks, combining when both
+!   attributes are present; a notehead element reads
+!   back as a notehead mark (x, diamond, normal, and
+!   diamond with a technical/harmonic element as
+!   harmonic; other notehead values are ignored);
 ! - tempo directions read back as tempo marks: a
 !   metronome element (or a bare sound tempo, as a
 !   quarter-note metronome), rit./accel./a tempo words,
@@ -295,8 +306,9 @@ TUPLE: part-info name measures voices voice-order staves ;
 ! Pending direction marks for an event: exact voice, then
 ! staff wildcard, voice wildcard, global. A wedge stop
 ! followed by a dynamic in the same batch is dropped (the
-! dynamic closes the hairpin, as in the model); otherwise
-! it becomes cresc-end/dim-end from the open wedge kind.
+! dynamic closes the hairpin, as in the model); a stop
+! after the dynamic is an explicit end and becomes
+! cresc-end/dim-end from the open wedge kind.
 :: (take-pending) ( state staff voice -- marks )
     state "pending" (state-get) :> pending
     staff voice (voice-key)
@@ -305,15 +317,16 @@ TUPLE: part-info name measures voices voice-order staves ;
     [| key | key pending at [ >array ] [ { } ] if*
              V{ } clone key pending set-at ]
     map concat :> marks
-    marks [ kind>> dynamic-kinds member? ] any? :> dynamic?
-    marks [| mark |
+    marks [| mark index |
         mark kind>> "wedge-stop" = [
-            dynamic? [ f ] [
+            marks index 1 + tail
+            [ kind>> dynamic-kinds member? ] any?
+            [ f ] [
                 mark value>> "crescendo" = "cresc-end" "dim-end" ?
                 <mark>
             ] if
         ] [ mark ] if
-    ] map sift ;
+    ] map-index sift ;
 
 ! --- attributes ---
 
@@ -543,7 +556,12 @@ CONSTANT: tempo-words
                 { [ name "words" = ]
                   [ ] }
                 { [ name "rehearsal" = ]
-                  [ "text" el children>string "above" mark boa
+                  [ el children>string :> label
+                    label empty? [ f ] [
+                        label string>number dup integer?
+                        [ ] [ drop label ] if
+                    ] if :> value
+                    "rehearsal" value f mark boa
                     state key rot (add-pending) ] }
                 [ ]
             } cond
@@ -713,14 +731,23 @@ CONSTANT: ornament-names
     ] assoc-each
     pending clear-assoc ;
 
-! Accidental mark for a pitch, or f: cautionary when the
-! element says so, forced when an accidental prints where
-! key signature plus bar memory already imply the alter.
-:: (accidental-mark) ( state staff pitch note -- mark/f )
+! Accidental marks for a pitch: cautionary and
+! parenthesized when the element's attributes say so
+! (the two are distinct and combine), else forced when
+! an accidental prints where key signature plus bar
+! memory already imply the alter.
+:: (accidental-marks) ( state staff pitch note -- marks )
     note "accidental" (child) [
-        "cautionary" attr "yes" = [
-            "cautionary-accidental" <mark>
-        ] [
+        :> accidental
+        { } :> marks!
+        accidental "cautionary" attr "yes" = [
+            marks "cautionary-accidental" <mark> suffix marks!
+        ] when
+        accidental "parentheses" attr "yes" = [
+            marks "parenthesized-accidental" <mark> suffix
+            marks!
+        ] when
+        marks empty? [
             staff number>string ":" append
             pitch step>> number>string append :> mem-key
             mem-key state "acc-memory" (state-get) at [
@@ -729,8 +756,26 @@ CONSTANT: ornament-names
                 pitch pitch-letter of 0 or
             ] if* :> expected
             pitch pitch-alter expected =
-            [ "forced-accidental" <mark> ] [ f ] if
-        ] if
+            [ "forced-accidental" <mark> 1array ] [ { } ] if
+        ] [ marks ] if
+    ] [ { } ] if* ;
+
+! Notehead mark for a note, or f: x, diamond and normal
+! read back directly, diamond with a technical/harmonic
+! element as harmonic; other notehead values (slash,
+! cross, ...) have no model kind and are ignored.
+:: (notehead-mark) ( note -- mark/f )
+    note "notehead" (child-text) [
+        :> kind
+        kind { "x" "diamond" "normal" } member? [
+            kind "diamond" =
+            note "notations" tags-named
+            [ "technical" tags-named
+              [ "harmonic" (child) ] map sift empty? not ]
+            map [ ] any? and
+            [ "harmonic" ] [ kind ] if
+            "notehead" swap <mark-value>
+        ] [ f ] if
     ] [ f ] if* ;
 
 :: (remember-accidental) ( state staff pitch -- )
@@ -815,15 +860,15 @@ CONSTANT: ornament-names
     pitch-el [
         chord-el [ state (apply-acc-pending) ] unless
         state key pitch-el (note-pitch) :> pitch
-        state staff pitch tag (accidental-mark) :> acc-mark
+        state staff pitch tag (accidental-marks) :> acc-marks
         state staff pitch (remember-accidental)
         grace-el [
             "grace" grace-el "slash" attr "yes" =
             [ "acciaccatura" ] [ f ] if <mark-value>
         ] [ f ] if :> gmark
         tag "cue" (child) [ "cue" <mark> ] [ f ] if :> cmark
-        pending nmarks append bmarks append
-        acc-mark [ suffix ] when*
+        pending nmarks append bmarks append acc-marks append
+        tag (notehead-mark) [ suffix ] when*
         gmark [ suffix ] when*
         cmark [ suffix ] when*
         tag (lyric-marks) append :> marks
@@ -982,7 +1027,8 @@ CONSTANT: ornament-names
             head marks>> [ lyric-mark? not ] filter >>marks
         ] map :> heads'
         heads' first marks>> [| mark |
-            mark kind>> "tie" = not
+            mark kind>> { "tie" "notehead"
+                "parenthesized-accidental" } member? not
             heads' [ marks>> mark swap member? ] all? and
         ] filter :> common
         common empty? lyrics empty? and [ event ] [

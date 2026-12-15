@@ -418,3 +418,22 @@ unit-test
   program "make-ensemble-group" contains?
   program run-emitted >lilypond original >lilypond = ]
 unit-test
+
+! rehearsal, parenthesized accidental and notehead
+! marks emit and rebuild (automatic and explicit)
+{ t t t t }
+[| | [ c4 q rehearsal , fis4 q parenthesized-accidental ,
+       g4 q "x" notehead , barline ,
+       a4 q 12 rehearsal-mark ,
+       [ c5 "harmonic" notehead , e5 , ] cmn-raw chord h ,
+       b4 q "B" rehearsal-mark "normal" notehead , ]
+     voice 1array treble-staff "Flute" named
+     [ e4 w , ] voice 1array treble-staff "Oboe" named
+     2array bracket-group "Strings" named
+     1array <score> :> original
+     original score>factor-program :> program
+     program "rehearsal ," contains?
+     program "12 rehearsal-mark" contains?
+     program "\"x\" notehead" contains?
+     program run-emitted >lilypond original >lilypond = ]
+unit-test

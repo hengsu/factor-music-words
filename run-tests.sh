@@ -102,6 +102,17 @@ if command -v python3 >/dev/null 2>&1; then
     done
 fi
 
+# The correspondence table must match its generator data.
+if command -v python3 >/dev/null 2>&1 && [ -f tools/correspondence.py ]; then
+    if python3 tools/correspondence.py |
+       diff -q - CORRESPONDENCE.md >/dev/null; then
+        echo "ok   correspondence regeneration (no diff)"
+    else
+        echo "FAIL correspondence regeneration (differs from generator)"
+        failed=$((failed + 1))
+    fi
+fi
+
 # Lean proofs: each file must check with no sorryAx and at least
 # one audited theorem (zero "depends on axioms" lines means the
 # axiom audit silently did not run).  TuningTable imports

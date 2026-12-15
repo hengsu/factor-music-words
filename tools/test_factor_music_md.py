@@ -67,7 +67,8 @@ class ConvertTest(unittest.TestCase):
                 md, "run_factor_block",
                 return_value=("\\new Staff { c''8 }",
                               "X:1\nM:9/16\nK:C\nc",
-                              [(0.0, 261.63, 1.0)])), \
+                              [{"name": None, "analysis": None,
+                                "events": [(0.0, 261.63, 1.0)]}])), \
              mock.patch.object(md, "encode_audio",
                                return_value=(b"MP3fake",
                                              "audio/mpeg")), \
@@ -88,11 +89,12 @@ class ConvertTest(unittest.TestCase):
         text = ("前文\n\n```factor-music\nbad\n```\n\n"
                 "```factor-music\ngood\n```\n\n後文\n")
 
-        def fake_run(code):
+        def fake_run(code, options=None):
             if "bad" in code:
                 raise md.BlockError("Factor failed:\nno such word")
             return ("\\new Staff { }", "X:1\nK:C\nc",
-                    [(0.0, 261.63, 1.0)])
+                    [{"name": None, "analysis": None,
+                      "events": [(0.0, 261.63, 1.0)]}])
 
         with mock.patch.object(md, "run_factor_block", fake_run), \
              mock.patch.object(md, "render_staff_png",
@@ -108,7 +110,8 @@ class ConvertTest(unittest.TestCase):
         with mock.patch.object(
                 md, "run_factor_block",
                 return_value=("\\new Staff { }", "X:1\nK:C\nc",
-                              [(0.0, 261.63, 1.0)])), \
+                              [{"name": None, "analysis": None,
+                                "events": [(0.0, 261.63, 1.0)]}])), \
              mock.patch.object(md, "encode_audio",
                                return_value=(b"MP3fake",
                                              "audio/mpeg")), \
@@ -136,7 +139,8 @@ class OptionsAndAudioTest(unittest.TestCase):
         with mock.patch.object(
                 md, "run_factor_block",
                 return_value=("\\new Staff { }", "X:1\nK:C\nc",
-                              [(0.0, 261.63, 1.0)])), \
+                              [{"name": None, "analysis": None,
+                                "events": [(0.0, 261.63, 1.0)]}])), \
              mock.patch.object(md, "render_staff_png",
                                return_value=b"\x89PNGfake"):
             document, errors = md.convert(
@@ -168,6 +172,73 @@ class OptionsAndAudioTest(unittest.TestCase):
         self.assertIn("平均偏差が最小なのは septimal", document)
 
 
+class HoistPaperTest(unittest.TestCase):
+    def test_paper_block_moves_out_of_score(self):
+        paper, music = md._hoist_paper(
+            '\\header { title = "x" }\n'
+            "\\paper { indent = 32\\mm }\n"
+            "\\new Staff { c'4 }")
+        self.assertEqual(paper, "indent = 32\\mm")
+        self.assertNotIn("\\paper", music)
+        self.assertIn("\\new Staff", music)
+
+    def test_no_paper_block(self):
+        paper, music = md._hoist_paper("\\new Staff { c'4 }")
+        self.assertEqual(paper, "")
+        self.assertEqual(music, "\\new Staff { c'4 }")
+
+
+class CompareOptionsTest(unittest.TestCase):
+    def test_compare_block_labels_players_and_table(self):
+        rows = [
+            {"name": name, "sonorities": 1, "triads": "0/0",
+             "sevenths": "1/1", "mean": mean, "max": 0.0}
+            for name, mean in (("triadic", 0.0),
+                               ("fifth-chain", 8.13))]
+        entries = [{"name": row["name"], "analysis": row,
+                    "events": [(0.0, 264.0, 4.0)]}
+                   for row in rows]
+        with mock.patch.object(
+                md, "run_factor_block",
+                return_value=("", "", entries)), \
+             mock.patch.object(md, "encode_audio",
+                               return_value=(b"MP3fake",
+                                             "audio/mpeg")):
+            document, errors = md.convert(
+                "```factor-music staff=off "
+                "compare=triadic,fifth-chain\nx\n```")
+        self.assertEqual(errors, [])
+        self.assertEqual(document.count("<audio controls"), 2)
+        self.assertIn("<span>triadic</span>", document)
+        self.assertIn("<span>fifth-chain</span>", document)
+        self.assertIn("平均偏差が最小なのは triadic", document)
+        self.assertNotIn("<img", document)  # staff=off
+
+    def test_invalid_options_are_block_errors(self):
+        for options in ({"compare": "triadic,nope"},
+                        {"compare": "triadic,triadic"},
+                        {"tuning": "nope"},
+                        {"tuning": "triadic",
+                         "compare": "septimal"},
+                        {"anchor": "0:c4"},
+                        {"tuning": "septimal", "anchor": "c4"},
+                        {"tuning": "septimal",
+                         "anchor": "0:xyz9"},
+                        {"compare": "triadic",
+                         "anchored": "septimal@0:c4"},
+                        {"bars": "3-3"}, {"bars": "x-y"}):
+            with self.assertRaises(md.BlockError, msg=str(options)):
+                md.music_options(options)
+
+    def test_music_options_parses_excerpt_and_anchor(self):
+        opts = md.music_options(
+            {"bars": "8-17", "compare": "septimal,meantone",
+             "anchored": "septimal@2:c4", "tempo": "96"})
+        self.assertEqual(opts["bars"], (8, 17))
+        self.assertEqual(opts["anchored"], ("septimal", 2, "c4"))
+        self.assertEqual(opts["tempo"], 96.0)
+
+
 class IntegrationTest(unittest.TestCase):
     def test_real_block_9_16(self):
         try:
@@ -178,8 +249,9 @@ class IntegrationTest(unittest.TestCase):
         code = ("[ c5 e , g4 s , barline , g4 q. , d5 e , g4 s , ] "
                 "voice 1array treble-staff 1array <score> "
                 "{ 9 16 } >>time 3/16 pickup")
-        lilypond_text, abc_text, events = \
+        lilypond_text, abc_text, entries = \
             md.run_factor_block(code)
+        events = entries[0]["events"]
         self.assertTrue(events)
         # First event c5 at exact ratio 2 over C4: A4 anchor
         # 5/3, so 440 * 2 / (5/3) = 528 Hz.
@@ -192,6 +264,60 @@ class IntegrationTest(unittest.TestCase):
         self.assertIn("M:9/16", abc_text)
         png = md.render_staff_png(lilypond_text)
         self.assertTrue(png.startswith(b"\x89PNG"))
+
+    def test_real_compare_excerpt_and_anchor(self):
+        try:
+            md.factor_bin()
+        except md.BlockError:
+            self.skipTest("factor not available")
+        # C-E-G-Bb whole-note chord, then a second bar the
+        # excerpt must drop.  Under a C tonic the Bb is the
+        # harmonic seventh 7/4 in triadic/septimal and 9/5 in
+        # fifth-chain, so Bb/C frequency ratios prove the
+        # retuned ratios reach the performance events.
+        code = ("[ [ c4 , e4 , g4 , bes4 , ] cmn-raw chord w , "
+                "barline , d4 w , ] voice 1array treble-staff "
+                "1array <score> c4 >>tonic { 4 4 } >>time")
+        _ly, _abc, entries = md.run_factor_block(
+            code, {"bars": "0-1", "staff": "off",
+                   "compare": "triadic,fifth-chain,septimal",
+                   "anchored": "septimal@0:c4"})
+        self.assertEqual(
+            [entry["name"] for entry in entries],
+            ["triadic", "fifth-chain", "septimal",
+             "septimal（c4 に再錨定）"])
+        ratios = []
+        for entry in entries:
+            freqs = sorted(event[1] for event in entry["events"])
+            self.assertEqual(len(freqs), 4)  # second bar dropped
+            ratios.append(freqs[-1] / freqs[0])
+        self.assertAlmostEqual(ratios[0], 7 / 4, places=9)
+        self.assertAlmostEqual(ratios[1], 9 / 5, places=9)
+        self.assertAlmostEqual(ratios[2], 7 / 4, places=9)
+        self.assertEqual(entries[0]["analysis"]["sevenths"], "1/1")
+        self.assertEqual(entries[1]["analysis"]["sevenths"], "0/1")
+
+    def test_real_anchored_dominant_seventh(self):
+        try:
+            md.factor_bin()
+        except md.BlockError:
+            self.skipTest("factor not available")
+        # The same C7 spelling under an F tonic: home-anchored
+        # septimal leaves Bb a septimal comma high (16/9 over
+        # C), re-anchoring at c4 closes it as 7/4 (4:5:6:7).
+        code = ("[ [ c4 , e4 , g4 , bes4 , ] cmn-raw chord w , ] "
+                "voice 1array treble-staff 1array <score> "
+                "f4 >>tonic { 4 4 } >>time")
+        _ly, _abc, entries = md.run_factor_block(
+            code, {"staff": "off", "compare": "septimal",
+                   "anchored": "septimal@0:c4"})
+        home, anchored = entries
+        for entry, expected in ((home, 16 / 9), (anchored, 7 / 4)):
+            freqs = sorted(event[1] for event in entry["events"])
+            self.assertAlmostEqual(freqs[-1] / freqs[0], expected,
+                                   places=9)
+        self.assertEqual(home["analysis"]["sevenths"], "0/1")
+        self.assertEqual(anchored["analysis"]["sevenths"], "1/1")
 
 
 if __name__ == "__main__":

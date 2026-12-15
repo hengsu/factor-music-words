@@ -220,3 +220,26 @@ unit-test
   [ "name=\"Flute\"" swap subseq? ]
   [ "name=\"Oboe\"" swap subseq? ]
   [ "Winds" swap subseq? not ] tri ] unit-test
+
+! rehearsal marks as [P:label], automatic counted per
+! voice; the importer skips them, notes survive
+{ t t t }
+[ [ c4 q rehearsal , d4 q rehearsal ,
+    e4 q 12 rehearsal-mark , f4 q , ] voice
+  one-voice-score >abc
+  dup "[P:A] C2" swap subseq?
+  swap dup "[P:B] D2" swap subseq?
+  swap "[P:12] E2" swap subseq? ] unit-test
+
+{ 4 }
+[ [ c4 q rehearsal , d4 q , e4 q , f4 q , ] voice
+  one-voice-score >abc abc>score
+  first first length ] unit-test
+
+! parenthesized accidental prints like cautionary (the
+! distinction is lost); notehead changes are dropped
+{ t t }
+[ [ fis4 q parenthesized-accidental , g4 q "x" notehead , ]
+  voice one-voice-score >abc
+  dup "(^F)2" swap subseq?
+  swap "G2" swap subseq? ] unit-test

@@ -14,7 +14,14 @@
 ! bar-local memory per exact step, reset at barlines -- so a
 ! note carries an accidental only when its alter differs from
 ! the effective one, or when forced/cautionary marks demand
-! it (cautionary in parentheses). Chords, tuplets (nested
+! it (cautionary and parenthesized both in parentheses:
+! ABC has one parenthesized form, so the distinction
+! between them is lost). Rehearsal marks render as
+! [P:label] inline part fields (an automatic mark
+! writes its computed letter, counted per voice; the
+! importer skips [P:...], so the mark itself does not
+! survive a round trip, the notes do). Notehead changes
+! have no ABC form and are dropped. Chords, tuplets (nested
 ! tuplets flattened to one marker with the combined scale),
 ! rests (spacer = x), ties, grace notes ({..}, {/..} for an
 ! acciaccatura), repeats with first/second endings, and
@@ -54,7 +61,9 @@
 ! Documented losses. ABC has no just-intonation ratio,
 ! tuning table, reference pitch, opus, paper block, pickup
 ! declaration (the first bar is simply short), stem
-! direction, or staff grouping: voices flatten to V:1..n.
+! direction, or staff grouping: voices flatten to V:1..n
+! and an ensemble section name is dropped with the
+! grouping (part names survive as name=).
 ! A quarter-tone (half-integer) alter cannot be spelled and
 ! throws rather than rounding. A plain repeat played other
 ! than twice, a volta with other than two endings or an
@@ -81,7 +90,8 @@ IN: music.notation.abc
 ! Rendering state for one voice: the key/meter/clef in force
 ! and the bar-local accidental memory (step -> alter).
 TUPLE: abc-state key time clef memory id staff-index
-       group-indices group-clefs unions bar-index ;
+       group-indices group-clefs unions bar-index
+       rehearsal-count ;
 
 ! Score-wide declarations collected by bar index: key and
 ! meter and jump signs govern every voice, clef governs the
@@ -153,7 +163,9 @@ TUPLE: abc-unions key time jumps clefs ;
     alter integer? alter abs 2 <= and
     [ "alter outside -2..2 in half steps; ABC export "
       "cannot spell it" append throw ] unless
-    marks "cautionary-accidental" has-mark? :> cautionary?
+    marks "cautionary-accidental" has-mark?
+    marks "parenthesized-accidental" has-mark? or
+    :> cautionary?
     cautionary?
     marks "forced-accidental" has-mark? or
     alter state pitch (effective-alter) = not or :> show?
@@ -190,8 +202,17 @@ TUPLE: abc-unions key time jumps clefs ;
     "/" append duration denominator number>string append
     "=" append bpm number>string append "]" append ;
 
-:: (mark>abc) ( mark -- string )
+:: (mark>abc) ( mark st -- string )
     mark kind>> :> kind
+    kind "rehearsal" = [
+        mark value>> rehearsal-label [
+            st rehearsal-count>> auto-rehearsal-label
+            st dup rehearsal-count>> 1 +
+            >>rehearsal-count drop
+        ] unless*
+        "[P:" swap (field-text)
+        "]" "" replace "[" "" replace append "] " append
+    ] [
     kind "metronome" = [ mark (metronome>abc) ] [
     kind "fingering" = [
         "!" mark value>> number>string append "!" append
@@ -229,10 +250,10 @@ TUPLE: abc-unions key time jumps clefs ;
                 { "a-tempo" "\"^a tempo\"" }
             } at "" or
         ] if
-    ] if ] if ;
+    ] if ] if ] if ;
 
-: (decorations>abc) ( marks -- string )
-    [ (mark>abc) ] map "" join ;
+:: (decorations>abc) ( marks st -- string )
+    marks [ st (mark>abc) ] map "" join ;
 
 PRIVATE>
 
@@ -242,7 +263,7 @@ DEFER: (event>abc)
 DEFER: (events>abc)
 
 :: (note>abc) ( event state -- string )
-    event marks>> (decorations>abc)
+    event marks>> state (decorations>abc)
     event pitch>> event marks>> state (pitch>abc) append
     event duration>> (length>abc) append
     event marks>> "tie" has-mark? [ "-" append ] when ;
@@ -254,7 +275,7 @@ DEFER: (events>abc)
     event heads>>
     [ marks>> "tie" has-mark? event-tied? or ] map :> tied
     tied [ ] all? tied empty? not and :> all-tied?
-    event marks>> (decorations>abc) "[" append
+    event marks>> state (decorations>abc) "[" append
     event heads>> tied zip [| pair |
         pair first pitch>> pair first marks>> state (pitch>abc)
         pair second all-tied? not and [ "-" append ] when
@@ -263,7 +284,7 @@ DEFER: (events>abc)
     all-tied? [ "-" append ] when ;
 
 :: (rest>abc) ( event state -- string )
-    event marks>> (decorations>abc)
+    event marks>> state (decorations>abc)
     event spacer-event? "x" "z" ? append
     event duration>> (length>abc) append ;
 
@@ -707,7 +728,7 @@ DEFER: (lyric-events>abc)
     entry second :> clef
     entry third :> staff-index
     score score-key score time>> clef H{ } clone
-    id staff-index 3 entry nth 4 entry nth unions 0
+    id staff-index 3 entry nth 4 entry nth unions 0 0
     abc-state boa :> state
     voice bars>> [| bar index |
         bar index id staff-index state unions (bar>abc)

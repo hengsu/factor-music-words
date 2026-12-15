@@ -130,9 +130,12 @@
 !   both match. down-bow adds 8 velocity, up-bow
 !   subtracts 4.
 ! - breath inserts breath-gap (1/4 beat) of silence in
-!   its voice after the marked event; later onsets in
-!   that voice shift, other voices do not (an
-!   ensemble-wide pause is a fermata).
+!   its voice after the marked event; a following rest
+!   (or cue span) in the same voice absorbs the gap, so
+!   a breath taken in written silence does not shift
+!   the voice against the ensemble, and only the
+!   unabsorbed remainder delays later onsets in that
+!   voice (an ensemble-wide pause is a fermata).
 ! - A phrase slur shapes velocity in an arc: +phrase-arc
 !   (8) at the span's midpoint, 0 at its ends, sine
 !   shaped over the span's onsets. Nested phrase slurs
@@ -220,7 +223,7 @@ TUPLE: perf-state
     onset notes pending velocity hairpin hairpins pedals
     fermatas voice performance? repeats? tempos key keys
     score factor pizz? muted? technique? phrase-starts
-    phrases ;
+    phrases breath ;
 
 CONSTANT: channel-pool
     { 0 1 2 3 4 5 6 7 8 10 11 12 13 14 15 }
@@ -326,7 +329,7 @@ DEFER: (item-voices)
     0 V{ } clone H{ } clone default-velocity f
     V{ } clone V{ } clone V{ } clone index performance? t
     V{ } clone score score-key score voice (voice-keys)
-    score factor f f f V{ } clone V{ } clone
+    score factor f f f V{ } clone V{ } clone 0
     perf-state boa ;
 
 : (clamp-velocity) ( velocity -- velocity' ) 1 127 clamp ;
@@ -616,21 +619,37 @@ DEFER: (item-voices)
 
 DEFER: (perf-events)
 
-! A breath mark inserts silence in this voice after the
-! marked event: the walk clock advances by breath-gap.
+! A breath mark queues breath-gap of silence in this
+! voice after the marked event. A following rest or cue
+! span absorbs the queued gap (the breath is taken in
+! written silence); a pitched event first flushes any
+! unabsorbed remainder into the walk clock.
 :: (breath-after) ( state marks -- )
     state performance?>> marks "breath" has-mark? and [
-        state state onset>> breath-gap + >>onset drop
+        state state breath>> breath-gap + >>breath drop
     ] when ;
+
+! Written silence counts toward the queued gap: the
+! rest still advances its full written length, and only
+! the gap beyond it remains queued for the next note.
+:: (breath-absorb) ( state beats -- beats )
+    state state breath>> beats - 0 max >>breath drop
+    beats ;
+
+:: (breath-flush) ( state -- )
+    state dup onset>> state breath>> + >>onset
+    0 >>breath drop ;
 
 :: (perf-event) ( state event scale -- )
     {
         { [ event grace-event? ] [ ] }
         { [ event cue-event? ]
-          [ event scale (beats) :> beats
+          [ event scale (beats) state swap (breath-absorb)
+            :> beats
             state state onset>> beats + >>onset drop ] }
         { [ event note-event? ]
-          [ event scale (beats) :> beats
+          [ state (breath-flush)
+            event scale (beats) :> beats
             state event marks>> beats (process-marks)
             state event marks>>
             event marks>> "fermata" has-mark?
@@ -641,7 +660,8 @@ DEFER: (perf-events)
             state state onset>> beats + >>onset drop
             state event marks>> (breath-after) ] }
         { [ event chord-event? ]
-          [ event scale (beats) :> beats
+          [ state (breath-flush)
+            event scale (beats) :> beats
             event marks>>
             event heads>> [ marks>> ] map concat append :> marks
             state marks beats (process-marks)
@@ -667,8 +687,9 @@ DEFER: (perf-events)
             state state onset>> beats + >>onset drop
             state marks (breath-after) ] }
         { [ event rest-event? ]
-          [ event scale (beats) :> beats
+          [ event scale (beats) :> beats!
             state event marks>> beats (process-marks)
+            state beats (breath-absorb) beats!
             state state onset>> beats + >>onset drop
             state event marks>> (breath-after) ] }
         { [ event tuplet-group? ]

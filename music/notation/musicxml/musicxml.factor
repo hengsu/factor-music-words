@@ -49,6 +49,16 @@
 ! The exact interval ratio is not in MusicXML; the
 ! importer re-derives it from the spelling.
 !
+! Rehearsal marks become rehearsal directions above the
+! staff (an automatic mark writes its computed letter,
+! A, B, C, ... per voice, so the file always carries
+! explicit text). A parenthesized accidental writes
+! parentheses="yes" on the accidental element, distinct
+! from cautionary="yes"; the two combine. A notehead
+! change writes a notehead element (x, diamond, normal;
+! harmonic as diamond plus a technical/harmonic element,
+! the MusicXML spelling of a harmonic head).
+!
 ! Repeat-sections become repeat/ending barlines. They should
 ! start at a bar boundary (fold-repeats and repeat-volta
 ! authored as a whole bar do); a repeat starting mid-bar is
@@ -420,6 +430,7 @@ DEFER: (item>parts)
     H{ } clone "ottava" state set-at
     H{ } clone "wedge" state set-at
     H{ } clone "tempo-target" state set-at
+    H{ } clone "rehearsal" state set-at
     score score-key key-fifths (key-alters) "key-alters" state set-at
     score score-key "key" state set-at
     score time>> "time" state set-at
@@ -552,6 +563,17 @@ CONSTANT: beat-units
         { [ kind "ottava-end" = ]
           [ 0 vctx (voice-key) ctx "ottava" (state-at) set-at
             ctx vctx 0 (ottava-direction) ] }
+        { [ kind "rehearsal" = ]
+          [ mark value>> rehearsal-label [
+                "rehearsal" swap (escape) (el)
+            ] [
+                ctx "rehearsal" (state-at)
+                vctx (voice-key) of 0 or :> n
+                n 1 + vctx (voice-key)
+                ctx "rehearsal" (state-at) set-at
+                "rehearsal" n auto-rehearsal-label (el)
+            ] if* :> inner
+            ctx vctx "above" inner (direction>xml) ] }
         { [ kind "text" = ]
           [ ctx vctx mark placement>> "below" = "below" "above" ?
             "words" mark value>> (escape) (el) (direction>xml) ] }
@@ -583,13 +605,22 @@ CONSTANT: beat-units
         [ "" ]
     } cond ;
 
+! Hairpin-end directions print after the event's other
+! directions: a wedge stop before a dynamic reads as the
+! dynamic closing the hairpin, so an explicit end sharing
+! the event with a dynamic must follow it to round-trip.
 :: (directions>xml) ( ctx vctx marks -- string )
-    marks [| mark | ctx vctx mark (mark-direction) ] map "" join ;
+    marks [| mark |
+        mark kind>> { "cresc-end" "dim-end" } member?
+        ctx vctx mark (mark-direction) 2array
+    ] map dup [ first not ] filter [ second ] map
+    swap [ first ] filter [ second ] map append "" join ;
 
 ! --- accidentals ---
 ! Display when the alter differs from the bar memory (key
-! signature by default), or when forced/cautionary. Memory is
-! per staff and exact step, reset each measure.
+! signature by default), or when forced, cautionary or
+! parenthesized. Memory is per staff and exact step,
+! reset each measure.
 
 :: (accidental-key) ( ctx vctx pitch -- string )
     ctx vctx (current-staff) number>string ":" append
@@ -597,7 +628,8 @@ CONSTANT: beat-units
 
 :: (accidental-display?) ( ctx vctx pitch marks -- ? )
     marks "forced-accidental" has-mark?
-    marks "cautionary-accidental" has-mark? or [
+    marks "cautionary-accidental" has-mark? or
+    marks "parenthesized-accidental" has-mark? or [
         t
     ] [
         ctx "accidentals" (state-at)
@@ -628,7 +660,10 @@ CONSTANT: accidental-names
         pitch pitch-alter accidental-names at [
             "<accidental"
             marks "cautionary-accidental" has-mark? [
-                " cautionary=\"yes\" parentheses=\"yes\"" append
+                " cautionary=\"yes\"" append
+            ] when
+            marks "parenthesized-accidental" has-mark? [
+                " parentheses=\"yes\"" append
             ] when
             ">" append swap append "</accidental>" append
         ] [ "alter outside -2..2 in half steps" throw ] if*
@@ -703,7 +738,10 @@ CONSTANT: accidental-names
     marks "fingering" find-mark :> fingering
     marks "down-bow" has-mark? :> down?
     marks "up-bow" has-mark? :> up?
-    fingering down? or up? or [
+    marks "notehead" find-mark [
+        value>> "harmonic" =
+    ] [ f ] if* :> harmonic?
+    fingering down? or up? or harmonic? or [
         out "<technical>" append out!
         fingering [
             out "<fingering>" append
@@ -712,6 +750,9 @@ CONSTANT: accidental-names
         ] when
         down? [ out "<down-bow/>" append out! ] when
         up? [ out "<up-bow/>" append out! ] when
+        harmonic? [
+            out "<harmonic><natural/></harmonic>" append out!
+        ] when
         out "</technical>" append out!
     ] when
     out marks (articulations>xml) append out!
@@ -807,6 +848,14 @@ CONSTANT: accidental-names
     out vctx tuplets>> (time-modification>xml) append out!
     vctx voice>> stem>> :> stem
     stem [ out "stem" stem (el) append out! ] when
+    marks "notehead" find-mark [
+        value>> :> head-kind
+        head-kind valid-notehead? [
+            out "notehead"
+            head-kind "harmonic" = "diamond" head-kind ?
+            (el) append out!
+        ] when
+    ] when*
     out "staff" ctx vctx (current-staff) (num-el) append out!
     out marks (beam>xml) append out!
     out marks vctx tuplets>> stop? start?

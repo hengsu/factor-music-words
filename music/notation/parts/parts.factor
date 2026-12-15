@@ -29,10 +29,16 @@
 !
 ! Score-wide declarations survive extraction even when
 ! another part declared them: meter changes and jump
-! signs (bar attributes) and tempo marks (metronome,
-! ritardando/accelerando spans, a tempo) are merged into
-! the part's first voice at their bars, so the part keeps
-! the performance plan and tempo line of the score.
+! signs (bar attributes), tempo marks (metronome,
+! ritardando/accelerando spans, a tempo) and rehearsal
+! marks are merged into the part's first voice at their
+! bars, so the part keeps the performance plan, tempo
+! line and rehearsal letters of the score. A rehearsal
+! mark lands on the same event index of its bar when
+! that event can carry it, else the bar's first
+! note/chord/rest; a bar already carrying one (the
+! declaring part itself) is left alone, and rest
+! compression breaks at the marked rest.
 ! Extracting one voice also merges its staff's key and
 ! clef changes from the sibling voices. Key changes of
 ! other staves do not carry over: they belong to those
@@ -184,6 +190,52 @@ DEFER: (strip-staff-changes)
         ] each-index
     ] each found ;
 
+! Rehearsal marks by bar: { { bar event-index value } ... }
+! from the top-level events of every voice, the first
+! declaration at a bar winning. Marks inside
+! repeat-sections or tuplets are not collected.
+:: (score-rehearsal-marks) ( score -- triples )
+    { } :> found!
+    score score-voices [| voice |
+        voice bars>> [| bar index |
+            bar events>> [| event event-index |
+                event dup note-event? swap chord-event? or
+                event rest-event? or [
+                    event marks>> "rehearsal" find-mark [
+                        :> mark
+                        found [ first index = ] any? [
+                            found index event-index
+                            mark value>> 3array suffix found!
+                        ] unless
+                    ] when*
+                ] when
+            ] each-index
+        ] each-index
+    ] each found ;
+
+! Attach a rehearsal mark to the event-index-th event of
+! a bar when it is a note/chord/rest, else to the first
+! such event; a bar without one keeps no mark.
+:: (bar-with-rehearsal-mark) ( bar event-index value -- bar' )
+    event-index :> index!
+    index bar events>> ?nth :> target
+    target dup note-event? swap chord-event? or
+    target rest-event? or not [
+        bar events>> [| event |
+            event dup note-event? swap chord-event? or
+            event rest-event? or
+        ] find drop index!
+    ] when
+    index [
+        bar events>> [| event event-index |
+            event-index index = [
+                event clone event marks>>
+                "rehearsal" value f mark boa suffix >>marks
+            ] [ event ] if
+        ] map-index :> events
+        bar clone events >>events
+    ] [ bar ] if ;
+
 ! Attach a tempo mark to the first note/chord/rest of a
 ! bar; a bar without one (empty, or a repeat-section
 ! alone) keeps no mark.
@@ -208,6 +260,7 @@ DEFER: (strip-staff-changes)
     score (score-time-changes) :> times
     score score-jump-markers :> jumps
     score (score-tempo-marks) :> tempos
+    score (score-rehearsal-marks) :> rehearsals
     voice bars>> [| bar index |
         bar :> bar'!
         index times at :> time
@@ -223,6 +276,17 @@ DEFER: (strip-staff-changes)
         [| kind |
             kind bar' bar-jump-markers member? [
                 bar' kind bar-with-jump-marker bar'!
+            ] unless
+        ] each
+        rehearsals [ first index = ] filter [| triple |
+            bar' events>> [| event |
+                event dup note-event? swap chord-event? or
+                event rest-event? or [
+                    event marks>> "rehearsal" has-mark?
+                ] [ f ] if
+            ] any? [
+                bar' triple second triple third
+                (bar-with-rehearsal-mark) bar'!
             ] unless
         ] each
         tempos [ first index = ] filter [| triple |
@@ -566,7 +630,21 @@ DEFER: (cue-copy)
             span [
                 t cued!
                 onset dur + onset!
-                label? [ span cue-name (cue-label) ] [ span ] if
+                label? [ span cue-name (cue-label) ]
+                [ span ] if :> filled
+                ! A rehearsal mark on the replaced rest
+                ! moves to the first cue event, so the
+                ! part keeps its rehearsal letters.
+                event marks>> "rehearsal" find-mark [
+                    :> mark
+                    filled [| cue-event index |
+                        index 0 = [
+                            cue-event clone
+                            cue-event marks>> mark suffix
+                            >>marks
+                        ] [ cue-event ] if
+                    ] map-index
+                ] [ filled ] if*
             ] [ onset dur + onset! event 1array ] if
         ] [ onset dur + onset! event 1array ] if
     ] map concat :> events
@@ -589,7 +667,8 @@ DEFER: (item-replace-first-voice)
 ! Fill cue spans in the first voice of the part score
 ! from the first voice of the cue score, bar by bar. The
 ! name label appears on the first cue run and again after
-! any bar without cues.
+! any bar without cues. A rehearsal mark on a replaced
+! rest moves to the first cue event of the span.
 ! The interval cue copies move by so they print at the
 ! part's written pitch for the cue line's concert pitch:
 ! cue transposition minus part transposition (identity

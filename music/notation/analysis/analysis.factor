@@ -142,32 +142,56 @@ retune-anchors [ f ] initialize
         [ drop f ] [ supremum anchors at ] if
     ] [ f ] if ;
 
-:: (retune-voice) ( voice -- voice' )
+! The tonic a transposing staff resolves under: the concert
+! tonic (or anchor) shifted back by the transposition
+! interval, spelling and ratio alike, so a written degree
+! takes the table ratio of that degree over the written
+! tonic and the interval then lands it on the same concert
+! degree over the concert tonic.  Resolving written pitches
+! under the concert tonic instead would re-read the written
+! key as altered degrees of the concert key (a clarinet in
+! A's written G, the dominant of written C, would take the
+! harmonic-seventh degree over concert A and sound a
+! septimal comma flat of the strings' E).  The interval
+! itself is copied unchanged: it is the fixed
+! written-to-concert factor, and with the written tonic
+! derived from it the written tonic note sounds exactly at
+! the concert tonic under every table.
+:: (written-tonic) ( tonic interval/f -- pitch )
+    interval/f [
+        tonic step>> interval/f dstep>> -
+        tonic semi>> interval/f dsemi>> -
+        tonic ratio>> interval/f ratio>> / pitch boa
+    ] [ tonic ] if ;
+
+:: (retune-voice) ( voice home interval/f -- voice' )
     voice clone
     voice bars>> [| bar index |
-        index (anchor-at) :> anchor
-        anchor [ anchor [ bar (retune-bar) ] with-tonic ]
-        [ bar (retune-bar) ] if
+        index (anchor-at) [ home ] unless* interval/f
+        (written-tonic) [ bar (retune-bar) ] with-tonic
     ] map-index >array >>bars ;
 
-! The transposition interval is copied unchanged: it is a
-! fixed written-to-concert factor, not a pitch, so a
-! transposing staff's concert ratios move with the retuned
-! written ratios exactly as sounding defines them.
 : (clone-transposition) ( interval/f -- interval/f' )
     [ clone ] [ f ] if* ;
 
 DEFER: (retune-item)
 
-:: (retune-item) ( item -- item' )
+! A staff-group's transposition is inherited by the staves
+! inside it that declare none of their own, as sounding
+! defines it; the effective interval is what the voices
+! resolve under.
+:: (retune-item) ( item home inherited/f -- item' )
+    item transposition>> [ inherited/f ] unless* :> interval/f
     item staff-group? [
         item clone
-        item staves>> [ (retune-item) ] map >array >>staves
+        item staves>> [ home interval/f (retune-item) ]
+        map >array >>staves
         item transposition>> (clone-transposition)
         >>transposition
     ] [
         item clone
-        item voices>> [ (retune-voice) ] map >array >>voices
+        item voices>> [ home interval/f (retune-voice) ]
+        map >array >>voices
         item transposition>> (clone-transposition)
         >>transposition
     ] if ;
@@ -176,7 +200,8 @@ DEFER: (retune-item)
     score clone
     score tonic>> (respell) >>tonic
     name >>tuning-name
-    score staves>> [ (retune-item) ] map >array >>staves
+    score staves>> [ score tonic>> f (retune-item) ]
+    map >array >>staves
     score time>> [ >array ] [ f ] if* >>time ;
 
 PRIVATE>
@@ -188,8 +213,12 @@ PRIVATE>
 ! score tonic, key-change marker tonics and bar key-signature
 ! tonics all keep their spelling and take the table ratio;
 ! the tonic's own ratio is the anchor and is preserved (its
-! table degree is 1). Explicit comma deviations are dropped
-! -- see the file header. Transposition intervals, marks,
+! table degree is 1). A transposing staff resolves under
+! its written tonic -- the concert tonic shifted back by
+! the interval -- so written degrees keep their degree
+! meaning at concert pitch (see (written-tonic)). Explicit
+! comma deviations are dropped -- see the file header.
+! Transposition intervals, marks,
 ! durations and structure are copied unchanged, the
 ! tuning-name slot is set to name, and the original score is
 ! not mutated or shared with the copy.

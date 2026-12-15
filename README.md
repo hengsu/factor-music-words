@@ -85,6 +85,7 @@ music/notation/analysis/     sonority/comma analysis (IN: music.notation.analysi
 music/notation/parts/        part extraction (IN: music.notation.parts)
 TUNING-ANALYSIS.md       tuning tables and comma analysis of the four pieces
 NOTATION-DESIGN.md       design notes for the notation DSL
+CORRESPONDENCE.md        projection correspondence/loss table (generated)
 lean/NotationAlgebra.lean  interval-algebra laws proved in Lean 4 (core only)
 lean/TuningTable.lean      tuning tables as a section, proved in Lean 4
 factor/lean/lean.factor     Factor-to-Lean translator (IN: factor.lean)
@@ -114,15 +115,20 @@ examples/bach-invention1-notation.factor  Bach Invention No. 1 (BWV 772) convert
 examples/bach-chorale-notation.factor  Bach chorale BWV 244, SATB + lyrics, verified
 examples/dvorak-quartet-notation.factor  Dvorak Op. 96 quartet excerpt, verified
 examples/mozart-kv488-notation.factor  Mozart KV 488 orchestral excerpt, verified
+examples/schubert-heidenroeslein-notation.factor  Schubert Heidenroeslein D.257 complete song, verified
+examples/mendelssohn-gondellied-notation.factor  Mendelssohn Op. 19 No. 6 complete, verified
 examples/ornament-tempo-demo.factor  ornament realization + tempo map verdicts
 examples/tuning-analysis.factor  tuning tables + comma analysis report generator
 examples/lyrics-transposing-demo.factor  two lyric verses + B-flat clarinet, MATCH verdicts
 examples/part-extraction-demo.factor  soprano/alto/clarinet/flute parts, MATCH verdicts
 examples/ensemble-group-demo.factor  nested ensemble grouping, MATCH verdicts
+examples/notation-elements-demo.factor  section label, rehearsal marks, parenthesized accidental, noteheads
 tools/factor-music-md.py  Markdown + factor-music blocks -> HTML (staff image + audio + ABC + DSL)
+tools/correspondence.py  structured data + generator for CORRESPONDENCE.md
 tools/test_factor_music_md.py  tests for the Markdown music preprocessor
 examples/arietta.md       Beethoven Op.111 Arietta opening embedded in prose
 examples/tuning-embedding.md  tuning-analysis block embedded in prose
+examples/tuning-listening.md  five pieces x four tuning tables, listening comparison
 js/factor.js                (branch factor-js) subset interpreter in JavaScript
 js/index.html               (branch factor-js) self-contained browser demo page
 js/README.md                (branch factor-js) plan and status of the JS experiment
@@ -318,7 +324,11 @@ USING: music.notation music.notation.pitches
 ```
 
 The canonical form is the score model (spelling, ratio, notated
-duration, marks, voices, bars); `>lilypond` renders it as LilyPond
+duration, marks, voices, bars). What each projection keeps,
+transforms, or loses, feature by feature, is tabulated in
+`CORRESPONDENCE.md` (generated from `tools/correspondence.py`;
+that table is the single source for loss statements, and the
+paragraphs below keep only local specifics); `>lilypond` renders it as LilyPond
 text, `>musicxml` as score-partwise MusicXML 4.0 for interchange
 (a piano grand staff becomes one part with two staves), and
 `>sounding` as `{ onset-beats, ratio, beats }` events with
@@ -506,15 +516,57 @@ general delimiter/barline? form), nesting for orchestra
 sections, while a plain staff-group such as `piano-staff`
 stays one part. LilyPond engraves nested `StaffGroup` /
 `ChoirStaff` contexts with a `systemStartDelimiter`
-override (the ensemble name, declared with `named`, is not
-engraved -- it would collide with the part names);
-MusicXML keeps each part separate under nested `part-group`
-elements (`group-name`/`group-symbol`/`group-barline`) and
-the importer reads them back; ABC drops the grouping
-(voices flatten, part names survive); emit writes the
-grouping words back. The Dvorak quartet score is one
+override, and the ensemble name, declared with `named`,
+engraves as a bold section label on the group context
+(`instrumentName = \markup { \bold "Strings" }`), which
+LilyPond places clear of the part names inside the
+bracket; MusicXML keeps each part separate under nested
+`part-group` elements
+(`group-name`/`group-symbol`/`group-barline`) and the
+importer reads them back; ABC drops the grouping and the
+section name with it (voices flatten, part names
+survive); emit writes the grouping words and the name
+back. The Dvorak quartet score is one
 `bracket-group`; `examples/ensemble-group-demo.factor`
 nests winds/strings sections around a piano grand staff.
+Rehearsal marks, parenthesized accidentals and notehead
+changes are marks like the rest. `rehearsal` is the
+automatic sequence (A, B, C, ...), `"B" rehearsal-mark`
+and `12 rehearsal-mark` explicit labels, on a note,
+chord or rest (declare them in one voice, like tempo
+marks): LilyPond emits `\mark \default` or a bold
+markup label, MusicXML a `rehearsal` direction (an
+automatic mark writes its computed letter, and the
+importer reads directions back, a numeric label as an
+integer), ABC `[P:A]`/`[P:12]` inline fields (the
+importer skips them; the notes survive), emit writes
+the words back, and part extraction merges the marks
+into every part, breaking multi-measure rest
+compression at a marked rest. `parenthesized-accidental`
+prints the accidental in parentheses, distinct from
+`cautionary-accidental` (the two combine): MusicXML
+writes `parentheses="yes"` distinct from
+`cautionary="yes"` and the importer reads both back,
+LilyPond emits an `Accidental.parenthesized` override
+forcing the accidental to print (a cautionary accidental
+also prints in parentheses there, so the two look alike
+and differ in the model and MusicXML), and ABC prints
+the same parenthesized form as cautionary, losing the
+distinction. `"x" notehead`, `"diamond" notehead`,
+`"harmonic" notehead` and `"normal" notehead` change
+the head of a note or one chord head: LilyPond emits a
+`NoteHead.style` tweak (cross/diamond/harmonic/default),
+MusicXML a `notehead` element (harmonic as diamond plus
+`technical/harmonic`, read back by the importer), ABC
+drops the change, emit writes the word back, and
+sounding is unchanged -- an x head sounds its written
+pitch and a harmonic head the written pitch, not the
+harmonic partial. `validate-score` errors on a bad
+rehearsal label or notehead kind, a duplicate mark, a
+rehearsal mark on a chord head, and a notehead or
+parenthesized accidental on a chord event or rest.
+`examples/notation-elements-demo.factor` shows all of
+it on a named string section.
 Parts extract from a full score with
 `music.notation.parts`: a staff or staff-group declares
 its part name with `"Flute" named` (LilyPond
@@ -531,13 +583,13 @@ tuning, meter and pickup kept, the part name as subtitle
 print in LilyPond as counted multi-measure rests
 (`R1*4`; a key, meter or clef change or head jump sign
 prints before the run it starts, a tail jump sign, a
-tempo or rehearsal-text mark on the rest, or the pickup
+tempo or rehearsal mark on the rest, or the pickup
 bar breaks it). A transposing part stays at written
 pitch with its transposition declared and sounds at
 concert pitch. Score-wide declarations merge into the
 part even when another part declared them -- meter
-changes, jump signs and tempo marks land in its first
-voice, voices pad with whole-bar rests to the score's
+changes, jump signs, tempo marks and rehearsal marks
+land in its first voice, voices pad with whole-bar rests to the score's
 bar count, and a voice taken from a shared staff also
 merges the staff's key/clef changes from its siblings
 and goes to neutral stems. Extracting a whole group
@@ -588,7 +640,9 @@ voice's MIDI program (pizzicato 45, arco 48, con sordino 49 at
 7/8 velocity until senza sordino; unmarked voices stay on
 program 0, channel allocation matches on program as well as
 bend), down-bow/up-bow shape velocity by +8/-4, `breath`
-inserts 1/4 beat of silence in its voice, a phrase slur arcs
+queues a 1/4-beat gap in its voice, absorbed by following
+written rests or cue silence so only any unabsorbed
+remainder delays the next pitched event, a phrase slur arcs
 velocity (+8 at the midpoint), `score-swing` (2/3 triplet
 swing) delays offbeat eighths in performance only, and
 `score>midi-bytes/options` adds seeded deterministic
@@ -660,23 +714,18 @@ tuplets, ties, grace notes, repeats with endings, and
 mid-score key/meter/clef changes — verified by round-tripping
 through the `music.abc` importer (Turkish March phrase,
 46 + 46 events, in `examples/abc-roundtrip-demo.factor`).
-ABC cannot carry the exact ratios, tuning, reference pitch,
-opus, paper, pickup declaration, staff or ensemble grouping, a
-quarter-tone alter throws rather than rounding, and repeats
-ABC cannot express (other than two playings, nested) are
-written out textually with sounding events preserved.
+ABC is the lossy exchange format of the set (exact ratios
+above all); see the ABC out / ABC in columns of
+`CORRESPONDENCE.md` for the full list, including the
+quarter-tone throw and repeats written out textually with
+sounding events preserved.
 The reverse direction for MusicXML is
 `musicxml>notation-score` / `musicxml-file>notation-score`
 (`music.notation.from-musicxml`), the inverse of `>musicxml`:
-parts/staves (a multi-staff part becomes a staff-group, part-group boundaries become ensemble groups),
-voices via backup/forward, measures with implicit pickup,
-key/time/clef attributes and mid-score changes, spelling
-including quarter-tone alters, chords, spacer rests, ties,
-grace notes, tuplets, repeat barlines and endings rebuilt as
-`repeat-section`, dynamics/hairpins/articulations/slurs/
-fermata/fingering/text/pedal/ottava directions, jump signs,
-lyric syllables (verse, syllabic, text, extender)
-and header title/composer/opus are preserved. Ratios are
+spelling, voices, staves, grouping, bars, marks, lyrics,
+rehearsal marks, noteheads, transposition and header are
+preserved as far as the MusicXML in column of
+`CORRESPONDENCE.md` states. Ratios are
 re-derived, not recovered: each part's spelling resolves
 under its own initial key signature's tonic (its written
 key; fifths plus mode element, major when absent or
@@ -692,15 +741,10 @@ triplet, volta, key/time/clef changes, ottava, grace,
 spacer, dynamics, header) matches sounding, mark kinds and
 LilyPond; hand-written MuseScore-style XML (divisions 480,
 default-x, credit words) parses with harmony/print and
-unknown elements ignored. Losses: exact ratios, tuning
-choice, reference pitch, paper and plain staff-group kind beyond
-PianoStaff/StaffGroup; harmony, figured bass,
-layout, glissando and transposition are ignored (unknown elements never crash);
-beams import as manual marks; a direction attaches to the
-next event of its voice; repeat barlines are part-wide, so
-every voice gains the repeat-section; nested tuplets become
-one combined group; an event-level chord tie comes back as
-per-head ties; unpitched notes pass time only.
+unknown elements ignored. The loss list (exact ratios and
+tuning choice above all; transposition is read back, its
+ratio re-derived) is the MusicXML in column of
+`CORRESPONDENCE.md`.
 
 The authoring direction also inverts: `score>factor-program`
 (`music.notation.emit`) turns a score back into a complete
@@ -793,12 +837,11 @@ final chord is arpeggiated and stretched by the fermata;
 the written sounding stays 458), MusicXML round-trip
 MATCH on sounding, spelling and mark kinds, and emit
 round-trip MATCH with byte-identical re-emission (4,740
-bytes, 66 lines). Two gaps showed up: voice 2 changes to
-treble clef mid-bar in bar 9, where this model only heads a
-bar with a clef change (the change is placed at the bar head;
-there is no cross-staff voice), and `from-events` could not
-write a whole note or dotted half (its standard lengths now
-include both).
+bytes, 66 lines). Two gaps showed up and were closed: voice 2 changes to
+treble clef mid-bar in bar 9 (mid-bar clef changes and
+cross-staff voices were added; the change now sits at its
+exact position), and `from-events` could not write a whole
+note or dotted half (its standard lengths now include both).
 
 A third real piece validates four-part writing with lyrics:
 Bach's chorale "O Haupt voll Blut und Wunden" from the
@@ -882,6 +925,80 @@ MIDI export walks nested ensemble groups; rest
 compression also wraps the body in `\compressMMRests` so
 the counted rests actually count.
 
+A sixth real piece validates solo song: Schubert's
+"Heidenroeslein", D. 257 (Op. 3, No. 3), complete
+(`examples/schubert-heidenroeslein-notation.factor`), from
+the Mutopia edition by Ph. Raynaud (public domain, after
+Breitkopf & Haertel). A 16-bar G-major strain for voice
+and piano is repeated three times for Goethe's three
+verses; each verse has 46 syllables over 60 vocal notes
+(14 untied melisma notes), and the piano postlude carries
+appoggiaturas, staccato and second voices in both staves.
+Every pitch, onset and written duration was checked
+against a MIDI rendering of the Mutopia voices (a check
+against the edition's data, not the Breitkopf scan;
+staccato durations, dropped appoggiaturas and merged
+bar-16 unisons are accounted in the example header).
+Lyric alignment is the source limitation: the Mutopia
+lyric lines drift under modern LilyPond, so syllable
+alignment follows the OpenScore Lieder CC0 MusicXML
+transcription while the text follows Mutopia.
+Verification: sounding MATCH per part over three verses
+(voice 180, piano 396; 192 sounding events per strain,
+576 total), validate-score clean, MusicXML and emit
+round-trips MATCH including all three lyric verses,
+warning-free visually checked PDF with verses between
+voice and piano, and just-intonation MIDI (G-major
+triadic table, A4 = 440 exactly). Three gaps surfaced
+and were fixed: LilyPond projection now emits
+`\appoggiatura` distinctly, breath gaps are absorbed by
+following written rests so singer and piano stay aligned,
+and LilyPond Lyrics contexts are emitted as siblings
+after their staff so ensemble placement does not hoist
+verses below the accompaniment. Editorial phrase slurs
+and breath marks were added where musical; postlude
+slurs are simplified to phrase pairs.
+
+The keyboard companion to the sixth validation is
+Mendelssohn's "Venetianisches Gondellied", Op. 19 No. 6,
+complete (`examples/mendelssohn-gondellied-notation.factor`),
+from the Mutopia edition by Ryan Prince
+(Mutopia-2009/06/12-1679, CC BY, after Breitkopf &
+Haertel 1874-77). The 46-bar G-minor piece has three
+voices: a melody in thirds and sixths, an accompaniment
+voice that crosses from the bass staff to the treble at
+bar 11 and back at bar 40, and a bass voice; it carries
+pedal spans (bars 22-23 and a "sempre Ped." left open
+from bar 34), dynamics and hairpins including an
+overlapping cresc.-dim. in bar 25, accents, staccato,
+phrase slurs, forced accidentals, fermatas and the
+"Andante sostenuto." tempo word, but no ornaments and
+no metronome mark. Every pitch, onset and written
+duration was checked per voice against MIDI renderings
+of the Mutopia voices (melody 200, accompaniment 156,
+bass 245 sounding events; the bass count includes both
+heads of a bis3/c4 chord that LilyPond's MIDI merges,
+and staccato durations are restored to written values;
+a check against the edition's data, not the Breitkopf
+scan). Verification: sounding MATCH per voice,
+validate-score clean, MusicXML and emit round-trips
+MATCH, warning-free visually checked PDF, and
+just-intonation MIDI (G-minor triadic table, A4 = 440
+exactly) with the pedal CC64 events decoded from the
+file, the open sempre pedal released at the voice end.
+Three gaps surfaced and were fixed: validation allows a
+pedal span to stay open to the end of a voice (a stray
+pedal-end is still an error), an explicit hairpin end
+sharing an event with a dynamic round-trips through
+MusicXML (the wedge stop prints after the dynamic), and
+stem slots in a cross-staff group also set rest
+direction so crossed and resident rests resolve.
+Source limitations are recorded in the example header:
+stem direction is fixed per voice where the source
+changes it mid-voice, pitched rests print at the
+default position, two scaled durations print as plain
+eighths, and whiteout/bold markups print as plain text.
+
 The interval algebra itself (compose/transpose/pitch-interval as
 componentwise operations on the triple) is also stated and proved
 in Lean 4 in `lean/NotationAlgebra.lean`: group laws, the
@@ -914,7 +1031,9 @@ rational 643/430, +0.000065 cents, every degree an exact power
 of it; wolf fifth G#-Eb at 737.64 cents). Emit and MIDI resolve
 a score's tuning-name through the registry.
 `music.notation.analysis` re-resolves a score's spelling under
-another table (`score-retune`) and measures vertical
+another table (`score-retune`; a transposing staff resolves
+under its written tonic, so written degrees keep their degree
+meaning at concert pitch) and measures vertical
 sonorities: exact triads/sevenths by rational equality and
 pairwise deviation from the nearest just interval.
 `examples/tuning-analysis.factor` runs it on the four
@@ -959,7 +1078,18 @@ suppress the player (`audio=off`). A second fence,
 analysis of the score its block leaves and embeds the per-table
 numbers with a verdict sentence, so prose figures regenerate
 with the document; `examples/tuning-embedding.md` reproduces
-the chorale row of `TUNING-ANALYSIS.md` this way. The source
+the chorale row of `TUNING-ANALYSIS.md` this way. Further
+fence options excerpt bar containers (`bars=8-17`, 0-based,
+end exclusive, key/time/clef state carried into the first
+excerpt bar), retune the excerpt to one table (`tuning=septimal`,
+optionally `anchor=2:c4` for a re-anchored segment), or render
+the staff once with one labelled player and analysis row per
+table (`compare=triadic,fifth-chain,septimal,meantone`, plus
+`anchored=septimal@2:c4` for one re-anchored extra);
+`staff=off` embeds audio only. `examples/tuning-listening.md`
+uses this to let the five validation pieces be heard under all
+four tables, excerpt by excerpt, with the analysis numbers
+regenerated beside each set of players. The source
 stays Markdown, the music stays the canonical model, and the
 projections ride along (method C: DSL source, image, audio and
 ABC out). A failing block shows its error with
@@ -1123,6 +1253,8 @@ factor -roots=$PWD examples/lyrics-transposing-demo.factor  # lyrics + transposi
 factor -roots=$PWD examples/bach-chorale-notation.factor  # SATB chorale + lyrics, MATCH
 factor -roots=$PWD examples/dvorak-quartet-notation.factor  # string quartet, MATCH
 factor -roots=$PWD examples/mozart-kv488-notation.factor  # orchestra, MATCH
+factor -roots=$PWD examples/schubert-heidenroeslein-notation.factor  # voice+piano song, MATCH
+factor -roots=$PWD examples/mendelssohn-gondellied-notation.factor  # piano solo, MATCH
 ```
 
 ## Credits and references
