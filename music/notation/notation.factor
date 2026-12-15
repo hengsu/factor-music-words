@@ -735,11 +735,46 @@ PRIVATE>
 
 ! Staff groups engrave as one unit. piano-staff is the grand
 ! staff: \new PianoStaff << treble bass >>. A score's staves
-! sequence may mix staff and staff-group values.
+! sequence may mix staff and staff-group values. A plain
+! staff-group is one part (MusicXML: one part, several
+! staves).
 : make-staff-group ( kind staves -- staff-group )
     f f staff-group boa ;
 : piano-staff ( staves -- staff-group )
     "PianoStaff" swap make-staff-group ;
+
+! Ensemble groups bundle parts into one engraved system
+! while each part stays its own part: bracket-group is the
+! string-quartet form (bracket, barlines connected),
+! brace-group the brace form, choir-group bracket without
+! connected barlines (the hymn/choir form). Items are
+! staves and staff-groups, and ensemble groups nest
+! (orchestra sections inside the whole). named declares
+! the group name; transposing inherits inward.
+! make-ensemble-group is the general form: delimiter
+! "bracket"/"brace"/f, barline? whether barlines connect.
+:: make-ensemble-group ( items delimiter barline?
+                         -- ensemble-group )
+    delimiter dup f =
+    swap { "bracket" "brace" } member? or
+    [ "ensemble delimiter is not bracket, brace or f" throw ]
+    unless
+    barline? dup t = swap f = or
+    [ "ensemble barline? is not a boolean" throw ] unless
+    items length 2 >=
+    [ "ensemble group bundles fewer than two items" throw ]
+    unless
+    barline? "StaffGroup" "ChoirStaff" ?
+    items f f delimiter barline? ensemble-group boa ;
+
+:: bracket-group ( items -- ensemble-group )
+    items "bracket" t make-ensemble-group ;
+
+:: brace-group ( items -- ensemble-group )
+    items "brace" t make-ensemble-group ;
+
+:: choir-group ( items -- ensemble-group )
+    items "bracket" f make-ensemble-group ;
 
 ! named declares the part name of a staff or staff-group:
 ! [ c4 q , ] voice 1array treble-staff "Soprano" named.

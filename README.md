@@ -117,6 +117,7 @@ examples/ornament-tempo-demo.factor  ornament realization + tempo map verdicts
 examples/tuning-analysis.factor  tuning tables + comma analysis report generator
 examples/lyrics-transposing-demo.factor  two lyric verses + B-flat clarinet, MATCH verdicts
 examples/part-extraction-demo.factor  soprano/alto/clarinet/flute parts, MATCH verdicts
+examples/ensemble-group-demo.factor  nested ensemble grouping, MATCH verdicts
 tools/factor-music-md.py  Markdown + factor-music blocks -> HTML (staff image + audio + ABC + DSL)
 tools/test_factor_music_md.py  tests for the Markdown music preprocessor
 examples/arietta.md       Beethoven Op.111 Arietta opening embedded in prose
@@ -495,11 +496,31 @@ interval triple plus `transposing`. `transpose-voice` on
 such a staff moves the written pitch, interval unchanged.
 A score with no transposition renders byte-identically
 in every projection.
+Ensemble grouping separates engraving from part identity:
+`bracket-group` bundles parts into one system under a
+bracket with connected barlines (the string-quartet form;
+`brace-group` the brace form, `choir-group` bracket
+without connected barlines, `make-ensemble-group` the
+general delimiter/barline? form), nesting for orchestra
+sections, while a plain staff-group such as `piano-staff`
+stays one part. LilyPond engraves nested `StaffGroup` /
+`ChoirStaff` contexts with a `systemStartDelimiter`
+override (the ensemble name, declared with `named`, is not
+engraved -- it would collide with the part names);
+MusicXML keeps each part separate under nested `part-group`
+elements (`group-name`/`group-symbol`/`group-barline`) and
+the importer reads them back; ABC drops the grouping
+(voices flatten, part names survive); emit writes the
+grouping words back. The Dvorak quartet score is one
+`bracket-group`; `examples/ensemble-group-demo.factor`
+nests winds/strings sections around a piano grand staff.
 Parts extract from a full score with
 `music.notation.parts`: a staff or staff-group declares
 its part name with `"Flute" named` (LilyPond
 `instrumentName`, MusicXML `part-name`, ABC `name=`), and
-`extract-part` (by top-level index), `extract-part/named`,
+`extract-part` (by part index, through ensemble grouping),
+`extract-part/named` (a part name, or an ensemble group
+name for the whole section),
 `extract-staff-part` (flattened staff index) and
 `extract-voice-part` (one voice of a shared staff, hymn
 style) return a standalone score: header, written key,
@@ -623,14 +644,14 @@ mid-score key/meter/clef changes — verified by round-tripping
 through the `music.abc` importer (Turkish March phrase,
 46 + 46 events, in `examples/abc-roundtrip-demo.factor`).
 ABC cannot carry the exact ratios, tuning, reference pitch,
-opus, paper, pickup declaration or staff grouping, a
+opus, paper, pickup declaration, staff or ensemble grouping, a
 quarter-tone alter throws rather than rounding, and repeats
 ABC cannot express (other than two playings, nested) are
 written out textually with sounding events preserved.
 The reverse direction for MusicXML is
 `musicxml>notation-score` / `musicxml-file>notation-score`
 (`music.notation.from-musicxml`), the inverse of `>musicxml`:
-parts/staves (a multi-staff part becomes a staff-group),
+parts/staves (a multi-staff part becomes a staff-group, part-group boundaries become ensemble groups),
 voices via backup/forward, measures with implicit pickup,
 key/time/clef attributes and mid-score changes, spelling
 including quarter-tone alters, chords, spacer rests, ties,
@@ -654,7 +675,7 @@ spacer, dynamics, header) matches sounding, mark kinds and
 LilyPond; hand-written MuseScore-style XML (divisions 480,
 default-x, credit words) parses with harmony/print and
 unknown elements ignored. Losses: exact ratios, tuning
-choice, reference pitch, paper and staff-group kind beyond
+choice, reference pitch, paper and plain staff-group kind beyond
 PianoStaff/StaffGroup; harmony, figured bass,
 layout, glissando and transposition are ignored (unknown elements never crash);
 beams import as manual marks; a direction attaches to the
@@ -1216,9 +1237,18 @@ Eb 7/6、F# 7/5、Gb 10/7、Bb 7/4）と meantone（四分コンマ
 +0.000065セント）を名前で登録しました。music.notation.analysis
 で同じ綴りを各表で再解決し、4曲の垂直和音の純正比からの
 偏差と正確な三和音数を測った結果が TUNING-ANALYSIS.md です。
+合奏の譜表束ね（ensemble-group）も実装しました。
+`bracket-group`／`brace-group`／`choir-group`／
+`make-ensemble-group` が複数パートを1システムに束ね
+（入れ子で管弦楽のセクションも可）、描画の束ねと
+MusicXML のパートを分離します。LilyPond は入れ子の
+StaffGroup／ChoirStaff、MusicXML は part-group の下に
+個別パート、ABC は束ねを落とし、emit は往復します。
+ドヴォルザーク四重奏の総譜は bracket-group 一つで出ます。
 パート譜抽出（music.notation.parts）も実装しました。
 譜表・譜表グループに `"Flute" named` でパート名を宣言し、
-`extract-part`／`extract-part/named`／`extract-staff-part`／
+`extract-part`（束ねを通したパート番号）／`extract-part/named`
+（パート名、または束ね名でセクション全体）／`extract-staff-part`／
 `extract-voice-part`（共有譜表から1声部）で単独の楽譜に
 切り出します。ヘッダ・記譜調・拍子・弱起を保ち、パート名が
 副題になり、全小節休符は LilyPond で `R1*4` の数え付き

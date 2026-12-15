@@ -435,3 +435,28 @@ unit-test
 { t }
 [ [ e4 q cue , c4 q , ] voice one-voice-score >musicxml
   "<note><cue/><pitch>" contains? ] unit-test
+
+! ensemble grouping: parts stay separate under part-group;
+! a piano group inside stays one two-staff part
+{ t t t t t t }
+[ [ c4 q , ] voice 1array treble-staff "Vn1" named
+  [ e4 q , ] voice 1array treble-staff "Vn2" named
+  2array bracket-group "Strings" named
+  [ c4 q , ] voice 1array treble-staff
+  [ c3 q , ] voice 1array bass-staff 2array piano-staff
+  2array bracket-group 1array <score> >musicxml
+  dup "<part-group type=\"start\" number=\"1\">" contains?
+  swap dup "<group-name>Strings</group-name>" contains?
+  swap dup "<group-symbol>bracket</group-symbol>" contains?
+  swap dup "<group-barline>yes</group-barline>" contains?
+  swap dup "<part id=\"P3\">" contains?
+  swap "<part id=\"P4\">" contains? not ] unit-test
+
+! choir grouping writes group-barline no; f delimiter none
+{ t t }
+[ [ c4 q , ] voice 1array treble-staff
+  [ e4 q , ] voice 1array treble-staff
+  2array f f make-ensemble-group 1array <score> >musicxml
+  dup "<group-symbol>none</group-symbol>" contains?
+  swap "<group-barline>no</group-barline>" contains? ]
+unit-test

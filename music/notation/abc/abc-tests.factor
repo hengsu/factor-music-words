@@ -210,3 +210,13 @@ unit-test
   >abc
   [ "T:Suite\nT:Flute" swap subseq? ]
   [ "name=\"Flute\"" swap subseq? ] bi ] unit-test
+
+! ensemble grouping is lost in ABC (documented); voices
+! and part names survive, the group name is not a voice name
+{ t t t }
+[ [ c4 w , ] voice 1array treble-staff "Flute" named
+  [ e4 w , ] voice 1array treble-staff "Oboe" named
+  2array bracket-group "Winds" named 1array <score> >abc
+  [ "name=\"Flute\"" swap subseq? ]
+  [ "name=\"Oboe\"" swap subseq? ]
+  [ "Winds" swap subseq? not ] tri ] unit-test

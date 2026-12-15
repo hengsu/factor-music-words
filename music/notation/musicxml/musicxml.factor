@@ -1,11 +1,16 @@
 ! Factor Music Words -- MusicXML engraving projection.
 !
 ! Renders a score as score-partwise MusicXML 4.0 text, the
-! interchange counterpart of the LilyPond projection. A staff
-! group (piano grand staff) becomes one part with several
-! staves, as MuseScore writes piano music; an ungrouped staff
-! becomes its own part. Voices within a part are written
-! measure by measure with <backup> between them.
+! interchange counterpart of the LilyPond projection. A plain
+! staff group (piano grand staff) becomes one part with
+! several staves, as MuseScore writes piano music; an
+! ungrouped staff becomes its own part; an ensemble group
+! keeps each part inside separate and wraps them in
+! part-group start/stop elements in the part-list
+! (group-name, group-symbol from the delimiter, group-barline
+! from barline?), nested groups numbered outer-first.
+! Voices within a part are written measure by measure with
+! <backup> between them.
 !
 ! Spelling drives pitch step/alter/octave; the exact
 ! just-intonation ratio is not representable in MusicXML and
@@ -52,7 +57,8 @@
 ! padded with empty measures, so fold voices consistently.
 USING: accessors arrays ascii assocs combinators kernel locals math
        math.functions math.order math.parser music.notation.model
-       sequences sorting splitting strings vectors ;
+       sequences sequences.generalizations sorting splitting
+       strings vectors ;
 IN: music.notation.musicxml
 
 <PRIVATE
@@ -331,23 +337,66 @@ DEFER: (item-transpositions)
         [ effective (item-transpositions) ] map concat
     ] [ effective 1array ] if ;
 
-! A part is one top-level item: its name is the item's
-! part name when declared, else "Piano" for a PianoStaff,
-! the group kind, or f (rendered "Staff N" by (part-name)).
-:: (score>parts) ( score -- parts )
-    score staves>> [| item |
+! A part is a staff or a plain staff-group (one part,
+! several staves): its name is the item's part name when
+! declared, else "Piano" for a PianoStaff, the group kind,
+! or f (rendered "Staff N" by (part-name)). An
+! ensemble-group is not a part: its items become parts of
+! their own, and the ensemble itself becomes a part-group
+! span over them in the part-list -- engraving grouping
+! separated from part identity. Group spans are
+! { start end delimiter barline? name } with 0-based part
+! indices, outer groups before inner ones (preorder).
+DEFER: (item>parts)
+
+:: (item>parts) ( item inherited -- parts groups )
+    item ensemble-group? [
+        item transposition>> inherited
+        effective-transposition :> effective
+        { } :> parts! { } :> groups!
+        item staves>> [| sub |
+            sub effective (item>parts) :> sub-groups :> sub-parts
+            groups sub-groups [| group |
+                group first parts length + group second
+                parts length + group third group fourth
+                4 group nth 5 narray
+            ] map append groups!
+            parts sub-parts append parts!
+        ] each
+        parts
+        0 parts length 1 - item delimiter>> item barline?>>
+        item name>> 5 narray 1array groups append
+    ] [
         item staff-group? [
             item name>> dup [ ] [
                 drop item kind>> "PianoStaff" = "Piano"
                 item kind>> ?
             ] if
-            item (item>staves) item f (item-transpositions)
-            part-spec boa
+            item (item>staves)
+            item inherited (item-transpositions)
+            part-spec boa 1array { }
         ] [
             item name>> item 1array
-            item f (item-transpositions) part-spec boa
+            item inherited (item-transpositions)
+            part-spec boa 1array { }
         ] if
-    ] map ;
+    ] if ;
+
+:: (score>part-list) ( score -- parts groups )
+    { } :> parts! { } :> groups!
+    score staves>> [| item |
+        item f (item>parts) :> item-groups :> item-parts
+        groups item-groups [| group |
+            group first parts length + group second
+            parts length + group third group fourth
+            4 group nth 5 narray
+        ] map append groups!
+        parts item-parts append parts!
+    ] each
+    parts groups ;
+
+: (score>parts) ( score -- parts )
+    (score>part-list) drop ;
 
 :: (part>voices) ( part -- voices )
     part staves>> [| staff staff-index |
@@ -1175,6 +1224,38 @@ DEFER: (last-staff-marker)
     append "part-name" part index (part-name) (escape) (el)
     append "</score-part>\n" append ;
 
+! An ensemble group as part-group start/stop around its
+! parts: group-symbol from the delimiter (none when f),
+! group-barline from barline?, group-name when named. The
+! number is the group's preorder index, so nested groups
+! sharing a boundary start outer-first and stop
+! inner-first.
+:: (part-group-start>xml) ( group number -- string )
+    "<part-group type=\"start\" number=\""
+    number 1 + number>string append "\">" append
+    4 group nth [
+        "group-name" swap (escape) (el) append
+    ] when*
+    "group-symbol" group third "none" or (el) append
+    "group-barline" group fourth "yes" "no" ? (el) append
+    "</part-group>\n" append ;
+
+:: (part-group-stop>xml) ( number -- string )
+    "<part-group type=\"stop\" number=\""
+    number 1 + number>string append "\"/>\n" append ;
+
+:: (part-list>xml) ( parts groups -- string )
+    parts parts length <iota> zip [| pair |
+        pair first pair second :> index :> part
+        groups groups length <iota> zip
+        [ first first index = ] filter
+        [ first2 (part-group-start>xml) ] map concat
+        part index (score-part>xml) append
+        groups groups length <iota> zip reverse
+        [ first second index = ] filter
+        [ second (part-group-stop>xml) ] map concat append
+    ] map concat ;
+
 ! Meter changes from every voice as onset-beats -> meter,
 ! deduplicated by onset; conflicting declarations at one
 ! onset are an error. Onsets use expanded duration
@@ -1260,12 +1341,13 @@ DEFER: (expanded-duration)
 PRIVATE>
 
 ! >musicxml renders a score as score-partwise MusicXML 4.0.
-! A staff group becomes one part with several staves; voices
-! are written with backup between them. See the file header
-! for spacer, ottava and repeat conventions.
+! A plain staff group becomes one part with several staves,
+! an ensemble group part-group elements around separate
+! parts; voices are written with backup between them. See
+! the file header for spacer, ottava and repeat conventions.
 :: >musicxml ( score -- string )
     score (score-time-changes) :> time-changes
-    score (score>parts) :> parts
+    score (score>part-list) :> groups :> parts
     parts parts length <iota> zip :> indexed
     "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
     "<!DOCTYPE score-partwise PUBLIC " append
@@ -1276,7 +1358,7 @@ PRIVATE>
     score (movement-title>xml) append
     score (identification>xml) append
     "<part-list>\n" append
-    indexed [ first2 (score-part>xml) ] map concat append
+    parts groups (part-list>xml) append
     "</part-list>\n" append
     indexed [ score time-changes rot (part-entry>xml) ]
     map concat append

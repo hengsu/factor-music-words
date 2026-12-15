@@ -496,7 +496,8 @@ DEFER: (collect-item)
       inherited-name -- staff-index' )
     item transposition>> inherited effective-transposition
     :> effective
-    item name>> inherited-name or :> name
+    item ensemble-group? [ inherited-name ]
+    [ item name>> inherited-name or ] if :> name
     item staff-group? [
         item (item-staves) :> flat
         flat length <iota> [ index0 + ] map :> indices

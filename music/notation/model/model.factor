@@ -123,8 +123,27 @@ TUPLE: voice-part bars stem ;
 TUPLE: staff clef voices transposition name ;
 ! A staff-group bundles staves that engrave as one unit, e.g.
 ! kind "PianoStaff" for a piano grand staff. A score's staves
-! sequence may mix staff and staff-group values.
+! sequence may mix staff and staff-group values. A plain
+! staff-group is one part in interchange (MusicXML: one part
+! with several staves).
 TUPLE: staff-group kind staves transposition name ;
+! An ensemble-group bundles parts that engrave as one system
+! -- a string quartet under one bracket, orchestra sections
+! nested inside the whole -- while each part inside stays
+! its own part in interchange (MusicXML part-group around
+! separate score-parts). It is a staff-group subclass, so
+! flattening traversals (voices, staves, transpositions)
+! treat it as a group; projections that care about part
+! identity check ensemble-group? first. kind is the LilyPond
+! context ("StaffGroup" connects barlines, "ChoirStaff" does
+! not; authoring words in music.notation set it from
+! barline?). delimiter is "bracket", "brace", or f (no system
+! start delimiter beyond the barline); barline? says whether
+! barlines connect across the group. name, when set, is the
+! group name (LilyPond instrumentName on the group context,
+! MusicXML group-name), not a part name. A transposition
+! declared here inherits inward like any staff-group's.
+TUPLE: ensemble-group < staff-group delimiter barline? ;
 ! partial is the pickup (anacrusis) duration as a fraction of a
 ! whole note, or f for none; the first bar is then that long.
 ! title/subtitle/composer/opus are header strings or f; paper
@@ -1951,6 +1970,39 @@ DEFER: (name-issues)
         "compress-rests? is not a boolean" (issue) suffix
     ] if ;
 
+! Ensemble groups: delimiter "bracket"/"brace"/f, barline?
+! a boolean, at least two items to bundle (a one-item
+! ensemble is a plain staff or group misdeclared).
+DEFER: (ensemble-issues)
+
+:: (ensemble-issues) ( item -- issues )
+    item ensemble-group? [
+        { } :> issues!
+        item delimiter>> dup f =
+        swap { "bracket" "brace" } member? or [
+            issues "error" "invalid-ensemble-group" f f
+            "ensemble delimiter is not bracket, brace or f"
+            (issue) suffix issues!
+        ] unless
+        item barline?>> dup t = swap f = or [
+            issues "error" "invalid-ensemble-group" f f
+            "ensemble barline? is not a boolean"
+            (issue) suffix issues!
+        ] unless
+        item staves>> length 2 >= [
+            issues "error" "invalid-ensemble-group" f f
+            "ensemble group bundles fewer than two items"
+            (issue) suffix issues!
+        ] unless
+        issues
+    ] [ { } ] if
+    item staff-group? [
+        item staves>> [ (ensemble-issues) ] map concat append
+    ] when ;
+
+:: (score-ensemble-issues) ( score -- issues )
+    score staves>> [ (ensemble-issues) ] map concat ;
+
 PRIVATE>
 
 ! All checks for a score: per-voice checks with voice
@@ -2001,6 +2053,7 @@ PRIVATE>
     score (staff-change-issues) append
     score (score-transposition-issues) append
     score (score-name-issues) append
+    score (score-ensemble-issues) append
     (finish-issues) ;
 
 : validation-errors ( issues -- errors )

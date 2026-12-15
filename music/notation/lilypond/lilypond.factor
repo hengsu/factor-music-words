@@ -12,8 +12,14 @@
 ! its position in its voice. A staff-change marker emits
 ! \change Staff to a named staff of its group (staves are
 ! named only when a group contains a cross-staff voice,
-! so other output is unchanged). A staff or staff-group
-! name prints as instrumentName; a score header emits
+! so other output is unchanged). A staff or plain
+! staff-group name prints as instrumentName; an ensemble
+! group emits \new StaffGroup (barlines connected) or
+! \new ChoirStaff (not) with a systemStartDelimiter
+! override for its bracket/brace/no delimiter, nested as
+! authored, and its name is not engraved (it would collide
+! with the part names; it serves extraction and the
+! MusicXML group-name). A score header emits
 ! \header/\paper only when set (title, subtitle, composer,
 ! opus). When the score asks for rest compression
 ! (compress-rests?, set by part extraction), a whole-bar
@@ -881,6 +887,27 @@ DEFER: (item-voices)
         append "\" }" append
     ] [ "" ] if* ;
 
+! The \with block of a staff-group: a plain group keeps the
+! instrumentName form above byte-identical; an ensemble
+! group declares only its system start delimiter
+! (bracket/brace, or SystemStartBar for none), overriding
+! the context default so delimiter and barline connection
+! (the StaffGroup/ChoirStaff kind) stay independent. The
+! ensemble name is not engraved: as instrumentName it
+! would collide with the part names it bundles; it serves
+! part extraction and the MusicXML group-name.
+:: (group-with>lilypond) ( group -- string )
+    group ensemble-group? [
+        " \\with { systemStartDelimiter = #'"
+        group delimiter>> {
+            { "bracket" [ "SystemStartBracket" ] }
+            { "brace" [ "SystemStartBrace" ] }
+            { f [ "SystemStartBar" ] }
+            [ drop "ensemble delimiter is not bracket, brace or f"
+              throw ]
+        } case append " }" append
+    ] [ group (instrument>lilypond) ] if ;
+
 :: (staff>lilypond/inner)
     ( staff name prefix context initial time-union effective key
       -- string )
@@ -1004,7 +1031,7 @@ DEFER: (score-item>lilypond)
             "staff-" prefix append "-" append
             i number>string append
         ] map 0 render-state boa :> inner
-        "\\new " group kind>> append group (instrument>lilypond)
+        "\\new " group kind>> append group (group-with>lilypond)
         append " << " append
         group staves>> [| item index |
             item prefix "-" append index number>string append
@@ -1014,7 +1041,7 @@ DEFER: (score-item>lilypond)
         state dup counter>>
         group (item-staves) length + >>counter drop
     ] [
-        "\\new " group kind>> append group (instrument>lilypond)
+        "\\new " group kind>> append group (group-with>lilypond)
         append " << " append
         group staves>> [| item index |
             item prefix "-" append index number>string append

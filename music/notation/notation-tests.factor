@@ -347,3 +347,45 @@ unit-test
 { "cue" }
 [ [ e4 q cue , ] voice bars>> first events>> first
   marks>> first kind>> ] unit-test
+
+! ensemble groups: bracket/brace/choir forms and the
+! general constructor; kind follows barline connection
+{ { { "StaffGroup" "bracket" t }
+    { "StaffGroup" "brace" t }
+    { "ChoirStaff" "bracket" f }
+    { "ChoirStaff" f f } } }
+[ [ c4 q , ] voice 1array treble-staff
+  [ e4 q , ] voice 1array treble-staff 2array
+  { [ bracket-group
+      { [ kind>> ] [ delimiter>> ] [ barline?>> ] }
+      cleave 3array ]
+    [ brace-group
+      { [ kind>> ] [ delimiter>> ] [ barline?>> ] }
+      cleave 3array ]
+    [ choir-group
+      { [ kind>> ] [ delimiter>> ] [ barline?>> ] }
+      cleave 3array ]
+    [ f f make-ensemble-group
+      { [ kind>> ] [ delimiter>> ] [ barline?>> ] }
+      cleave 3array ] } cleave 4 narray ] unit-test
+
+! ensemble groups nest, take a name and a transposition
+{ t "Strings" t }
+[ [ c4 q , ] voice 1array treble-staff
+  [ e4 q , ] voice 1array treble-staff 2array bracket-group
+  [ g3 q , ] voice 1array bass-staff
+  [ c3 q , ] voice 1array bass-staff 2array bracket-group
+  2array bracket-group "Strings" named
+  b-flat-transposition transposing
+  { [ ensemble-group? ] [ name>> ]
+    [ transposition>> interval? ] } cleave ] unit-test
+
+! invalid ensemble declarations throw at authoring
+[ [ c4 q , ] voice 1array treble-staff 1array bracket-group ]
+[ "ensemble group bundles fewer than two items" = ]
+must-fail-with
+[ [ c4 q , ] voice 1array treble-staff
+  [ e4 q , ] voice 1array treble-staff 2array
+  "line" t make-ensemble-group ]
+[ "ensemble delimiter is not bracket, brace or f" = ]
+must-fail-with

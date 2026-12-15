@@ -450,3 +450,31 @@ unit-test
 [ [ e4 q cue , c4 q , ] voice 1array treble-staff
   1array <score> >lilypond
   "\\tweak font-size #-3 e'4" swap subseq? ] unit-test
+
+! ensemble groups: StaffGroup bracket with connected
+! barlines, brace and choir forms, no-delimiter form;
+! the ensemble name is not engraved
+{ t t t t t }
+[ [ c4 q , ] voice 1array treble-staff "Vn1" named
+  [ e4 q , ] voice 1array treble-staff "Vn2" named
+  2array bracket-group "Strings" named 1array <score>
+  >lilypond
+  [ "\\new StaffGroup \\with { systemStartDelimiter = #'SystemStartBracket }"
+    swap subseq? ]
+  [ "instrumentName = \"Strings\"" swap subseq? not ]
+  [ "instrumentName = \"Vn1\"" swap subseq? ] tri
+  [ e4 q , ] voice 1array treble-staff
+  [ g3 q , ] voice 1array bass-staff 2array brace-group
+  1array <score> >lilypond
+  "SystemStartBrace" swap subseq?
+  [ e4 q , ] voice 1array treble-staff
+  [ g3 q , ] voice 1array bass-staff 2array choir-group
+  1array <score> >lilypond
+  "\\new ChoirStaff" swap subseq? ] unit-test
+
+{ t }
+[ [ c4 q , ] voice 1array treble-staff
+  [ e4 q , ] voice 1array treble-staff
+  2array f f make-ensemble-group 1array <score> >lilypond
+  "\\new ChoirStaff \\with { systemStartDelimiter = #'SystemStartBar }"
+  swap subseq? ] unit-test

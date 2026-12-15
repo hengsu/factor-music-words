@@ -402,3 +402,19 @@ unit-test
   1array <score> :> original
   original score>factor-program run-emitted >lilypond
   original >lilypond = ] unit-test
+
+! ensemble groups emit and rebuild: named forms, general
+! form, nesting, group name and transposition
+{ t t t }
+[| | [ c4 q , ] voice 1array treble-staff "Vn1" named
+  [ e4 q , ] voice 1array treble-staff "Vn2" named
+  2array bracket-group "Strings" named
+  [ g3 q , ] voice 1array bass-staff
+  [ c3 q , ] voice 1array bass-staff
+  2array f f make-ensemble-group
+  2array brace-group 1array <score> :> original
+  original score>factor-program :> program
+  program "bracket-group" contains?
+  program "make-ensemble-group" contains?
+  program run-emitted >lilypond original >lilypond = ]
+unit-test

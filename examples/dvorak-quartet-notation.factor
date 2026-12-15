@@ -152,7 +152,7 @@ IN: dvorak-quartet.notation
     violin2-voice 1array treble-staff "Violin II" named
     viola-voice 1array "alto" swap make-staff "Viola" named
     cello-voice 1array bass-staff "Violoncello" named
-    4array <score>
+    4array bracket-group 1array <score>
     f4 >>tonic "major" >>mode { 2 4 } >>time
     "String Quartet No. 12, Op. 96, IV (bars 298-310)"
     score-title
@@ -325,6 +325,10 @@ DEFER: event-pitches
     "parts"
     orig score-part-names
     { "Violin I" "Violin II" "Viola" "Violoncello" } =
-    verdict ;
+    verdict
+    "ensemble grouping"
+    back staves>> first dup ensemble-group?
+    swap dup delimiter>> "bracket" =
+    swap barline?>> and and verdict ;
 
 MAIN: main

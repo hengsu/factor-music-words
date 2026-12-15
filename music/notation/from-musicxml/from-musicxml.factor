@@ -11,7 +11,12 @@
 ! score header. A part with several staves becomes a
 ! staff-group (PianoStaff when the part is named Piano or has
 ! two staves, StaffGroup otherwise); an ungrouped part becomes
-! one staff.
+! one staff; part-group boundaries in the part-list become
+! ensemble groups (group-name, group-symbol and group-barline
+! read back; square reads as bracket, line/none/absent symbol
+! as no delimiter, absent group-barline as connected,
+! unclosed groups close at the end, a group of fewer than
+! two parts dissolves, group numbers are not matched).
 !
 ! MusicXML carries spelling, not the just-intonation ratio.
 ! Ratios are re-derived, not recovered: the tonic and mode
@@ -26,8 +31,8 @@
 ! Losses and ignored input (unknown elements never crash the
 ! import; they are skipped):
 ! - exact ratios, tuning choice, reference pitch, paper, and
-!   staff-group kind beyond Piano/StaffGroup are not in the
-!   file and cannot come back;
+!   plain staff-group kind beyond Piano/StaffGroup are not in
+!   the file and cannot come back;
 ! - harmony/chord symbols, figured bass, print/layout
 !   elements, credit layout and glissando/slide are
 !   ignored;
@@ -1439,6 +1444,98 @@ DEFER: (build-bars)
     ] unless
     title composer opus ;
 
+! The part-list in order, as entries: { "part" id } for a
+! score-part, { "start" delimiter barline? name } and
+! { "stop" } for part-group boundaries. group-symbol
+! bracket/brace map to the delimiter, square reads as
+! bracket and line/none/absent as f; group-barline
+! yes/no map to barline?, absent reads as connected (the
+! MusicXML default). A group-name is kept as the ensemble
+! name.
+:: (part-list-entries) ( root -- entries )
+    root "part-list" (child) [
+        children-tags [| el |
+            el (tag-name) {
+                { "score-part" [ "part" el "id" attr 2array ] }
+                { "part-group" [
+                    el "type" attr "stop" = [
+                        { "stop" }
+                    ] [
+                        "start"
+                        el "group-symbol" (child-text) {
+                            { "bracket" [ "bracket" ] }
+                            { "square" [ "bracket" ] }
+                            { "brace" [ "brace" ] }
+                            [ drop f ]
+                        } case
+                        el "group-barline" (child-text)
+                        "no" = not
+                        el "group-name" (child-text)
+                        4 narray
+                    ] if
+                ] }
+                [ drop f ]
+            } case
+        ] map sift
+    ] [ { } ] if* ;
+
+! Assemble parsed part items (id -> item) under the
+! part-list's part-group boundaries as ensemble-groups.
+! Stack discipline: a stop closes the innermost open
+! group (numbers are not matched), unclosed groups close
+! at the end, a stop with nothing open is ignored, and a
+! group holding fewer than two items dissolves into its
+! item. Parts missing from the part-list append at the
+! end in document order.
+! Push an item into the innermost frame; frames are
+! { info items }, info f at the root and
+! { delimiter barline? name } inside a part-group.
+:: (frame-push) ( frames item -- frames' )
+    frames last first
+    frames last second item suffix 2array
+    frames but-last swap suffix ;
+
+! Close the innermost frame into its parent as an
+! ensemble-group (dissolving under two items).
+:: (frame-close) ( frames -- frames' )
+    frames last :> frame
+    frames but-last :> rest
+    frame second length 2 >= [
+        frame first second "StaffGroup" "ChoirStaff" ?
+        frame second f frame first third
+        frame first first frame first second
+        ensemble-group boa
+    ] [ frame second ?first ] if
+    [ rest swap (frame-push) ] [ rest ] if* ;
+
+:: (assemble-items) ( entries by-id order -- items )
+    { { f { } } } :> frames!
+    { } :> seen!
+    entries [| entry |
+        entry first {
+            { "part" [
+                entry second by-id at [
+                    seen entry second suffix seen!
+                    frames swap (frame-push) frames!
+                ] when*
+            ] }
+            { "start" [
+                frames entry rest { } 2array suffix frames!
+            ] }
+            { "stop" [
+                frames length 1 > [
+                    frames (frame-close) frames!
+                ] when
+            ] }
+            [ drop ]
+        } case
+    ] each
+    [ frames length 1 > ]
+    [ frames (frame-close) frames! ] while
+    frames first second
+    order [ seen member? not ] filter
+    [ by-id at ] map sift append ;
+
 :: (pickup-duration) ( part time -- duration/f )
     part measures>> ?first [
         dup implicit>> [
@@ -1466,7 +1563,13 @@ DEFER: (build-bars)
         score-key tonic>> score-key score-time index 0 =
         (parse-part) 2array parsed push
     ] each-index
-    parsed [ second ] map concat :> items
+    H{ } clone :> by-id
+    parts parsed zip [| pair |
+        pair second second first
+        pair first "id" attr by-id set-at
+    ] each
+    root (part-list-entries) by-id
+    parts [ "id" attr ] map (assemble-items) :> items
     parsed first first score-time (pickup-duration) :> partial
     score-key tonic>> score-key mode>> "triadic" 440
     score-time { 4 4 } or partial items title f composer opus

@@ -388,3 +388,41 @@ unit-test
       swap >lilypond = ]
     [ dup >musicxml musicxml>notation-score >sounding
       swap >sounding = ] } cleave ] unit-test
+
+! part-group reads back as ensemble-group, nested, with
+! name/delimiter/barline; lilypond round-trips
+{ t t t }
+[| | [ c4 q , ] voice 1array treble-staff "Vn1" named
+  [ e4 q , ] voice 1array treble-staff "Vn2" named
+  2array bracket-group "Strings" named
+  [ g3 q , ] voice 1array bass-staff "Vc" named
+  [ c3 q , ] voice 1array bass-staff "Cb" named
+  2array choir-group "Low" named
+  2array bracket-group 1array <score> :> original
+  original roundtrip :> back
+  back staves>> first ensemble-group?
+  back staves>> first staves>> first name>> "Strings" =
+  back >lilypond original >lilypond = ] unit-test
+
+! external part-group forms: square reads as bracket,
+! absent group-barline as connected, an unclosed group
+! closes at the end, a one-part group dissolves
+{ t t }
+[ "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+  "<score-partwise version=\"4.0\"><part-list>"
+  "<part-group type=\"start\" number=\"1\">"
+  "<group-symbol>square</group-symbol></part-group>"
+  "<score-part id=\"P1\"><part-name>A</part-name></score-part>"
+  "<score-part id=\"P2\"><part-name>B</part-name></score-part>"
+  "</part-list>"
+  "<part id=\"P1\"><measure number=\"1\"><note><pitch>"
+  "<step>C</step><octave>4</octave></pitch><duration>1</duration>"
+  "<type>quarter</type></note></measure></part>"
+  "<part id=\"P2\"><measure number=\"1\"><note><pitch>"
+  "<step>E</step><octave>4</octave></pitch><duration>1</duration>"
+  "<type>quarter</type></note></measure></part>"
+  "</score-partwise>" 14 narray concat
+  musicxml>notation-score staves>> first
+  dup ensemble-group?
+  swap dup delimiter>> "bracket" =
+  swap barline?>> and ] unit-test

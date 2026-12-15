@@ -571,3 +571,16 @@ unit-test
   2/3 "3/2" tuplet-group boa
   0 1 1/4 "slur-end" <mark> 1array pitched
   2array validate-events issue-kinds ] unit-test
+
+! ensemble-group validation: delimiter, barline?, arity
+{ { "invalid-ensemble-group" } }
+[ "StaffGroup"
+  "treble" { } f f staff boa
+  "bass" { } f f staff boa 2array
+  f f "line" t ensemble-group boa 1array
+  score-of validate-score issue-kinds ] unit-test
+{ { "invalid-ensemble-group" } }
+[ "StaffGroup"
+  "treble" { } f f staff boa 1array
+  f f "bracket" t ensemble-group boa 1array
+  score-of validate-score issue-kinds ] unit-test

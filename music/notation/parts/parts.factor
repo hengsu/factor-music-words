@@ -13,12 +13,14 @@
 ! sounds at concert pitch like its voices did in the
 ! score.
 !
-! A part is a top-level item of the score (a staff, or a
-! staff-group such as a piano grand staff). extract-part
-! takes its index, extract-part/named its name (declared
-! with named in music.notation; a staff inside a group can
-! also be found by its own name and is then extracted
-! alone). extract-staff-part takes a flattened staff index
+! A part is a staff or a plain staff-group such as a piano
+! grand staff; ensemble groups flatten into their parts,
+! so a string quartet under one bracket is four parts.
+! extract-part takes the part index, extract-part/named
+! its name (declared with named in music.notation; an
+! ensemble group name extracts the whole section with its
+! grouping kept, and a staff inside a plain group can also
+! be found by its own name and is then extracted alone). extract-staff-part takes a flattened staff index
 ! (score-staff-transpositions order), and
 ! extract-voice-part one voice of one staff -- the hymn
 ! style case, soprano out of a shared treble staff -- with
@@ -81,7 +83,8 @@ DEFER: (located-staves)
                       -- located )
     item transposition>> inherited-transposition
     effective-transposition :> effective
-    item name>> inherited-name or :> name
+    item ensemble-group? [ inherited-name ]
+    [ item name>> inherited-name or ] if :> name
     item staff-group? [
         item staves>> [
             effective name (located-staves)
@@ -323,46 +326,106 @@ DEFER: (pad-item)
     (staff-strip-staff-changes) :> item
     score item item name>> (part-score) ;
 
+! { { item inherited-transposition } ... } for every part:
+! staves and plain staff-groups, ensemble groups flattened
+! (their transposition declaration inherited inward, their
+! name not -- it names the section, not a part).
+DEFER: (located-parts)
+
+:: (located-parts) ( item inherited -- located )
+    item ensemble-group? [
+        item transposition>> inherited
+        effective-transposition :> effective
+        item staves>> [ effective (located-parts) ]
+        map concat
+    ] [ item inherited 2array 1array ] if ;
+
+: (score-located-parts) ( score -- located )
+    staves>> [ f (located-parts) ] map concat ;
+
+! Every ensemble group of a score, outer before inner,
+! with the transposition inherited from enclosing groups:
+! { { group inherited } ... }.
+DEFER: (located-ensembles)
+
+:: (located-ensembles) ( item inherited -- located )
+    item staff-group? [
+        item transposition>> inherited
+        effective-transposition :> effective
+        item ensemble-group?
+        [ item inherited 2array 1array ] [ { } ] if
+        item staves>> [ effective (located-ensembles) ]
+        map concat append
+    ] [ { } ] if ;
+
+: (score-located-ensembles) ( score -- located )
+    staves>> [ f (located-ensembles) ] map concat ;
+
 PRIVATE>
 
-! The parts of a score: its top-level items (staves and
-! staff-groups) in order. extract-part indexes this.
-: score-parts ( score -- items ) staves>> ;
+! The parts of a score: its staves and plain staff-groups
+! in order, ensemble groups flattened into their parts.
+! extract-part indexes this.
+: score-parts ( score -- items )
+    (score-located-parts) [ first ] map ;
 
-! The part name of each top-level item, f when unnamed.
+! The part name of each part, f when unnamed.
 : score-part-names ( score -- names )
-    staves>> [ name>> ] map ;
+    score-parts [ name>> ] map ;
 
-! Extract the top-level item at index (a staff or a whole
-! staff-group, cross-staff voices intact) as a standalone
-! part score.
-:: (extract-item) ( score item -- score' )
-    item staff? [ item (staff-strip-staff-changes) ]
-    [ item ] if :> item'
-    score item' item name>> (part-score) ;
+! Extract one item as a standalone part score, under the
+! transposition inherited from enclosing ensemble groups.
+! A lone staff drops staff-change markers; a group (plain
+! or ensemble section) keeps its structure and voices.
+:: (extract-item) ( score item inherited -- score' )
+    item clone
+    item transposition>> inherited effective-transposition
+    >>transposition :> item'
+    item' staff? [ item' (staff-strip-staff-changes) ]
+    [ item' ] if :> item''
+    score item'' item name>> (part-score) ;
 
 :: extract-part ( score index -- score' )
-    index score staves>> "part" (check-index) :> item
-    score item (extract-item) ;
+    index score (score-located-parts) "part" (check-index)
+    :> located
+    score located first located second (extract-item) ;
 
-! Extract a part by name: a top-level item of that name
-! wins; otherwise a staff of that name inside a group is
-! extracted alone (inheriting the group's transposition).
-! No match, or several at the same level, throws.
+! Extract a part by name: a part of that name wins; else
+! an ensemble group of that name extracts as a whole
+! section (grouping kept); else a staff of that name
+! inside a plain group is extracted alone (inheriting the
+! group's transposition). No match, or several at the
+! same level, throws.
 :: extract-part/named ( score name -- score' )
-    score staves>> [ name>> name = ] filter :> items
-    items length 1 = [
-        score items first (extract-item)
+    score (score-located-parts)
+    [ first name>> name = ] filter :> parts
+    parts length 1 = [
+        score parts first first parts first second
+        (extract-item)
     ] [
-        items empty? [
-            score (score-located-staves)
-            [ first name>> name = ] filter :> located
-            located length 1 = [
-                score located first (located-staff-part)
+        parts empty? [
+            score (score-located-ensembles)
+            [ first name>> name = ] filter :> sections
+            sections length 1 = [
+                score sections first first
+                sections first second (extract-item)
             ] [
-                located empty?
-                "no part named " "several staves named " ?
-                name append throw
+                sections empty? [
+                    score (score-located-staves)
+                    [ first name>> name = ] filter :> located
+                    located length 1 = [
+                        score located first
+                        (located-staff-part)
+                    ] [
+                        located empty?
+                        "no part named "
+                        "several staves named " ?
+                        name append throw
+                    ] if
+                ] [
+                    "several ensemble groups named "
+                    name append throw
+                ] if
             ] if
         ] [
             "several parts named " name append throw
@@ -504,6 +567,20 @@ DEFER: (cue-copy)
     ] map concat :> events
     bar clone events >>events cued ;
 
+! Replace the first voice of an item (through groups).
+DEFER: (item-replace-first-voice)
+
+:: (item-replace-first-voice) ( item voice -- item' )
+    item staff-group? [
+        item clone
+        item staves>> first voice
+        (item-replace-first-voice)
+        1array item staves>> rest append >>staves
+    ] [
+        item clone
+        voice 1array item voices>> rest append >>voices
+    ] if ;
+
 ! Fill cue spans in the first voice of the part score
 ! from the first voice of the cue score, bar by bar. The
 ! name label appears on the first cue run and again after
@@ -521,14 +598,15 @@ DEFER: (cue-copy)
             bar'
         ] [ bar ] if
     ] map-index voice stem>> voice-part boa :> voice'
-    part clone part staves>> first clone
-    voice' 1array part staves>> first voices>> rest append
-    >>voices 1array >>staves ;
+    part clone
+    part staves>> first voice' (item-replace-first-voice)
+    1array part staves>> rest append >>staves ;
 
 PRIVATE>
 
 ! Extract a part with cue notes from another part: index
-! and cue-index are top-level part indexes. See the
+! and cue-index are part indexes (score-parts order,
+! through ensemble grouping). See the
 ! header for the generation rules.
 :: extract-part-with-cues ( score index cue-index -- score' )
     score index extract-part :> part

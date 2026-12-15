@@ -193,3 +193,24 @@ unit-test
   >lilypond
   [ "\\tweak font-size #-3 a'4" swap subseq? not ]
   [ "r8" swap subseq? ] bi ] unit-test
+
+! parts through ensemble grouping; section by group name;
+! cues through grouping
+:: ensemble-score ( -- score )
+    [ c4 q , e4 , g4 h , barline , a4 q , g4 , e4 h , ]
+    voice 1array treble-staff "Violin" named
+    [ r w , barline , c3 h , g2 , ] voice
+    1array bass-staff "Violoncello" named
+    2array bracket-group "Strings" named
+    [ e5 q , g5 , c6 h , barline , b5 q , g5 , e5 h , ]
+    voice 1array treble-staff "Flute" named
+    2array bracket-group 1array <score> ;
+
+{ { "Violin" "Violoncello" "Flute" } t t t t }
+[ ensemble-score score-part-names
+  ensemble-score 1 extract-part subtitle>> "Violoncello" =
+  ensemble-score "Strings" extract-part/named
+  dup staves>> first ensemble-group?
+  swap subtitle>> "Strings" =
+  ensemble-score 1 0 extract-part-with-cues >lilypond
+  "\\tweak font-size #-3" swap subseq? ] unit-test

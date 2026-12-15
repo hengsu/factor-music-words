@@ -1471,18 +1471,44 @@ CONSTANT: named-intervals
 
 DEFER: (item>factor)
 
+! The authoring word rebuilding an ensemble group: the
+! three named forms, else make-ensemble-group with the
+! delimiter and barline? spelled out.
+:: (ensemble>factor) ( item indent -- string )
+    item delimiter>> :> delimiter
+    item barline?>> :> barline?
+    delimiter [ delimiter (literal) ] [ "f" ] if
+    :> delimiter-text
+    barline? " t" " f" ? :> barline-text
+    "\n" indent (spaces) append delimiter-text append
+    barline-text append " make-ensemble-group" append
+    :> general
+    delimiter "bracket" = barline? and
+    [ " bracket-group" ] [
+        delimiter "brace" = barline? and
+        [ " brace-group" ] [
+            delimiter "bracket" = barline? not and
+            [ " choir-group" ] [ general ] if
+        ] if
+    ] if ;
+
 :: (item>factor) ( item indent -- string )
     item staff-group? [
         item staves>>
         [ indent (item>factor) ] map indent (sequence>factor)
-        item kind>> {
-            { "PianoStaff" [ " piano-staff" append ] }
-            [ dup string?
-              [ (literal) "\n" append indent (spaces) append
-                swap append " make-staff-group" append ]
-              [ drop "staff-group kind is not a string" throw ]
-              if ]
-        } case item transposition>> (transposition>factor)
+        item ensemble-group? [
+            item indent (ensemble>factor) append
+        ] [
+            item kind>> {
+                { "PianoStaff" [ " piano-staff" append ] }
+                [ dup string?
+                  [ (literal) "\n" append indent (spaces) append
+                    swap append " make-staff-group" append ]
+                  [ drop "staff-group kind is not a string"
+                    throw ]
+                  if ]
+            } case
+        ] if item transposition>> (transposition>factor)
         append item (name>factor) append
     ] [
         item staff?

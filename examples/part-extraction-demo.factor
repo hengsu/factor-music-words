@@ -53,7 +53,7 @@ IN: part-extraction-demo
 : chorale ( -- score )
     soprano-voice alto-voice 2array treble-staff
     tenor-voice bass-voice 2array bass-staff 2array
-    "ChoirStaff" swap make-staff-group "Choir" named
+    choir-group "Choir" named
     1array <score>
     d4 >>tonic
     "O Haupt voll Blut und Wunden" score-title
