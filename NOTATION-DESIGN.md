@@ -494,6 +494,7 @@ music.notation.emit      楽譜モデル → 著述 DSL プログラム
 music.notation.analysis  調律分析・アンカー移動つき再解決
 music.notation.parts     パート譜抽出（名前・移調・宣言の統合）
 music.notation.develop   動機展開の候補生成・順位付け
+music.notation.harmony   声部進行・純正律チェック
 ```
 
 依存は model ← tuning ← pitches ← notation。射影は原則 model
@@ -1193,6 +1194,22 @@ Markdown 埋め込みの音声合成はこれを使うため、奏法の
   一覧）は改訂履歴として表示する。試作は
   `examples/composition-notebook.md`（動機の原案・音階反転・
   リズム案の3案と聴き比べメモ）。
+  和声・純正律チェック（2026-12-15）：`music.notation.harmony`
+  が四部書法の定石（平行・直接の完全音程、声部交差・重なり、
+  間隔、属バス上の導音解決、バス上の七度解決、増音程旋律）と
+  コンマ配置（1音をシントニックコンマ動かすと完全に閉じる
+  同時音、音名と comma-up/down の処方つき）を点検し、
+  {kind severity bar beat voices pitches message} の決定的な
+  指摘列を返す。反進行で完全音程に入るのは平行と数えず、
+  導音は属バス上、七度はバス上の七度に限定して誤検出を抑える。
+  反復は本文＋最後の代替を一度だけ読み、跳躍は展開しない
+  （反復境界の平行は見逃す）。定石は様式依存で、ピアノ書法や
+  管弦楽の声部順では指摘が誤りを意味しない。BWV 244 コラール
+  では平行・直接とも0件（誤り0、注意20＝主にアルト／テノールの
+  交差・重なり、情報7＝コンマ配置）。Markdown の第三のフェンス
+  `factor-music-check` が指摘表・調律表要約・判定文を埋め込む。
+  実例は `examples/harmony-check.md`（欠陥進行：誤り3件、
+  修正案：誤り0件・コンマ情報1件）。
   最小実証は
   `examples/arietta.md`：ベートーヴェン Op.111 アリエッタ
   冒頭（9/16、付点八分弱起、大譜表・右手2声部。

@@ -84,6 +84,7 @@ music/notation/emit/         score back to Factor DSL program (IN: music.notatio
 music/notation/analysis/     sonority/comma analysis (IN: music.notation.analysis)
 music/notation/parts/        part extraction (IN: music.notation.parts)
 music/notation/develop/      motive development candidates (IN: music.notation.develop)
+music/notation/harmony/      voice-leading / JI checking (IN: music.notation.harmony)
 TUNING-ANALYSIS.md       tuning tables and comma analysis of the four pieces
 NOTATION-DESIGN.md       design notes for the notation DSL
 CORRESPONDENCE.md        projection correspondence/loss table (generated)
@@ -130,6 +131,9 @@ tools/test_factor_music_md.py  tests for the Markdown music preprocessor
 examples/arietta.md       Beethoven Op.111 Arietta opening embedded in prose
 examples/tuning-embedding.md  tuning-analysis block embedded in prose
 examples/tuning-listening.md  five pieces x four tuning tables, listening comparison
+examples/composition-notebook.md revision loop: motive variants compared
+examples/motive-development.md generated development candidates compared
+examples/harmony-check.md    flawed progression vs corrected, check tables
 js/factor.js                (branch factor-js) subset interpreter in JavaScript
 js/index.html               (branch factor-js) self-contained browser demo page
 js/README.md                (branch factor-js) plan and status of the JS experiment
@@ -1127,7 +1131,27 @@ variant blocks. `examples/motive-development.md` generates the
 candidates inside the document and compares five takes by
 label. The penalty ranks closeness to the original, not
 interest: sequence and imitation rank low on length and range
-while remaining the usual development material.
+while remaining the usual development material. Harmony
+checking (`music.notation.harmony`) applies the four-part
+voice-leading conventions to a written score -- parallel
+and direct perfect intervals (contrary motion into a
+perfect interval is not flagged), crossing, overlap,
+spacing, leading-tone resolution over a dominant bass,
+chordal-seventh resolution, augmented melodic intervals --
+plus just-intonation comma placement: sonorities that
+close exactly after moving one pitch by a syntonic comma,
+with the pitch and remedy named. Findings are
+deterministic tuples {kind severity bar beat voices
+pitches message}; the conventions are style-dependent, so
+counts by severity are the usable output. On the BWV 244
+chorale the check finds no parallel or direct perfects
+(0 errors; 20 warnings, mostly alto/tenor crossing and
+overlap Bach's hymn style permits, and 7 comma-placement
+infos). A third Markdown fence, ```` ```factor-music-check ````,
+renders the findings table, the per-table tuning summary
+and a verdict sentence in a notebook;
+`examples/harmony-check.md` compares a flawed progression
+(3 errors) with a corrected one (0 errors, 1 comma info).
 `examples/tuning-listening.md`
 uses this to let the five validation pieces be heard under all
 four tables, excerpt by excerpt, with the analysis numbers

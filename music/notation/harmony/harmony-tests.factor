@@ -1,0 +1,190 @@
+USING: accessors arrays assocs combinators kernel locals
+       music.notation music.notation.harmony
+       music.notation.model music.notation.pitches
+       sequences tools.test ;
+IN: music.notation.harmony.tests
+
+:: satb ( s a t b -- score )
+    s 1array treble-staff a 1array treble-staff
+    t 1array bass-staff b 1array bass-staff
+    4array choir-group 1array <score> c4 >>tonic ;
+
+:: kinds ( score -- kinds )
+    score harmony-check [ kind>> ] map sort >array ;
+
+:: kind-count ( score kind -- n )
+    score harmony-check [ kind>> kind = ] filter length ;
+
+! Parallel fifths S-B (and T-B octaves) in the flawed
+! progression; contrary motion into a fifth is clean.
+: parallel-score ( -- score )
+    [ g4 h , a4 h , ] voice
+    [ e4 h , f4 h , ] voice
+    [ c4 h , d4 h , ] voice
+    [ c3 h , d3 h , ] voice satb ;
+
+{ 2 } [ parallel-score "parallel-fifth" kind-count ]
+unit-test
+{ 1 } [ parallel-score "parallel-octave" kind-count ]
+unit-test
+
+: contrary-score ( -- score )
+    [ g4 h , f4 h , ] voice
+    [ e4 h , d4 h , ] voice
+    [ c4 h , a3 h , ] voice
+    [ c3 h , d3 h , ] voice satb ;
+
+{ 0 } [ contrary-score "parallel-fifth" kind-count ]
+unit-test
+{ 0 } [ contrary-score "parallel-octave" kind-count ]
+unit-test
+
+! Direct fifth in outer voices: soprano leaps up to the
+! fifth over a rising bass.
+: direct-score ( -- score )
+    [ c5 h , g5 h , ] voice
+    [ e4 h , e4 h , ] voice
+    [ g3 h , g3 h , ] voice
+    [ c3 h , c4 h , ] voice satb ;
+
+{ 1 } [ direct-score "direct-fifth" kind-count ] unit-test
+
+! Stepwise soprano into the same fifth is not direct.
+: direct-clean-score ( -- score )
+    [ a4 h , g4 h , ] voice
+    [ e4 h , e4 h , ] voice
+    [ c4 h , b3 h , ] voice
+    [ c3 h , c3 h , ] voice satb ;
+
+{ 0 } [ direct-clean-score "direct-fifth" kind-count ]
+unit-test
+
+! Crossing and spacing: alto below tenor, soprano far
+! above alto.
+: crossing-score ( -- score )
+    [ c6 w , ] voice
+    [ c4 w , ] voice
+    [ e4 w , ] voice
+    [ c3 w , ] voice satb ;
+
+{ 1 } [ crossing-score "voice-crossing" kind-count ]
+unit-test
+{ 1 } [ crossing-score "spacing-gap" kind-count ]
+unit-test
+
+! Overlap: alto rises above the soprano's previous pitch.
+: overlap-score ( -- score )
+    [ e5 h , d5 h , ] voice
+    [ c5 h , f5 h , ] voice
+    [ g3 h , g3 h , ] voice
+    [ c3 h , c3 h , ] voice satb ;
+
+{ 1 } [ overlap-score "voice-overlap" kind-count ]
+unit-test
+
+! Leading tone over a dominant bass, unresolved and
+! resolved.
+: leading-bad-score ( -- score )
+    [ b4 h , a4 h , ] voice
+    [ d4 h , d4 h , ] voice
+    [ g3 h , g3 h , ] voice
+    [ g2 h , g2 h , ] voice satb ;
+
+{ 1 } [ leading-bad-score "unresolved-leading-tone"
+        kind-count ] unit-test
+
+: leading-good-score ( -- score )
+    [ b4 h , c5 h , ] voice
+    [ d4 h , e4 h , ] voice
+    [ g3 h , g3 h , ] voice
+    [ g2 h , c3 h , ] voice satb ;
+
+{ 0 } [ leading-good-score "unresolved-leading-tone"
+        kind-count ] unit-test
+
+! Chordal seventh (F over G bass) resolving down by step
+! or not.
+: seventh-bad-score ( -- score )
+    [ f4 h , g4 h , ] voice
+    [ b3 h , b3 h , ] voice
+    [ d3 h , d3 h , ] voice
+    [ g2 h , g2 h , ] voice satb ;
+
+{ 1 } [ seventh-bad-score "unresolved-seventh"
+        kind-count ] unit-test
+
+: seventh-good-score ( -- score )
+    [ f4 h , e4 h , ] voice
+    [ b3 h , c4 h , ] voice
+    [ d3 h , d3 h , ] voice
+    [ g2 h , c3 h , ] voice satb ;
+
+{ 0 } [ seventh-good-score "unresolved-seventh"
+        kind-count ] unit-test
+
+! Augmented melodic interval: F to G# in the soprano.
+: augmented-score ( -- score )
+    [ f4 h , gis4 h , ] voice
+    [ c4 h , e4 h , ] voice
+    [ a3 h , b3 h , ] voice
+    [ f2 h , e2 h , ] voice satb ;
+
+{ 1 } [ augmented-score "augmented-melodic" kind-count ]
+unit-test
+
+! A clean four-part cadence: no voice-leading findings;
+! the dominant chord still earns a comma-placement info
+! (D at 10/9 under a C tonic).
+: clean-score ( -- score )
+    [ e5 h , d5 h , e5 h , ] voice
+    [ g4 h , g4 h , g4 h , ] voice
+    [ c4 h , b3 h , c4 h , ] voice
+    [ c3 h , g2 h , c3 h , ] voice satb ;
+
+{ { "comma-placement" } } [ clean-score kinds ]
+unit-test
+
+! Comma placement: the C-major chord with D a comma low
+! (the chorale's beat-55 shape, here G below its just
+! fifth) closes after comma-up on G.  Authored under the
+! default C tonic triadic: G is 3/2 exact, so use the
+! F-major chord whose C is 4/3 * 3/2 = 2 exact too;
+! instead a D-minor chord under an F tonic is exact and
+! a G-major chord there has D at 20/9, a comma below
+! 9/4: comma-up on D closes it.
+:: comma-score ( -- score )
+    [ [ g4 , b4 , d5 , ] cmn-raw chord w , ] voice
+    1array treble-staff 1array <score> f4 >>tonic ;
+
+! The authored ratios are C-tonic triadic (G 3/2, B 15/8,
+! D 10/9): the sonority {3/2, 15/8, 10/9} reduced is
+! {3/2, 15/8, 10/9}; comma-up on D (10/9 * 81/80 = 9/8)
+! gives {9/8, 3/2, 15/8} = G major exact.
+{ 1 } [ comma-score "comma-placement" kind-count ]
+unit-test
+
+! An exact triad needs no comma.
+:: exact-score ( -- score )
+    [ [ c4 , e4 , g4 , ] cmn-raw chord w , ] voice
+    1array treble-staff 1array <score> c4 >>tonic ;
+
+{ 0 } [ exact-score "comma-placement" kind-count ]
+unit-test
+
+! Tuning summary: four tables, triadic closes the triad.
+{ 4 } [ exact-score harmony-tuning-summary length ]
+unit-test
+
+! Verdict sentence counts severities.
+{ "harmony check: 3 error(s), 0 warning(s), 0 info" }
+[ parallel-score harmony-check harmony-verdict ]
+unit-test
+
+! Findings carry bar, beat, voices and pitches.
+:: first-finding-check ( -- kind bar beat voices )
+    parallel-score harmony-check first :> finding
+    finding kind>> finding bar>> finding beat>>
+    finding voices>> ;
+
+{ "parallel-fifth" 1 2 { 0 2 } }
+[ first-finding-check ] unit-test

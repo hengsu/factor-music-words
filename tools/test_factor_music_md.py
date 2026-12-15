@@ -385,6 +385,24 @@ class VariantNotebookTest(unittest.TestCase):
         with self.assertRaises(md.BlockError):
             md.music_options({"variant": "noslash"})
 
+    def test_check_block_table_and_verdict(self):
+        findings = [{
+            "kind": "parallel-fifth", "severity": "error",
+            "bar": 1, "beat": 2.0, "voices": "0,3",
+            "message": "parallel fifth: G4 C3 -> A4 D3"}]
+        rows = [{"name": "triadic", "sonorities": 2,
+                 "triads": "1/2", "sevenths": "0/0",
+                 "mean": 1.5, "max": 21.51}]
+        with mock.patch.object(md, "run_check_block",
+                               return_value=(findings, rows)):
+            document, errors = md.convert(
+                "```factor-music-check\nx\n```")
+        self.assertEqual(errors, [])
+        self.assertIn("平行五度", document)
+        self.assertIn("判定：誤り1件、注意0件、情報0件",
+                      document)
+        self.assertIn("平均偏差が最小なのは triadic", document)
+
     def test_quoted_note_option(self):
         blocks = list(md.split_blocks(
             '```factor-music variant=g/a note="two words"\nx\n```'))

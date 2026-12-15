@@ -56,7 +56,11 @@ no highlight inside the image is possible.  Optional frontmatter
 items) is shown as a revision-history header.
 ``factor-music-analysis
 tunings=triadic,septimal`` restricts the tables compared
-(default all four) and also accepts ``bars=``.
+(default all four) and also accepts ``bars=``.  A third
+fence, ``factor-music-check``, runs the harmony /
+just-intonation check (music.notation.harmony) on the
+score its block leaves and embeds the findings table,
+the per-table tuning summary and a verdict sentence.
 
 Usage:
     python3 tools/factor-music-md.py INPUT.md [-o OUTPUT.html]
@@ -125,6 +129,7 @@ USING: accessors arrays assocs hashtables io kernel make
        music.notation music.notation.abc
        music.notation.analysis music.notation.lilypond
        music.notation.develop music.notation.forms
+       music.notation.harmony
        music.notation.midi
        music.notation.model
        music.notation.pitches music.notation.tuning parser
@@ -154,6 +159,24 @@ IN: markdown-music-block
 :: md-analysis. ( score names -- )
     names [| name |
         name score name analyze-tuning (md-analysis-row.)
+    ] each ;
+
+! Harmony check output: one TSV line per finding
+! (kind, severity, bar, beat, voices, message), then the
+! tuning marker and one analysis row per table.
+:: md-check. ( score -- )
+    score harmony-check [| finding |
+        finding kind>> write "\t" write
+        finding severity>> write "\t" write
+        finding bar>> number>string write "\t" write
+        finding beat>> >float number>string write "\t" write
+        finding voices>> [ number>string ] map "," join
+        write "\t" write
+        finding message>> print
+    ] each
+    "<<<factor-music-tuning>>>" print
+    score harmony-tuning-summary [| analysis |
+        analysis name>> analysis (md-analysis-row.)
     ] each ;
 
 ! One compared table: its analysis row, the events marker,
@@ -304,6 +327,7 @@ table.factor-music-analysis th, table.factor-music-analysis td {
   border: 1px solid #ccc; padding: 0.25em 0.7em; text-align: right; }
 table.factor-music-analysis th:first-child,
 table.factor-music-analysis td:first-child { text-align: left; }
+table.factor-music-check td { text-align: left; }
 blockquote { border-left: 3px solid #ccc; margin-left: 0;
              padding-left: 1em; color: #444; }
 figure.factor-music .factor-music-meta { font-size: 0.85em;
@@ -625,6 +649,42 @@ def run_analysis_block(code, tunings=DEFAULT_TUNINGS, options=None):
     if not sep or len(rows) != len(tunings):
         raise BlockError("analysis output incomplete")
     return rows
+
+
+def run_check_block(code, options=None):
+    """Evaluate a score block; return (findings, tuning rows).
+
+    findings is a list of dicts {kind, severity, bar, beat,
+    voices, message} from music.notation.harmony-check;
+    tuning rows are the per-table analysis rows (empty when
+    the score has no tonic).
+    """
+    opts = music_options(options)
+    program = (FACTOR_PRELUDE + code.rstrip() + "\n"
+               'dup score? [ "block must leave a score" throw ] '
+               "unless\n"
+               + _excerpt_factor(opts)
+               + f'"{START_MARKER}" print\n'
+               + "md-check.\n")
+    out = _run_factor(program)
+    _discarded, sep, rest = out.rpartition(START_MARKER + "\n")
+    if not sep:
+        raise BlockError("check output incomplete")
+    findings, rows = [], []
+    section = "findings"
+    for line in rest.splitlines():
+        if line == TUNING_MARKER:
+            section = "tunings"
+        elif "\t" in line and section == "findings":
+            kind, severity, bar, beat, voices, message = \
+                line.split("\t", 5)
+            findings.append({
+                "kind": kind, "severity": severity,
+                "bar": int(bar), "beat": float(beat),
+                "voices": voices, "message": message})
+        elif "\t" in line:
+            rows.append(_parse_analysis_row(line))
+    return findings, rows
 
 
 # --- audio synthesis ---------------------------------------------------
@@ -977,6 +1037,68 @@ def variant_group_html(items):
             + buttons + "</div>\n" + panels + "</div>"), errors
 
 
+CHECK_KIND_LABELS = {
+    "parallel-fifth": "平行五度",
+    "parallel-octave": "平行八度",
+    "direct-fifth": "直接五度",
+    "direct-octave": "直接八度",
+    "voice-crossing": "声部交差",
+    "voice-overlap": "声部重なり",
+    "spacing-gap": "声部間隔",
+    "unresolved-leading-tone": "導音未解決",
+    "unresolved-seventh": "七度未解決",
+    "augmented-melodic": "増音程旋律",
+    "comma-placement": "コンマ配置",
+}
+CHECK_SEVERITY_LABELS = {
+    "error": "誤り", "warning": "注意", "info": "情報"}
+
+
+def _check_table_html(findings, rows):
+    """Findings table + tuning summary + verdict sentence."""
+    if findings:
+        body = "".join(
+            "<tr>"
+            f"<td>{html.escape(CHECK_KIND_LABELS.get(f['kind'], f['kind']))}</td>"
+            f"<td>{html.escape(CHECK_SEVERITY_LABELS.get(f['severity'], f['severity']))}</td>"
+            f"<td>{f['bar']}</td><td>{f['beat']:g}</td>"
+            f"<td>{html.escape(f['voices'])}</td>"
+            f"<td>{html.escape(f['message'])}</td></tr>"
+            for f in findings)
+        table = (
+            '<table class="factor-music-analysis '
+            'factor-music-check">\n'
+            "<tr><th>種別</th><th>程度</th><th>小節</th>"
+            "<th>拍</th><th>声部</th><th>内容</th></tr>\n"
+            + body + "\n</table>\n")
+    else:
+        table = "<p>指摘はありません。</p>\n"
+    counts = {severity: sum(
+        1 for f in findings if f["severity"] == severity)
+        for severity in ("error", "warning", "info")}
+    verdict = (
+        f"判定：誤り{counts['error']}件、"
+        f"注意{counts['warning']}件、情報{counts['info']}件。")
+    if rows:
+        best = min(rows, key=lambda row: row["mean"])
+        verdict += (
+            f"平均偏差が最小なのは {best['name']} "
+            f"（{best['mean']:.2f} セント）である。")
+        table += _analysis_table_html(rows)
+    return table + f"<figcaption>{html.escape(verdict)}</figcaption>\n"
+
+
+def check_html(code, lineno, options=None):
+    """HTML findings table + verdict for a factor-music-check block."""
+    findings, rows = run_check_block(code, options)
+    return (
+        '<figure class="factor-music">\n'
+        + _check_table_html(findings, rows)
+        + "<details><summary>Factor DSL（原本）</summary>\n"
+        f"<pre><code>{html.escape(code.rstrip())}</code></pre>"
+        "</details>\n</figure>")
+
+
 def analysis_html(code, lineno, options=None):
     """HTML table + verdict for one factor-music-analysis block."""
     options = options or {}
@@ -1061,7 +1183,8 @@ def split_blocks(markdown):
                 i += 1
             i += 1  # closing fence (or EOF: unterminated, still used)
             kind = {"factor-music": "music",
-                    "factor-music-analysis": "analysis"}.get(
+                    "factor-music-analysis": "analysis",
+                    "factor-music-check": "check"}.get(
                         info, "code")
             yield (kind, start, "\n".join(body), options)
         else:
@@ -1258,6 +1381,16 @@ def convert(markdown, title=""):
         elif kind == "analysis":
             try:
                 body.append(analysis_html(text, lineno, options))
+            except BlockError as exc:
+                errors.append((lineno, str(exc)))
+                body.append(
+                    '<div class="factor-music-error">'
+                    f"factor-music ブロック（{lineno}行目）の"
+                    f"生成に失敗しました。\n{html.escape(str(exc))}"
+                    "</div>")
+        elif kind == "check":
+            try:
+                body.append(check_html(text, lineno, options))
             except BlockError as exc:
                 errors.append((lineno, str(exc)))
                 body.append(
