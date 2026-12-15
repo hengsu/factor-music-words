@@ -320,5 +320,76 @@ class IntegrationTest(unittest.TestCase):
         self.assertEqual(anchored["analysis"]["sevenths"], "1/1")
 
 
+class VariantNotebookTest(unittest.TestCase):
+    def fake(self, events_by_code):
+        def run(code, options=None):
+            events = events_by_code[code.strip()]
+            return ("\\new Staff { }", "X:1\nK:C\nc",
+                    [{"name": None, "analysis": None,
+                      "events": events, "bars": 2}])
+        return run
+
+    def convert_variants(self):
+        text = ("---\ntitle: ノート\ndate: 2026-12-15\n"
+                "history:\n- 2026-12-15: 初稿\n---\n"
+                "# ノート\n\n"
+                "```factor-music variant=motive/original "
+                "date=2026-12-15 note=\"最初の案\"\nA\n```\n"
+                "```factor-music variant=motive/inversion\n"
+                "B\n```\n\n"
+                "[[bar:2]]と[[variant:motive/inversion]]を見る。\n")
+        events = {"A": [(0.0, 261.63, 1.0), (1.0, 329.63, 1.0)],
+                  "B": [(0.0, 261.63, 1.0), (1.0, 392.0, 0.5),
+                        (1.5, 440.0, 0.5)]}
+        with mock.patch.object(md, "run_factor_block",
+                               self.fake(events)), \
+             mock.patch.object(md, "encode_audio",
+                               return_value=(b"MP3fake",
+                                             "audio/mpeg")), \
+             mock.patch.object(md, "render_staff_png",
+                               return_value=b"\x89PNGfake"):
+            return md.convert(text)
+
+    def test_variant_group_switching_and_diff(self):
+        document, errors = self.convert_variants()
+        self.assertEqual(errors, [])
+        self.assertEqual(document.count("<audio controls"), 2)
+        self.assertIn('data-target="fm-variant-motive-original-',
+                      document)
+        self.assertIn(">original</button>", document)
+        self.assertIn(">inversion</button>", document)
+        self.assertIn("最初の案との差", document)
+        self.assertIn("音 2→3件", document)
+        self.assertIn("音高の変化1件", document)
+        self.assertIn("<script>", document)
+        self.assertIn("最初の案", document)  # note metadata
+
+    def test_frontmatter_and_references(self):
+        document, errors = self.convert_variants()
+        self.assertEqual(errors, [])
+        self.assertIn("<title>ノート</title>", document)
+        self.assertIn("改訂履歴", document)
+        self.assertIn("2026-12-15: 初稿", document)
+        self.assertIn('-bar-2">第2小節</a>', document)
+        self.assertIn('>inversion案</a>', document)
+
+    def test_variant_diff_counts(self):
+        base = [(0.0, 261.63, 1.0), (1.0, 329.63, 1.0)]
+        other = [(0.0, 261.63, 0.5), (0.5, 392.0, 0.5)]
+        diff = md.variant_diff(base, other)
+        self.assertEqual(diff["pitch_changed"], 1)
+        self.assertEqual(diff["rhythm_changed"], 2)
+        self.assertEqual(diff["events"], 2)
+
+    def test_invalid_variant_is_block_error(self):
+        with self.assertRaises(md.BlockError):
+            md.music_options({"variant": "noslash"})
+
+    def test_quoted_note_option(self):
+        blocks = list(md.split_blocks(
+            '```factor-music variant=g/a note="two words"\nx\n```'))
+        self.assertEqual(blocks[0][3]["note"], "two words")
+
+
 if __name__ == "__main__":
     unittest.main()

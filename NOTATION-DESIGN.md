@@ -493,6 +493,7 @@ music.notation.from-musicxml MusicXML → 記譜モデル
 music.notation.emit      楽譜モデル → 著述 DSL プログラム
 music.notation.analysis  調律分析・アンカー移動つき再解決
 music.notation.parts     パート譜抽出（名前・移調・宣言の統合）
+music.notation.develop   動機展開の候補生成・順位付け
 ```
 
 依存は model ← tuning ← pitches ← notation。射影は原則 model
@@ -1180,6 +1181,18 @@ Markdown 埋め込みの音声合成はこれを使うため、奏法の
   抜粋から生成のたびに計算される。再調律では移調パートは
   書かれた主音（コンサート主音を移調音程分戻したもの）の下で
   度を解決するので、書かれた度は実音でも度の意味を保つ。
+  作曲の推敲用に、連続する `variant=GROUP/LABEL` ブロック
+  （任意で `date=`・`note="..."`）を一つの案比較として描画する
+  （ラベルで楽譜・再生を切り替え、印刷時は全案表示、2案目
+  以降には最初の案との発音イベント差分——音数・音高変化・
+  リズム変化——を付ける）。本文の `[[bar:N]]`（直前の譜例、
+  小節コンテナ1始まり）と `[[variant:GROUP/LABEL]]` は
+  図・案のアンカーへリンクする。楽譜は一枚の PNG なので
+  画像内部の小節ハイライトはできない（制限として明記）。
+  先頭のフロントマター（title/date/revised/note と history
+  一覧）は改訂履歴として表示する。試作は
+  `examples/composition-notebook.md`（動機の原案・音階反転・
+  リズム案の3案と聴き比べメモ）。
   最小実証は
   `examples/arietta.md`：ベートーヴェン Op.111 アリエッタ
   冒頭（9/16、付点八分弱起、大譜表・右手2声部。

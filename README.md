@@ -83,6 +83,7 @@ music/notation/abc/          ABC text projection (IN: music.notation.abc)
 music/notation/emit/         score back to Factor DSL program (IN: music.notation.emit)
 music/notation/analysis/     sonority/comma analysis (IN: music.notation.analysis)
 music/notation/parts/        part extraction (IN: music.notation.parts)
+music/notation/develop/      motive development candidates (IN: music.notation.develop)
 TUNING-ANALYSIS.md       tuning tables and comma analysis of the four pieces
 NOTATION-DESIGN.md       design notes for the notation DSL
 CORRESPONDENCE.md        projection correspondence/loss table (generated)
@@ -1092,7 +1093,42 @@ optionally `anchor=2:c4` for a re-anchored segment), or render
 the staff once with one labelled player and analysis row per
 table (`compare=triadic,fifth-chain,septimal,meantone`, plus
 `anchored=septimal@2:c4` for one re-anchored extra);
-`staff=off` embeds audio only. `examples/tuning-listening.md`
+`staff=off` embeds audio only. For composition revision,
+consecutive blocks with `variant=GROUP/LABEL` (optionally
+`date=YYYY-MM-DD` and `note="..."`) render as one comparison of
+takes: labelled buttons switch staff image and player in the
+browser (inline script, no external assets), every take prints,
+and each take after the first carries an event-level diff
+summary (event count, pitch/rhythm changes) against the first.
+Prose references `[[bar:N]]` (nearest preceding score, 1-based
+bar-container number) and `[[variant:GROUP/LABEL]]` link to the
+figure/take anchor; the staff is one PNG, so highlighting a bar
+inside the image is not possible. Optional frontmatter
+(`title`/`date`/`revised`/`note`, `history:` list) shows as a
+revision-history header. `examples/composition-notebook.md` is
+the prototype: one motive in three takes (original, diatonic
+inversion, rhythm variant) with listening notes. Motive
+development (`music.notation.develop`) generates 26 labeled
+candidates for a motive voice -- diatonic transposition by
+-3..+4 steps, strict fourth/fifth, strict and diatonic
+inversion and retrograde inversion, retrograde, augmentation
+and diminution, dotted and reverse-dotted rhythm, sequence up
+and down, imitation at the fifth and octave entering one bar
+later, head/tail fragments, and a prall ornament -- measures
+each against a stated harmony (duration-weighted JI deviation
+in cents and exact triad/seventh share, via
+`music.notation.analysis`) and against the original (range
+excess, mean leap, contour preservation, length ratio), and
+ranks them by a transparent penalty whose components are all
+in the candidate's metrics tuple; validation-error candidates
+are dropped. `motive-candidates` uses the tonic triad on the
+first pitch as harmony, `develop-top` picks the best n for
+variant blocks. `examples/motive-development.md` generates the
+candidates inside the document and compares five takes by
+label. The penalty ranks closeness to the original, not
+interest: sequence and imitation rank low on length and range
+while remaining the usual development material.
+`examples/tuning-listening.md`
 uses this to let the five validation pieces be heard under all
 four tables, excerpt by excerpt, with the analysis numbers
 regenerated beside each set of players. The source

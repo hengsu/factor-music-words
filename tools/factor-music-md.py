@@ -43,7 +43,18 @@ staff once and embeds one labelled player plus one analysis
 row per table, all from a single Factor run, so the same
 excerpt can be heard under each table; ``anchored=septimal@2:c4``
 adds one more player/row for that table re-anchored at the
-pitch from excerpt bar 2.  ``factor-music-analysis
+pitch from excerpt bar 2.  For composition revision, consecutive
+blocks with ``variant=GROUP/LABEL`` (optionally ``date=YYYY-MM-DD``
+and ``note="..."``) render as one comparison: labelled takes with
+one-click switching in the browser, all takes shown when printed,
+and an event-level diff summary against the first take.  Prose may
+reference the nearest preceding score with ``[[bar:N]]`` (1-based
+bar-container number) or a take with ``[[variant:GROUP/LABEL]]``;
+these link to the figure/take anchor -- the staff is one PNG, so
+no highlight inside the image is possible.  Optional frontmatter
+(``title``/``date``/``revised``/``note`` and ``history:`` list
+items) is shown as a revision-history header.
+``factor-music-analysis
 tunings=triadic,septimal`` restricts the tables compared
 (default all four) and also accepts ``bars=``.
 
@@ -97,6 +108,7 @@ import html
 import math
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import struct
@@ -112,7 +124,9 @@ USING: accessors arrays assocs hashtables io kernel make
        math math.parser
        music.notation music.notation.abc
        music.notation.analysis music.notation.lilypond
-       music.notation.midi music.notation.model
+       music.notation.develop music.notation.forms
+       music.notation.midi
+       music.notation.model
        music.notation.pitches music.notation.tuning parser
        sequences vocabs words ;
 IN: markdown-music-block
@@ -201,6 +215,10 @@ DEFER: (md-slice-item)
         >>voices
     ] if ;
 
+:: md-bar-count. ( score -- )
+    score score-voices [ bars>> length ] map
+    0 [ max ] reduce number>string print ;
+
 :: md-excerpt ( score from to -- score' )
     score score-voices first bars>> length :> count
     from 0 >= to from > and to count <= and
@@ -215,6 +233,7 @@ START_MARKER = "<<<factor-music-start>>>"
 ABC_MARKER = "<<<factor-music-abc>>>"
 EVENTS_MARKER = "<<<factor-music-events>>>"
 TUNING_MARKER = "<<<factor-music-tuning>>>"
+BARS_MARKER = "<<<factor-music-bars>>>"
 DEFAULT_TEMPO = 72.0
 DEFAULT_TUNINGS = ("triadic", "fifth-chain", "septimal", "meantone")
 
@@ -225,6 +244,34 @@ LILYPOND_TEMPLATE = """\
 %s
 \\layout { }
 }
+"""
+
+SCRIPT = """\
+<script>
+document.querySelectorAll(".factor-music-variants").forEach(
+  function (group) {
+    var buttons = group.querySelectorAll("button[data-target]");
+    buttons.forEach(function (button) {
+      button.addEventListener("click", function () {
+        buttons.forEach(function (b) {
+          b.setAttribute("aria-selected",
+            b === button ? "true" : "false");
+        });
+        group.querySelectorAll(".factor-music-variant-panel")
+          .forEach(function (panel) {
+            panel.classList.toggle("active",
+              panel.id === button.dataset.target);
+            panel.querySelectorAll("audio").forEach(
+              function (audio) {
+                if (!panel.classList.contains("active")) {
+                  audio.pause();
+                }
+              });
+          });
+      });
+    });
+  });
+</script>
 """
 
 CSS = """\
@@ -259,8 +306,34 @@ table.factor-music-analysis th:first-child,
 table.factor-music-analysis td:first-child { text-align: left; }
 blockquote { border-left: 3px solid #ccc; margin-left: 0;
              padding-left: 1em; color: #444; }
+figure.factor-music .factor-music-meta { font-size: 0.85em;
+  color: #555; font-family: -apple-system, "Hiragino Sans",
+  sans-serif; }
+.factor-music-variants { margin: 1.2em 0; }
+.factor-music-variant-buttons { text-align: center; }
+.factor-music-variant-buttons button { font: inherit;
+  font-size: 0.9em; margin: 0 0.25em; padding: 0.25em 0.9em;
+  border: 1px solid #999; border-radius: 1em; background: #fff;
+  cursor: pointer; }
+.factor-music-variant-buttons button[aria-selected="true"] {
+  background: #1a1a1a; color: #fff; }
+.factor-music-variant-panel { display: none; }
+.factor-music-variant-panel.active { display: block; }
+.factor-music-variant-panel h4 { text-align: center;
+  font-family: -apple-system, "Hiragino Sans", sans-serif;
+  margin: 0.6em 0 0; }
+.factor-music-diff { text-align: center; font-size: 0.88em;
+  color: #444; font-family: -apple-system, "Hiragino Sans",
+  sans-serif; }
+.revision-history { border: 1px solid #ccc; padding: 0.6em 1em;
+  font-size: 0.9em; color: #444; }
+.revision-history p { margin: 0.2em 0; }
+a.bar-ref { text-decoration: none; border-bottom: 1px dotted #888;
+  color: inherit; }
 @media print { body { max-width: none; margin: 0; }
-               details { display: none; } }
+               details { display: none; }
+               .factor-music-variant-buttons { display: none; }
+               .factor-music-variant-panel { display: block; } }
 """
 
 
@@ -374,7 +447,18 @@ def music_options(options):
                              "compare=")
         bar, pitch = _parse_anchor(rest)
         anchored = (name, bar, pitch)
+    variant = None
+    if "variant" in options:
+        group, sep, label = options["variant"].partition("/")
+        if not sep or not group or not label or "/" in label:
+            raise BlockError(
+                "variant= must be GROUP/LABEL, got "
+                f"{options['variant']!r}")
+        variant = (group, label)
     return {
+        "variant": variant,
+        "date": options.get("date"),
+        "note": options.get("note"),
         "tempo": float(options.get("tempo", DEFAULT_TEMPO)),
         "audio": options.get("audio", "on") != "off",
         "staff": options.get("staff", "on") != "off",
@@ -465,7 +549,9 @@ def run_factor_block(code, options=None):
                'dup score? [ "block must leave a score" throw ] '
                "unless\n",
                _excerpt_factor(opts),
-               f'"{START_MARKER}" print\n']
+               f'"{START_MARKER}" print\n',
+               f'"{BARS_MARKER}" print\n',
+               "dup md-bar-count.\n"]
     if opts["staff"]:
         program += ["dup >lilypond print\n",
                     f'"{ABC_MARKER}" print\n',
@@ -483,8 +569,14 @@ def run_factor_block(code, options=None):
     lilypond_lines, abc_lines = [], []
     entries = []
     section = "lilypond" if opts["staff"] else None
+    bar_count = 0
     for line in rest.splitlines():
-        if line == ABC_MARKER:
+        if line == BARS_MARKER:
+            section = "bars"
+        elif section == "bars" and line.strip().isdigit():
+            bar_count = int(line.strip())
+            section = "lilypond" if opts["staff"] else None
+        elif line == ABC_MARKER:
             section = "abc"
         elif line == TUNING_MARKER:
             entries.append({"name": None, "analysis": None,
@@ -505,6 +597,8 @@ def run_factor_block(code, options=None):
             entries[-1]["analysis"] = row
         elif section == "events":
             entries[-1]["events"].extend(_parse_events([line]))
+    for entry in entries:
+        entry["bars"] = bar_count
     if len(entries) != max(len(specs), 1):
         raise BlockError("Factor output incomplete "
                          f"({len(entries)} player(s))")
@@ -664,7 +758,10 @@ def render_staff_png(lilypond_text):
 
 def parse_options(info):
     """Fence info string -> (kind, options dict)."""
-    parts = info.split()
+    try:
+        parts = shlex.split(info)
+    except ValueError:
+        parts = info.split()
     if not parts:
         return "code", {}
     options = {}
@@ -711,18 +808,84 @@ def _player_html(entry, tempo):
     return audio + "\n"
 
 
-def block_html(code, lineno, options=None):
-    """HTML for one factor-music block; raises BlockError."""
-    opts = music_options(options)
-    lilypond_text, abc_text, entries = \
-        run_factor_block(code, options)
-    parts = ['<figure class="factor-music">\n']
+
+def slugify(text):
+    slug = re.sub(r"[^0-9A-Za-z_-]+", "-", text).strip("-")
+    return slug or "x"
+
+
+def variant_anchor(group, label, lineno):
+    return (f"fm-variant-{slugify(group)}-{slugify(label)}"
+            f"-{lineno}")
+
+
+def variant_diff(base_events, events):
+    """Event-level diff summary of one take against the first.
+
+    Events are (onset, frequency, beats, ...) from the
+    performance layer, sorted by onset then frequency.  Counts
+    positions whose pitch changed and positions whose onset or
+    length changed; this is a revision aid, not a notation
+    diff (spelling and marks are not compared).
+    """
+    def key(event):
+        return (round(event[0], 6), round(event[1], 3))
+    base = sorted(base_events, key=key)
+    other = sorted(events, key=key)
+    pitch = rhythm = 0
+    for old, new in zip(base, other):
+        if abs(old[1] - new[1]) > 0.01:
+            pitch += 1
+        if abs(old[0] - new[0]) > 1e-6 or \
+                abs(old[2] - new[2]) > 1e-6:
+            rhythm += 1
+    total = max((e[0] + e[2] for e in other), default=0.0)
+    return {"events": len(other), "base_events": len(base),
+            "pitch_changed": pitch, "rhythm_changed": rhythm,
+            "added": max(len(other) - len(base), 0),
+            "removed": max(len(base) - len(other), 0),
+            "beats": total}
+
+
+def _diff_html(diff):
+    return (
+        '<p class="factor-music-diff">最初の案との差：'
+        f"音 {diff['base_events']}→{diff['events']}件"
+        f"（追加{diff['added']}・削除{diff['removed']}）、"
+        f"音高の変化{diff['pitch_changed']}件、"
+        f"リズムの変化{diff['rhythm_changed']}件、"
+        f"全長{diff['beats']:g}拍</p>\n")
+
+
+def _meta_html(opts):
+    bits = []
+    if opts.get("date"):
+        bits.append(html.escape(opts["date"]))
+    if opts.get("note"):
+        bits.append(html.escape(opts["note"]))
+    if not bits:
+        return ""
+    return ('<figcaption class="factor-music-meta">'
+            + " — ".join(bits) + "</figcaption>\n")
+
+
+def _bar_anchors(anchor, entries):
+    count = entries[0].get("bars", 0) if entries else 0
+    return "".join(
+        f'<span id="{anchor}-bar-{n}"></span>'
+        for n in range(1, count + 1))
+
+
+def _figure_parts(code, opts, lilypond_text, abc_text, entries,
+                  lineno, anchor):
+    parts = []
     if opts["staff"]:
         png = render_staff_png(lilypond_text)
         b64 = base64.b64encode(png).decode("ascii")
         parts.append(
             f'<img alt="楽譜（{lineno}行目のブロック）" '
             f'src="data:image/png;base64,{b64}">\n')
+    parts.append(_meta_html(opts))
     rows = [entry["analysis"] for entry in entries
             if entry["analysis"]]
     if rows:
@@ -744,8 +907,74 @@ def block_html(code, lineno, options=None):
     parts.append(
         "<details><summary>Factor DSL（原本）</summary>\n"
         f"<pre><code>{html.escape(code.rstrip())}</code></pre>"
-        "</details>\n</figure>")
+        "</details>\n")
+    parts.append(_bar_anchors(anchor, entries))
     return "".join(parts)
+
+
+def block_html(code, lineno, options=None, anchor=None):
+    """HTML for one factor-music block; raises BlockError."""
+    opts = music_options(options)
+    anchor = anchor or f"fm-{lineno}"
+    lilypond_text, abc_text, entries = \
+        run_factor_block(code, options)
+    return (f'<figure class="factor-music" id="{anchor}">\n'
+            + _figure_parts(code, opts, lilypond_text, abc_text,
+                            entries, lineno, anchor)
+            + "</figure>")
+
+
+def variant_group_html(items):
+    """HTML + errors for consecutive variant=GROUP/LABEL blocks.
+
+    items is [(lineno, code, options)]; labels switch panels in
+    the browser (inline script, no external assets) and every
+    take prints.  A failing take shows its error in its panel
+    and does not stop the others.
+    """
+    group = music_options(items[0][2])["variant"][0]
+    rendered = []
+    errors = []
+    base_events = None
+    for lineno, code, options in items:
+        opts = music_options(options)
+        _group, label = opts["variant"]
+        anchor = variant_anchor(group, label, lineno)
+        try:
+            lilypond_text, abc_text, entries = \
+                run_factor_block(code, options)
+            events = entries[0]["events"] if entries else []
+            if base_events is None:
+                base_events = events
+                diff = ""
+            else:
+                diff = _diff_html(variant_diff(base_events,
+                                               events))
+            inner = (diff + _figure_parts(
+                code, opts, lilypond_text, abc_text, entries,
+                lineno, anchor))
+        except BlockError as exc:
+            errors.append((lineno, str(exc)))
+            inner = ('<div class="factor-music-error">'
+                     f"factor-music ブロック（{lineno}行目）の"
+                     f"生成に失敗しました。\n"
+                     f"{html.escape(str(exc))}</div>")
+        rendered.append((label, anchor, inner))
+    buttons = "".join(
+        f'<button type="button" data-target="{anchor}" '
+        f'aria-selected="{"true" if i == 0 else "false"}">'
+        f"{html.escape(label)}</button>"
+        for i, (label, anchor, _inner) in enumerate(rendered))
+    panels = "".join(
+        f'<section class="factor-music-variant-panel'
+        f'{" active" if i == 0 else ""}" id="{anchor}">\n'
+        f"<h4>{html.escape(label)}</h4>\n"
+        f'<figure class="factor-music">\n{inner}</figure>\n'
+        "</section>\n"
+        for i, (label, anchor, inner) in enumerate(rendered))
+    return ('<div class="factor-music-variants">\n'
+            '<div class="factor-music-variant-buttons">'
+            + buttons + "</div>\n" + panels + "</div>"), errors
 
 
 def analysis_html(code, lineno, options=None):
@@ -770,8 +999,30 @@ UL_RE = re.compile(r"^[-*]\s+(.*)$")
 OL_RE = re.compile(r"^\d+[.)]\s+(.*)$")
 
 
-def inline(text):
+def inline(text, refs=None):
     text = html.escape(text)
+    if refs:
+        def bar_ref(match):
+            anchor = refs.get("last_anchor")
+            number = match.group(1)
+            if not anchor:
+                return match.group(0)
+            return (f'<a class="bar-ref" '
+                    f'href="#{anchor}-bar-{number}">'
+                    f"第{number}小節</a>")
+
+        def variant_ref(match):
+            key = match.group(1)
+            anchor = refs.get("variants", {}).get(key)
+            label = key.partition("/")[2] or key
+            if not anchor:
+                return match.group(0)
+            return (f'<a class="bar-ref" href="#{anchor}">'
+                    f"{html.escape(label)}案</a>")
+
+        text = re.sub(r"\[\[bar:(\d+)\]\]", bar_ref, text)
+        text = re.sub(r"\[\[variant:([^\]]+)\]\]",
+                      variant_ref, text)
     text = re.sub(r"`([^`]+)`", r"<code>\1</code>", text)
     text = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", text)
     text = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<em>\1</em>", text)
@@ -821,7 +1072,10 @@ def split_blocks(markdown):
     yield from flush()
 
 
-def prose_html(text):
+def prose_html(text, refs=None):
+    def inline_ref(t):
+        return inline(t, refs)
+
     out = []
     paragraph = []
     list_items = []
@@ -829,13 +1083,13 @@ def prose_html(text):
 
     def flush_paragraph():
         if paragraph:
-            out.append("<p>" + inline(" ".join(paragraph)) + "</p>")
+            out.append("<p>" + inline_ref(" ".join(paragraph)) + "</p>")
             paragraph.clear()
 
     def flush_list():
         nonlocal list_tag
         if list_items:
-            items = "".join(f"<li>{inline(item)}</li>"
+            items = "".join(f"<li>{inline_ref(item)}</li>"
                             for item in list_items)
             out.append(f"<{list_tag}>{items}</{list_tag}>")
             list_items.clear()
@@ -853,7 +1107,7 @@ def prose_html(text):
             flush_paragraph()
             flush_list()
             level = len(heading.group(1))
-            out.append(f"<h{level}>{inline(heading.group(2))}"
+            out.append(f"<h{level}>{inline_ref(heading.group(2))}"
                        f"</h{level}>")
         elif stripped in ("---", "***", "___"):
             flush_paragraph()
@@ -863,7 +1117,7 @@ def prose_html(text):
             flush_paragraph()
             flush_list()
             out.append("<blockquote><p>"
-                       + inline(stripped.lstrip("> ")) + "</p>"
+                       + inline_ref(stripped.lstrip("> ")) + "</p>"
                        "</blockquote>")
         elif ul or ol:
             flush_paragraph()
@@ -880,20 +1134,130 @@ def prose_html(text):
     return "\n".join(out)
 
 
+def parse_frontmatter(markdown):
+    """(metadata, rest): optional --- header at document start.
+
+    Keys title/date/revised/note/author are plain values;
+    ``history:`` introduces ``- DATE: note`` list items shown
+    as the revision history.  Unknown keys are kept out of the
+    output.  No header -> ({}, markdown).
+    """
+    if not markdown.startswith("---\n"):
+        return {}, markdown
+    end = markdown.find("\n---\n", 4)
+    if end < 0:
+        return {}, markdown
+    meta = {"history": []}
+    in_history = False
+    for line in markdown[4:end].splitlines():
+        stripped = line.strip()
+        if stripped == "history:":
+            in_history = True
+        elif in_history and stripped.startswith("- "):
+            meta["history"].append(stripped[2:])
+        elif ":" in line and not line.startswith((" ", "\t")):
+            key, value = line.split(":", 1)
+            in_history = False
+            if key.strip() in ("title", "date", "revised",
+                               "note", "author"):
+                meta[key.strip()] = value.strip()
+    return meta, markdown[end + 5:]
+
+
+def frontmatter_html(meta):
+    if not meta or not any(meta.get(key) for key in
+                           ("date", "revised", "note", "author",
+                            "history")):
+        return ""
+    bits = []
+    for key, label in (("author", "作者"), ("date", "作成"),
+                       ("revised", "改訂"), ("note", "メモ")):
+        if meta.get(key):
+            bits.append(f"<p>{label}："
+                        f"{html.escape(meta[key])}</p>")
+    if meta.get("history"):
+        items = "".join(f"<li>{html.escape(item)}</li>"
+                        for item in meta["history"])
+        bits.append(f"<p>改訂履歴</p><ul>{items}</ul>")
+    return ('<section class="revision-history">\n'
+            + "\n".join(bits) + "\n</section>")
+
+
 def convert(markdown, title=""):
     """Markdown -> (html_document, errors).
 
     errors is a list of (lineno, message) for failed music blocks;
     the document is still produced, with the error shown in place.
+    Consecutive variant=GROUP/LABEL blocks render as one
+    comparison; [[bar:N]] in prose links to the nearest
+    preceding score's bar anchor and [[variant:GROUP/LABEL]]
+    to that take.
     """
+    meta, markdown = parse_frontmatter(markdown)
+    blocks = list(split_blocks(markdown))
+    refs = {"last_anchor": None, "variants": {}}
+    for kind, lineno, _text, options in blocks:
+        if kind == "music":
+            try:
+                variant = music_options(options)["variant"]
+            except BlockError:
+                variant = None
+            if variant:
+                group, label = variant
+                refs["variants"][f"{group}/{label}"] = \
+                    variant_anchor(group, label, lineno)
     body = []
     errors = []
-    for kind, lineno, text, options in split_blocks(markdown):
-        if kind in ("music", "analysis"):
+    header = frontmatter_html(meta)
+    if header:
+        body.append(header)
+    has_variants = False
+    index = 0
+    while index < len(blocks):
+        kind, lineno, text, options = blocks[index]
+        if kind == "music":
             try:
-                render = block_html if kind == "music" \
-                    else analysis_html
-                body.append(render(text, lineno, options))
+                variant = music_options(options)["variant"]
+            except BlockError:
+                variant = None
+            if variant:
+                group = variant[0]
+                items = []
+                while index < len(blocks):
+                    k2, l2, t2, o2 = blocks[index]
+                    if k2 != "music":
+                        break
+                    try:
+                        v2 = music_options(o2)["variant"]
+                    except BlockError:
+                        break
+                    if not v2 or v2[0] != group:
+                        break
+                    items.append((l2, t2, o2))
+                    index += 1
+                has_variants = True
+                rendered, group_errors = variant_group_html(items)
+                body.append(rendered)
+                errors.extend(group_errors)
+                first = items[0]
+                refs["last_anchor"] = variant_anchor(
+                    group,
+                    music_options(first[2])["variant"][1],
+                    first[0])
+                continue
+            try:
+                body.append(block_html(text, lineno, options))
+                refs["last_anchor"] = f"fm-{lineno}"
+            except BlockError as exc:
+                errors.append((lineno, str(exc)))
+                body.append(
+                    '<div class="factor-music-error">'
+                    f"factor-music ブロック（{lineno}行目）の"
+                    f"生成に失敗しました。\n{html.escape(str(exc))}"
+                    "</div>")
+        elif kind == "analysis":
+            try:
+                body.append(analysis_html(text, lineno, options))
             except BlockError as exc:
                 errors.append((lineno, str(exc)))
                 body.append(
@@ -905,7 +1269,10 @@ def convert(markdown, title=""):
             body.append("<pre><code>" + html.escape(text)
                         + "</code></pre>")
         else:
-            body.append(prose_html(text))
+            body.append(prose_html(text, refs))
+        index += 1
+    if not title:
+        title = meta.get("title", "")
     if not title:
         match = re.search(r"^#\s+(.*)$", markdown, re.MULTILINE)
         title = match.group(1).strip() if match else "factor-music"
@@ -917,6 +1284,7 @@ def convert(markdown, title=""):
         f"<title>{html.escape(title)}</title>\n"
         f"<style>\n{CSS}</style>\n</head>\n<body>\n"
         + "\n".join(body)
+        + (SCRIPT if has_variants else "")
         + "\n</body>\n</html>\n")
     return document, errors
 
