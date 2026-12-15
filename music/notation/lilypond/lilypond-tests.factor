@@ -426,14 +426,16 @@ unit-test
 
 ! rest compression only when the score asks for it:
 ! counted multi-measure rest, single R, text mark breaks
-{ t t t }
+{ t }
 [ [ r w , barline , r w , barline , r w , barline ,
     r w "B" text-above , barline , r w , ] voice
   1array treble-staff 1array <score> score-compress-rests
   >lilypond
-  [ "R1*3" swap subseq? ]
-  [ "r1^\\markup { \"B\" }" swap subseq? ]
-  [ "| R1 }" swap subseq? ] tri ] unit-test
+  { [ "\\compressMMRests {" swap subseq? ]
+    [ "R1*3" swap subseq? ]
+    [ "r1^\\markup { \"B\" }" swap subseq? ]
+    [ "| R1 } }" swap subseq? ] }
+  cleave 4 narray [ ] all? ] unit-test
 
 ! string technique: bow marks and pizz./arco markup
 { t t t t }

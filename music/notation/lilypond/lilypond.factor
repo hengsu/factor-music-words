@@ -24,7 +24,9 @@
 ! opus). When the score asks for rest compression
 ! (compress-rests?, set by part extraction), a whole-bar
 ! rest prints as a multi-measure rest R and consecutive
-! ones merge into a counted R1*4; a key, meter or clef
+! ones merge into a counted R1*4, the whole body wrapped
+! in \compressMMRests so LilyPond actually counts them;
+! a key, meter or clef
 ! change or head jump sign prints before the run it
 ! starts, while a tail jump sign, any mark on the rest
 ! (tempo, rehearsal text), or the pickup bar breaks
@@ -1081,7 +1083,10 @@ DEFER: (score-item>lilypond)
                 (score-item>lilypond)
             ] map-index "\n" join
         ] with-variable
-    ] with-variable :> body
+    ] with-variable :> body!
+    score compress-rests?>> [
+        "\\compressMMRests { " body append " }" append body!
+    ] when
     score (header>lilypond) score (paper>lilypond) body 3array
     [ empty? not ] filter "\n" join ;
 

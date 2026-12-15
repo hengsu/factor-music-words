@@ -186,6 +186,23 @@ unit-test
     [ >sounding length ]
     [ validate-score empty? ] } cleave ] unit-test
 
+! cues into a transposing part print at the part's
+! written pitch: a violin c5 cue in a B-flat clarinet
+! part prints as d5, and still does not sound
+:: transposing-cue-score ( -- score )
+    [ r w , barline , d5 w , ] voice
+    1array treble-staff b-flat-transposition transposing
+    "Clarinet" named
+    [ c5 q , e5 , g5 h , barline , c5 w , ] voice
+    1array treble-staff "Violin" named
+    2array <score> ;
+
+{ t t t }
+[ transposing-cue-score 0 1 extract-part-with-cues
+  { [ >lilypond "\\tweak font-size #-3 d''4" swap subseq? ]
+    [ >lilypond "\\tweak font-size #-3 c''4" swap subseq? not ]
+    [ >sounding length 1 = ] } cleave ] unit-test
+
 ! the named form, and a span the cue line crosses (the
 ! eighth rest in bar 2) stays a rest
 { t t }

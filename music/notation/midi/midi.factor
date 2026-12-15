@@ -226,9 +226,12 @@ PRIVATE>
 
 ! --- score structure ---
 
+DEFER: (item-voices)
+
+! Voices under an item, through nested ensemble groups.
 : (item-voices) ( item -- voices )
     dup staff-group?
-    [ staves>> [ voices>> ] map concat ] [ voices>> ] if ;
+    [ staves>> [ (item-voices) ] map concat ] [ voices>> ] if ;
 
 : (score-voices) ( score -- voices )
     staves>> [ (item-voices) ] map concat ;

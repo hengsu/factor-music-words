@@ -19,10 +19,14 @@
 ! two parts dissolves, group numbers are not matched).
 !
 ! MusicXML carries spelling, not the just-intonation ratio.
-! Ratios are re-derived, not recovered: the tonic and mode
-! come from the first part's initial key signature, and every
-! pitch resolves through the triadic tuning table under that
-! tonic (music.notation.tuning spelled). A mid-score key
+! Ratios are re-derived, not recovered: each part's pitches
+! resolve through the triadic tuning table under the tonic
+! of that part's own initial key signature (its written key,
+! so a transposing part written in C major inside an A-major
+! score re-derives under a C tonic; a part declaring no key
+! inherits the first part's). The score header tonic and
+! mode come from the first part's initial key signature. A
+! mid-score key
 ! change changes engraving and accidental display only, as in
 ! the model generally; it does not move the tonic context.
 ! The score header records tuning-name "triadic" and
@@ -1227,6 +1231,15 @@ DEFER: (build-bars)
 
 ! --- part and score assembly ---
 
+! The key a part declares in its first measure, or f.
+:: (initial-key) ( part-el -- key/f )
+    part-el children-tags [ (tag-name) "measure" = ] filter
+    ?first [
+        "attributes" tags-named ?first [
+            "key" (child) [ (key-element>key) ] [ f ] if*
+        ] [ f ] if*
+    ] [ f ] if* ;
+
 :: (initial-attributes) ( part-el -- key time )
     part-el children-tags [ (tag-name) "measure" = ] filter
     ?first [
@@ -1560,7 +1573,9 @@ DEFER: (build-bars)
     V{ } clone :> parsed
     parts [| part-el index |
         part-el part-el "id" attr names at
-        score-key tonic>> score-key score-time index 0 =
+        part-el (initial-key) [ tonic>> ]
+        [ score-key tonic>> ] if*
+        score-key score-time index 0 =
         (parse-part) 2array parsed push
     ] each-index
     H{ } clone :> by-id
@@ -1580,8 +1595,8 @@ PRIVATE>
 ! musicxml>notation-score reads score-partwise MusicXML
 ! text into the notation model, preserving spelling,
 ! voices, staves, bars, marks and repeats. Ratios are
-! re-derived under the initial key's tonic with the triadic
-! tuning table; see the file header for losses.
+! re-derived under each part's initial key tonic with the
+! triadic tuning table; see the file header for losses.
 : musicxml>notation-score ( string -- score )
     string>xml (doc>notation-score) ;
 

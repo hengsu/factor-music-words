@@ -113,6 +113,7 @@ examples/turkish-march-full-notation.factor  full Turkish March converted to not
 examples/bach-invention1-notation.factor  Bach Invention No. 1 (BWV 772) converted, verified
 examples/bach-chorale-notation.factor  Bach chorale BWV 244, SATB + lyrics, verified
 examples/dvorak-quartet-notation.factor  Dvorak Op. 96 quartet excerpt, verified
+examples/mozart-kv488-notation.factor  Mozart KV 488 orchestral excerpt, verified
 examples/ornament-tempo-demo.factor  ornament realization + tempo map verdicts
 examples/tuning-analysis.factor  tuning tables + comma analysis report generator
 examples/lyrics-transposing-demo.factor  two lyric verses + B-flat clarinet, MATCH verdicts
@@ -554,8 +555,10 @@ dropped. Cue notes occupy their written time but do not
 sound in the part (sounding and MIDI skip them, LilyPond
 prints them small, MusicXML marks them `<cue/>` and
 import reads them back, ABC prints them as ordinary
-notes, emit round-trips the mark); they print at the cue
-part's written pitch on the part's staff and clef. On the
+notes, emit round-trips the mark); they print at the
+pitch the part's player reads for the cue line's concert
+pitch, transposed by the difference of the two parts'
+transpositions when those differ. On the
 Dvorak quartet, the cello part with Violin II cues keeps
 its 27 sounding events and validates clean. Emit writes
 name, subtitle and compression
@@ -660,9 +663,10 @@ grace notes, tuplets, repeat barlines and endings rebuilt as
 fermata/fingering/text/pedal/ottava directions, jump signs,
 lyric syllables (verse, syllabic, text, extender)
 and header title/composer/opus are preserved. Ratios are
-re-derived, not recovered: spelling resolves under the
-initial key signature's tonic (fifths plus mode element,
-major when absent or `none`) with the triadic tuning table,
+re-derived, not recovered: each part's spelling resolves
+under its own initial key signature's tonic (its written
+key; fifths plus mode element, major when absent or
+`none`) with the triadic tuning table,
 anchored so the tonic spelling keeps its C-anchored ratio
 (A minor tonic A4 is 5/3); mid-score key changes do not move
 the tonic context. Verified in
@@ -835,6 +839,34 @@ bugs surfaced and were fixed: span validation
 double-counted marks inside tuplets (a slur starting in
 a triplet and ending after it read as unclosed), and
 MusicXML import crashed on a measure ending in a triplet.
+
+A fifth real piece validates orchestral writing:
+Mozart's Piano Concerto No. 23 in A major, KV 488,
+I. Allegro, bars 1-18 (`examples/mozart-kv488-notation.factor`),
+from the Mutopia edition (CC0, after Breitkopf and
+Haertel 1879); the piano is tacet throughout and omitted.
+Eight parts in nested wind and string bracket-groups,
+clarinets and horns in A written in C major against the
+A-major score, eight-bar rests before the winds enter.
+Every concert pitch and onset was checked against a MIDI
+rendering of the Mutopia voices (LilyPond applies the
+declared transposition, so the rendering is concert
+pitch; unison bassoon bars and staccato durations are
+accounted in the example header). Verification: sounding
+MATCH per part (Flute 39, Clarinets 57, Bassoons 62,
+Horns 34, Violin I 48, Violin II 42, Viola 34,
+Violoncello 34 events), validate-score clean, MusicXML
+and emit round-trips MATCH including the grouping, the
+clarinet part extracted with Violin I cues printed at
+written pitch, the horn part's counted multi-measure
+rests, full score and parts as warning-free PDFs, and
+just-intonation MIDI. Three gaps surfaced and were fixed:
+cue copies now transpose by the difference of the two
+parts' transpositions, MusicXML import re-derives ratios
+under each part's own initial key (its written key), and
+MIDI export walks nested ensemble groups; rest
+compression also wraps the body in `\compressMMRests` so
+the counted rests actually count.
 
 The interval algebra itself (compose/transpose/pitch-interval as
 componentwise operations on the triple) is also stated and proved
@@ -1076,6 +1108,7 @@ factor -roots=$PWD examples/tuning-analysis.factor  # tuning tables + comma anal
 factor -roots=$PWD examples/lyrics-transposing-demo.factor  # lyrics + transposing, MATCH
 factor -roots=$PWD examples/bach-chorale-notation.factor  # SATB chorale + lyrics, MATCH
 factor -roots=$PWD examples/dvorak-quartet-notation.factor  # string quartet, MATCH
+factor -roots=$PWD examples/mozart-kv488-notation.factor  # orchestra, MATCH
 ```
 
 ## Credits and references

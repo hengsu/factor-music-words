@@ -332,6 +332,21 @@ unit-test
   orig >sounding back >sounding =
   orig >lilypond back >lilypond = ] unit-test
 
+! a transposing part written in another key inside the
+! score re-derives ratios under its own written-key tonic:
+! violin in A major, clarinet in A written in C major
+{ t t }
+[| | a4 [ [ e5 q , cis5 , a4 h , ] voice ] with-tonic
+  1array treble-staff "Violin" named
+  c4 [ [ c4 "major" key-change ,
+         g5 q , e5 , c5 h , ] voice ] with-tonic
+  1array treble-staff a-transposition transposing
+  "Clarinet in A" named
+  2array <score> a4 >>tonic :> orig
+  orig roundtrip :> back
+  orig >sounding back >sounding =
+  orig >lilypond back >lilypond = ] unit-test
+
 ! octave-change form round-trips to the tenor interval
 { t }
 [| | [ c4 q , ] voice 1array treble-staff

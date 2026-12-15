@@ -541,3 +541,14 @@ unit-test
 { { { 2880 60 } } }
 [ [ e4 h cue , c4 q , ] voice one-voice-score
   >midi-bytes note-offs ] unit-test
+
+! nested ensemble groups export like flat staves
+{ t }
+[ [ c4 q , e4 , g4 h , ] voice 1array treble-staff
+  [ d4 q , f4 , a4 h , ] voice 1array treble-staff
+  2array bracket-group
+  [ c3 h , g2 , ] voice 1array bass-staff
+  [ e3 h , c3 , ] voice 1array bass-staff
+  2array bracket-group
+  2array bracket-group 1array
+  <score> >midi-bytes length 0 > ] unit-test

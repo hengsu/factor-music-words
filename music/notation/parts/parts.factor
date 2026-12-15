@@ -62,9 +62,12 @@
 ! notes occupy their written time but do not sound in the
 ! part (sounding and MIDI skip them, LilyPond prints them
 ! small, MusicXML marks them <cue/>). They print at the
-! cue part's written pitch on the part's staff and clef:
-! a transposing cue part or a far clef may need the cue
-! line checked by hand.
+! pitch the part's player reads for the cue line's concert
+! pitch: when the part and the cue part transpose
+! differently, cue copies are transposed by the difference
+! of the two intervals (spelling and ratio), so a violin
+! cue in a B-flat clarinet part prints a tone higher. A
+! far clef may still need the cue line checked by hand.
 USING: accessors arrays assocs combinators kernel locals
        math music.notation.model sequences sets ;
 IN: music.notation.parts
@@ -461,14 +464,16 @@ DEFER: (cue-copy)
 ! One cue event: a copy carrying the cue mark. Rests stay
 ! rests (marks stripped), tuplets cue their contents,
 ! markers pass through.
-:: (cue-copy) ( event -- event' )
+:: (cue-copy) ( event iv -- event' )
     {
         { [ event note-event? ]
-          [ event clone event marks>> (cue-marks) >>marks ] }
+          [ event clone event pitch>> iv transpose >>pitch
+            event marks>> (cue-marks) >>marks ] }
         { [ event chord-event? ]
           [ event clone
             event heads>> [| head |
-                head clone head marks>>
+                head clone head pitch>> iv transpose >>pitch
+                head marks>>
                 [ kind>> "tie" = ] filter >>marks
             ] map >>heads
             event marks>> (cue-marks) >>marks ] }
@@ -476,7 +481,7 @@ DEFER: (cue-copy)
           [ event clone { } >>marks ] }
         { [ event tuplet-group? ]
           [ event clone event events>>
-            [ (cue-copy) ] map >>events ] }
+            [ iv (cue-copy) ] map >>events ] }
         [ event ]
     } cond ;
 
@@ -503,7 +508,7 @@ DEFER: (cue-copy)
 ! contain a note or chord, and no repeat-section may take
 ! part. Grace notes (duration 0) inside the span ride
 ! along.
-:: (cue-span) ( cue-events onset duration -- events/f )
+:: (cue-span) ( cue-events onset duration iv -- events/f )
     onset duration + :> end
     0 :> cursor!
     { } :> picked!
@@ -529,7 +534,7 @@ DEFER: (cue-copy)
         picked [ dup note-event? swap chord-event? or ]
         any? and
         picked [ repeat-section? ] any? not and
-        [ picked [ (cue-copy) ] map :> copies
+        [ picked [ iv (cue-copy) ] map :> copies
           copies last (cue-untie)
           copies length 1 - copies set-nth copies ]
         [ f ] if
@@ -551,13 +556,13 @@ DEFER: (cue-copy)
 
 ! One bar of the part with cue spans filled. Returns the
 ! bar and whether cues were inserted.
-:: (bar-with-cues) ( bar cue-bar cue-name label? -- bar' cued? )
+:: (bar-with-cues) ( bar cue-bar cue-name label? iv -- bar' cued? )
     0 :> onset!
     f :> cued!
     bar events>> [| event |
         event event-duration :> dur
         event rest-event? dur 1/4 >= and [
-            cue-bar events>> onset dur (cue-span) :> span
+            cue-bar events>> onset dur iv (cue-span) :> span
             span [
                 t cued!
                 onset dur + onset!
@@ -585,14 +590,28 @@ DEFER: (item-replace-first-voice)
 ! from the first voice of the cue score, bar by bar. The
 ! name label appears on the first cue run and again after
 ! any bar without cues.
+! The interval cue copies move by so they print at the
+! part's written pitch for the cue line's concert pitch:
+! cue transposition minus part transposition (identity
+! when a staff declares none).
+:: (cue-interval) ( part cue -- iv )
+    part score-staff-transpositions first second
+    [ 0 0 1 interval boa ] unless* :> part-iv
+    cue score-staff-transpositions first second
+    [ 0 0 1 interval boa ] unless* :> cue-iv
+    cue-iv dstep>> part-iv dstep>> -
+    cue-iv dsemi>> part-iv dsemi>> -
+    cue-iv ratio>> part-iv ratio>> / interval boa ;
+
 :: (score-with-cues) ( part cue cue-name -- part' )
+    part cue (cue-interval) :> iv
     part score-voices first :> voice
     cue score-voices first :> cue-voice
     f :> previous-cued!
     voice bars>> [| bar index |
         index cue-voice bars>> ?nth :> cue-bar
         cue-bar [
-            bar cue-bar cue-name previous-cued not
+            bar cue-bar cue-name previous-cued not iv
             (bar-with-cues) :> cued :> bar'
             cued previous-cued!
             bar'
