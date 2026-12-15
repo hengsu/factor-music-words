@@ -541,6 +541,12 @@ CONSTANT: tempo-words
         ] each
         words " " split [ empty? not ] filter " " join
         :> words'
+        words' >lower { { "pizz." "pizzicato" }
+            { "pizzicato" "pizzicato" } { "arco" "arco" } }
+        at :> technique
+        technique [
+            technique <mark> state key rot (add-pending)
+        ] when
         words' >lower tempo-words at :> tempo-kind
         tempo-kind [
             tempo-kind <mark> :> tempo-mark
@@ -553,6 +559,9 @@ CONSTANT: tempo-words
             ] if
             state key tempo-mark (add-pending)
         ] [
+            technique [
+                ! pizz./arco already recorded as a mark
+            ] [
             words' empty? [
                 key state "tempo-span" (state-get) at :> open
                 open [
@@ -578,6 +587,7 @@ CONSTANT: tempo-words
                     "metronome" 1/4 sound-tempo 2array
                     <mark-value> state key rot (add-pending)
                 ] when
+            ] if
             ] if
         ] if
     ] if ;
@@ -635,7 +645,11 @@ CONSTANT: ornament-names
                             "fingering" swap <mark-value>
                             marks push
                         ] when*
-                    ] when* ] }
+                    ] when*
+                    el "down-bow" (child)
+                    [ "down-bow" <mark> marks push ] when
+                    el "up-bow" (child)
+                    [ "up-bow" <mark> marks push ] when ] }
                 [ ]
             } cond
         ] each
@@ -793,9 +807,11 @@ CONSTANT: ornament-names
             "grace" grace-el "slash" attr "yes" =
             [ "acciaccatura" ] [ f ] if <mark-value>
         ] [ f ] if :> gmark
+        tag "cue" (child) [ "cue" <mark> ] [ f ] if :> cmark
         pending nmarks append bmarks append
         acc-mark [ suffix ] when*
         gmark [ suffix ] when*
+        cmark [ suffix ] when*
         tag (lyric-marks) append :> marks
         chord-el [
             key state "last" (state-get) at :> last
@@ -967,9 +983,11 @@ CONSTANT: ornament-names
 
 :: (clean-events) ( events -- events' )
     events >array :> evts!
-    [ evts empty? not
-      evts last spacer-event? and
-      evts last marks>> "forward-spacer" has-mark? and ] [
+    [ evts empty? not [
+          evts last spacer-event? [
+              evts last marks>> "forward-spacer" has-mark?
+          ] [ f ] if
+      ] [ f ] if ] [
         evts but-last evts!
     ] while
     evts [| event! |

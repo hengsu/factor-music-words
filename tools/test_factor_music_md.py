@@ -66,12 +66,18 @@ class ConvertTest(unittest.TestCase):
         with mock.patch.object(
                 md, "run_factor_block",
                 return_value=("\\new Staff { c''8 }",
-                              "X:1\nM:9/16\nK:C\nc")), \
+                              "X:1\nM:9/16\nK:C\nc",
+                              [(0.0, 261.63, 1.0)])), \
+             mock.patch.object(md, "encode_audio",
+                               return_value=(b"MP3fake",
+                                             "audio/mpeg")), \
              mock.patch.object(md, "render_staff_png",
                                return_value=b"\x89PNGfake"):
             document, errors = md.convert(SAMPLE)
         self.assertEqual(errors, [])
         self.assertIn("data:image/png;base64,", document)
+        self.assertIn("data:audio/mpeg;base64,", document)
+        self.assertIn("<audio controls", document)
         self.assertIn("M:9/16", document)          # ABC embedded
         self.assertIn("c5 e", document)            # DSL kept
         self.assertIn("<summary>ABC</summary>", document)
@@ -85,7 +91,8 @@ class ConvertTest(unittest.TestCase):
         def fake_run(code):
             if "bad" in code:
                 raise md.BlockError("Factor failed:\nno such word")
-            return ("\\new Staff { }", "X:1\nK:C\nc")
+            return ("\\new Staff { }", "X:1\nK:C\nc",
+                    [(0.0, 261.63, 1.0)])
 
         with mock.patch.object(md, "run_factor_block", fake_run), \
              mock.patch.object(md, "render_staff_png",
@@ -100,12 +107,65 @@ class ConvertTest(unittest.TestCase):
     def test_deterministic(self):
         with mock.patch.object(
                 md, "run_factor_block",
-                return_value=("\\new Staff { }", "X:1\nK:C\nc")), \
+                return_value=("\\new Staff { }", "X:1\nK:C\nc",
+                              [(0.0, 261.63, 1.0)])), \
+             mock.patch.object(md, "encode_audio",
+                               return_value=(b"MP3fake",
+                                             "audio/mpeg")), \
              mock.patch.object(md, "render_staff_png",
                                return_value=b"\x89PNGfake"):
             first, _ = md.convert(SAMPLE)
             second, _ = md.convert(SAMPLE)
         self.assertEqual(first, second)
+
+
+class OptionsAndAudioTest(unittest.TestCase):
+    def test_fence_options(self):
+        blocks = list(md.split_blocks(
+            "```factor-music tempo=50 audio=off\nx\n```\n\n"
+            "```factor-music-analysis tunings=triadic,septimal\n"
+            "y\n```"))
+        self.assertEqual(blocks[0][0], "music")
+        self.assertEqual(blocks[0][3],
+                         {"tempo": "50", "audio": "off"})
+        self.assertEqual(blocks[1][0], "analysis")
+        self.assertEqual(blocks[1][3]["tunings"],
+                         "triadic,septimal")
+
+    def test_audio_off_suppresses_player(self):
+        with mock.patch.object(
+                md, "run_factor_block",
+                return_value=("\\new Staff { }", "X:1\nK:C\nc",
+                              [(0.0, 261.63, 1.0)])), \
+             mock.patch.object(md, "render_staff_png",
+                               return_value=b"\x89PNGfake"):
+            document, errors = md.convert(
+                "```factor-music audio=off\nx\n```")
+        self.assertEqual(errors, [])
+        self.assertNotIn("<audio", document)
+
+    def test_synthesize_wav_header_and_length(self):
+        wav = md.synthesize_wav([(0.0, 440.0, 1.0)], tempo=60)
+        self.assertTrue(wav.startswith(b"RIFF"))
+        self.assertIn(b"WAVE", wav[:16])
+        # 1 s note + 0.4 s tail at 22050 Hz, 16-bit mono.
+        self.assertGreater(len(wav), 22050 * 2)
+
+    def test_analysis_block_table_and_verdict(self):
+        rows = [
+            {"name": "triadic", "sonorities": 87,
+             "triads": "36/57", "sevenths": "1/27",
+             "mean": 3.04, "max": 34.98},
+            {"name": "septimal", "sonorities": 87,
+             "triads": "36/57", "sevenths": "1/27",
+             "mean": 2.91, "max": 34.98}]
+        with mock.patch.object(md, "run_analysis_block",
+                               return_value=rows):
+            document, errors = md.convert(
+                "```factor-music-analysis\nx\n```")
+        self.assertEqual(errors, [])
+        self.assertIn("36/57", document)
+        self.assertIn("平均偏差が最小なのは septimal", document)
 
 
 class IntegrationTest(unittest.TestCase):
@@ -118,7 +178,15 @@ class IntegrationTest(unittest.TestCase):
         code = ("[ c5 e , g4 s , barline , g4 q. , d5 e , g4 s , ] "
                 "voice 1array treble-staff 1array <score> "
                 "{ 9 16 } >>time 3/16 pickup")
-        lilypond_text, abc_text = md.run_factor_block(code)
+        lilypond_text, abc_text, events = \
+            md.run_factor_block(code)
+        self.assertTrue(events)
+        # First event c5 at exact ratio 2 over C4: A4 anchor
+        # 5/3, so 440 * 2 / (5/3) = 528 Hz.
+        self.assertAlmostEqual(events[0][1], 528.0, places=6)
+        audio, mime = md.encode_audio(events, tempo=60)
+        self.assertIn(mime, ("audio/mpeg", "audio/wav"))
+        self.assertTrue(audio)
         self.assertIn("\\time 9/16", lilypond_text)
         self.assertIn("\\partial 8.", lilypond_text)
         self.assertIn("M:9/16", abc_text)

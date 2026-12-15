@@ -1,4 +1,4 @@
-USING: accessors arrays kernel make music.notation
+USING: accessors arrays combinators kernel make music.notation
        music.notation.lilypond music.notation.model
        music.notation.pitches music.notation.tuning quotations
        sequences splitting strings tools.test ;
@@ -434,3 +434,19 @@ unit-test
   [ "R1*3" swap subseq? ]
   [ "r1^\\markup { \"B\" }" swap subseq? ]
   [ "| R1 }" swap subseq? ] tri ] unit-test
+
+! string technique: bow marks and pizz./arco markup
+{ t t t t }
+[ [ g4 q down-bow , a4 q up-bow , b4 q pizzicato ,
+    c5 q arco , ] voice 1array treble-staff 1array <score>
+  >lilypond
+  { [ "g'4\\downbow" swap subseq? ]
+  [ "a'4\\upbow" swap subseq? ]
+  [ "b'4^\\markup { \"pizz.\" }" swap subseq? ]
+  [ "c''4^\\markup { \"arco\" }" swap subseq? ] } cleave ] unit-test
+
+! cue notes print small
+{ t }
+[ [ e4 q cue , c4 q , ] voice 1array treble-staff
+  1array <score> >lilypond
+  "\\tweak font-size #-3 e'4" swap subseq? ] unit-test

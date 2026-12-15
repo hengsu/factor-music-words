@@ -1,6 +1,8 @@
 ! Tuning exploration: the septimal and meantone tables, and
-! a comma-drift analysis of the three validation pieces
-! under all four tuning tables.
+! a comma-drift analysis of the four validation pieces
+! under all four tuning tables, plus an anchored analysis
+! of the quartet excerpt (the anchor moves to the dominant
+! at its dominant pedal, closing the dominant seventh).
 !
 ! Each piece keeps its spelling and tonic; score-retune
 ! re-resolves every ratio under each table in turn, and
@@ -19,12 +21,14 @@
 ! repo root is this output captured.
 USING: accessors arrays formatting io kernel locals make math
        math.parser music.notation.analysis music.notation.model
-       music.notation.tuning parser sequences vocabs words ;
+       music.notation.pitches music.notation.tuning parser
+       sequences vocabs words ;
 IN: tuning-analysis
 
 << "examples/turkish-march-full-notation.factor" run-file >>
 << "examples/bach-invention1-notation.factor" run-file >>
 << "examples/bach-chorale-notation.factor" run-file >>
+<< "examples/dvorak-quartet-notation.factor" run-file >>
 
 : piece-of ( vocab -- score )
     "piece" swap lookup-word execute( -- score ) ;
@@ -104,6 +108,7 @@ IN: tuning-analysis
     ] with-tuning nl ;
 
 DEFER: chorale-case
+DEFER: quartet-anchor-case
 
 : main ( -- )
     "# Tuning analysis" print nl
@@ -146,6 +151,9 @@ DEFER: chorale-case
     "Bach chorale BWV 244 (F tonic)"
     "bach-chorale.notation" piece-of piece-report
     chorale-case
+    "Dvorak quartet Op. 96 IV, bars 298-310 (F tonic)"
+    "dvorak-quartet.notation" piece-of piece-report
+    quartet-anchor-case
     "## Reading the results" print nl
     "No table wins everywhere: comma placement is a " write
     "choice of which chords close. Fifth-chain suits the " write
@@ -158,8 +166,12 @@ DEFER: chorale-case
     "7-limit ratios the harmony does not want. Meantone " write
     "never closes a triad exactly -- that is the tempering " write
     "-- but its worst deviation stays bounded. In the " write
-    "Invention, the most chromatic of the three, septimal " write
-    "has the lowest mean deviation. The " write
+    "Invention, the most chromatic of the keyboard pieces, " write
+    "septimal has the lowest mean deviation. The quartet " write
+    "excerpt is nearly just under every table (its harmony " write
+    "is diatonic F major); its one septimal seventh closes " write
+    "only when the anchor moves to the dominant, above. " write
+    "The " write
     "48.77-cent maxima are augmented/diminished " write
     "sonorities whose nearest just interval is a septimal " write
     "quarter tone away; they are voice-leading events, " write
@@ -189,5 +201,44 @@ DEFER: chorale-case
         "| " write sonority sonority-max-deviation cents.
         " |" print
     ] each nl ;
+
+:: quartet-anchor-case ( -- )
+    "### The quartet dominant pedal: moving the anchor" print nl
+    "The septimal table anchors its harmonic seventh at " write
+    "the tonic, so a dominant seventh built on the " write
+    "dominant degree does not close under the home anchor: " write
+    "its seventh spelling carries the Pythagorean 16/9, a " write
+    "septimal comma (64/63) above 7/4. The remedy is not " write
+    "a bigger table but a moved anchor: from bar 306 the " write
+    "quartet sits on a dominant pedal (cello and viola C), " write
+    "so re-anchoring the septimal table at C from that bar " write
+    "(excerpt bar 8; analyze-tuning/anchored) makes the " write
+    "Bb spelling the harmonic seventh above C and the " write
+    "dominant seventh closes as 4:5:6:7, while every " write
+    "triad stays exact and the mean deviation halves. " write
+    "The anchor pitch keeps its home ratio (C4 = 1), so " write
+    "the shifted segment joins the home ratios at the " write
+    "anchor note itself; nothing drifts." print nl
+    "| septimal | sonorities | triads exact/total | " write
+    "septimal 7ths exact/total | mean dev (cents) | " write
+    "max dev (cents) |" print
+    "|---|---|---|---|---|---|" print
+    "dvorak-quartet.notation" piece-of :> qscore
+    qscore "septimal" analyze-tuning :> qbase
+    qscore "septimal" 8 c4 2array 1array
+    >hashtable analyze-tuning/anchored :> qanchored
+    { { "home anchor (F)" qbase }
+      { "anchor C from bar 306" qanchored } }
+    [| qrow |
+        "| " write qrow first write " | " write
+        qrow second sonorities>> length "%d" printf " | " write
+        qrow second exact-triads>> "%d" printf "/" write
+        qrow second triads>> "%d" printf " | " write
+        qrow second exact-sevenths>> "%d" printf "/" write
+        qrow second sevenths>> "%d" printf " | " write
+        qrow second mean-deviation>> cents. " | " write
+        qrow second max-deviation>> cents. " |" print
+    ] each nl ;
+
 
 MAIN: main

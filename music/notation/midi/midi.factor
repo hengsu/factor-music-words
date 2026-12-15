@@ -174,7 +174,7 @@ TUPLE: hairpin-span
 TUPLE: perf-state
     onset notes pending velocity hairpin hairpins pedals
     fermatas voice performance? repeats? tempos key keys
-    score factor ;
+    score factor pizz? ;
 
 CONSTANT: channel-pool
     { 0 1 2 3 4 5 6 7 8 10 11 12 13 14 15 }
@@ -277,7 +277,7 @@ PRIVATE>
     0 V{ } clone H{ } clone default-velocity f
     V{ } clone V{ } clone V{ } clone index performance? t
     V{ } clone score score-key score voice (voice-keys)
-    score factor perf-state boa ;
+    score factor f perf-state boa ;
 
 : (clamp-velocity) ( velocity -- velocity' ) 1 127 clamp ;
 
@@ -361,8 +361,17 @@ PRIVATE>
         ] when
     ] each ;
 
+! Pizzicato is a standing technique: it shortens notes
+! (the staccato factor) from the marked event until arco.
+:: (process-technique) ( state marks -- )
+    marks "pizzicato" has-mark?
+    [ state t >>pizz? drop ] when
+    marks "arco" has-mark?
+    [ state f >>pizz? drop ] when ;
+
 :: (process-marks) ( state marks beats -- )
     state performance?>> [
+        state marks (process-technique)
         state marks (process-dynamic)
         state marks (process-hairpin)
         state marks beats (process-pedal-fermata)
@@ -516,7 +525,8 @@ PRIVATE>
 ! on the event overrides staccato.
 :: (head-performance) ( state marks fermata? -- boost staccato? )
     state performance?>> [ marks (mark-boost) ] [ 0 ] if
-    state performance?>> marks "staccato" has-mark? and
+    state performance?>> marks "staccato" has-mark?
+    state pizz?>> or and
     fermata? not and ;
 
 DEFER: (perf-events)
@@ -524,6 +534,9 @@ DEFER: (perf-events)
 :: (perf-event) ( state event scale -- )
     {
         { [ event grace-event? ] [ ] }
+        { [ event cue-event? ]
+          [ event scale (beats) :> beats
+            state state onset>> beats + >>onset drop ] }
         { [ event note-event? ]
           [ event scale (beats) :> beats
             state event marks>> beats (process-marks)

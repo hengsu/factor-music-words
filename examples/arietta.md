@@ -11,8 +11,11 @@
 この文書は、文章の合間に楽譜を埋め込む最小実証である。
 原本はこの Markdown で、楽譜の部分は Factor の記譜 DSL の
 コードブロックとして書かれている。生成すると、LilyPond で
-組版した五線譜の画像と、同じ楽譜の ABC テキストがその場に
-入り、DSL の原本も折りたたみで残る。
+組版した五線譜の画像、純正律の比率そのままで合成した再生
+音声（MP3。iPad Safari の `<audio>` は MIDI を再生できない
+ため、音声形式で埋め込む）、同じ楽譜の ABC テキストがその場に
+入り、DSL の原本も折りたたみで残る。再生速度はブロックの
+`tempo=40`（四分音符換算。付点八分が拍で約60）で指定する。
 
 ## 冒頭の動機
 
@@ -21,7 +24,7 @@ c''（八分）から g'（十六分）へ下り、左手は深い C と G の
 和音で弱起を支える。9/16 は付点八分三つ分の小節で、
 弱起もその一つ分（3/16）である。
 
-```factor-music
+```factor-music tempo=40
 [ c5 e slur-start , g4 s , barline ,
   g4 q. , d5 e , g4 s slur-end , barline ,
   g4 q. , g4 e. , ] voice stem-up
@@ -53,7 +56,7 @@ C–D–B と動き、右手上声部の g' の保持と d'' への跳躍が
 下は右手上声部だけの譜例で、ABC 出力でも 9/16 と弱起が
 そのまま保たれることを確認できる。
 
-```factor-music
+```factor-music tempo=40
 [ c5 e slur-start , g4 s , barline ,
   g4 q. , d5 e , g4 s slur-end , barline ,
   g4 q. , g4 e. , ] voice stem-up

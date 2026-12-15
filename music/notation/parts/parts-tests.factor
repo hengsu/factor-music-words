@@ -169,3 +169,27 @@ unit-test
 { f }
 [ [ c4 w , ] voice 1array treble-staff 1array <score>
   0 extract-part subtitle>> ] unit-test
+
+! cue notes fill a quarter-or-longer rest from the cue
+! part, labeled, small in LilyPond, and do not sound
+:: cue-score ( -- score )
+    [ r h , c4 h , barline , r e , d4 e , e4 h , f4 q , ] voice
+    1array treble-staff "Cello" named
+    [ e4 q mf , f4 q , g4 h , barline , a4 q , b4 h. , ]
+    voice 1array treble-staff "Violin" named
+    2array <score> ;
+{ t t t 4 t }
+[ cue-score 0 1 extract-part-with-cues
+  { [ >lilypond "\\tweak font-size #-3 e'4" swap subseq? ]
+    [ >lilypond "\"Violin\"" swap subseq? ]
+    [ >lilypond "\\mf" swap subseq? not ]
+    [ >sounding length ]
+    [ validate-score empty? ] } cleave ] unit-test
+
+! the named form, and a span the cue line crosses (the
+! eighth rest in bar 2) stays a rest
+{ t t }
+[ cue-score "Cello" "Violin" extract-part/named-with-cues
+  >lilypond
+  [ "\\tweak font-size #-3 a'4" swap subseq? not ]
+  [ "r8" swap subseq? ] bi ] unit-test

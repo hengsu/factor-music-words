@@ -503,6 +503,38 @@ theorem g_tonic_example :
         pow2, powRat]
       try grind
 
+
+/-! ## Moving the anchor closes the dominant seventh -/
+
+/-- The septimal table anchors its harmonic seventh at the
+    tonic.  Under the home C anchor, the dominant seventh
+    G-B-D-F spells F at 8/3, a septimal comma (64/63) above
+    the harmonic seventh 7/4 over G.  Re-anchoring the same
+    table at G (the anchor shift of `score-retune/anchored`
+    in the Factor model) spells B, D, F at 15/8, 9/4, 21/8,
+    so over the anchor G = 3/2 the chord is exactly
+    1 : 5/4 : 3/2 : 7/4, i.e. 4:5:6:7.  The remedy for a
+    dominant seventh on the dominant degree is a moved
+    anchor, not a bigger table. -/
+theorem dominant_seventh_anchor :
+    spelled .septimal c4 38 17 = some ⟨38, 17, 8 / 3⟩ ∧
+    (8 / 3 : Rat) / (3 / 2) = 16 / 9 ∧
+    (16 / 9 : Rat) / (7 / 4) = 64 / 63 ∧
+    spelled .septimal ⟨32, 7, 3 / 2⟩ 34 11
+      = some ⟨34, 11, 15 / 8⟩ ∧
+    spelled .septimal ⟨32, 7, 3 / 2⟩ 36 14
+      = some ⟨36, 14, 9 / 4⟩ ∧
+    spelled .septimal ⟨32, 7, 3 / 2⟩ 38 17
+      = some ⟨38, 17, 21 / 8⟩ ∧
+    (15 / 8 : Rat) / (3 / 2) = 5 / 4 ∧
+    (9 / 4 : Rat) / (3 / 2) = 3 / 2 ∧
+    (21 / 8 : Rat) / (3 / 2) = 7 / 4 := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+    · try simp [spelled, spelledRatio, tableRatio, overrideRatio,
+        alterOf, naturalRatio, naturalSemiDeg, chromaticFactor,
+        octaveExp, pow2, powRat, c4]
+      try grind
+
 /-! ## Differential checks against the Factor model
 
 Factor side, run from the repo root:
@@ -560,6 +592,8 @@ The #eval lines below must print the same values. -/
 #eval tableRatio .triadic ⟨0, 10⟩ -- expect some 1152/625 (Cbb degree)
 #eval tableRatio .fifthChain ⟨1, 0⟩ -- expect some 648/625 (Dbb degree)
 #eval tableRatio .fifthChain ⟨5, 11⟩ -- expect some 1875/1024 (A##)
+#eval spelled .septimal ⟨32, 7, 3 / 2⟩ 38 17
+                                  -- expect some {38, 17, 21/8} (F over G anchor)
 
 end TuningTable
 
@@ -586,3 +620,4 @@ end TuningTable
 #print axioms TuningTable.sharp_preserves_deviation
 #print axioms TuningTable.sharp_concrete
 #print axioms TuningTable.g_tonic_example
+#print axioms TuningTable.dominant_seventh_anchor

@@ -363,3 +363,28 @@ unit-test
   [ c3 w , ] voice 1array bass-staff 2array piano-staff
   1array <score> roundtrip staves>> first name>> ]
 unit-test
+
+! string technique round-trips through MusicXML
+{ t }
+[ [ g4 q down-bow , a4 q up-bow , b4 q pizzicato ,
+    c5 q arco , ] voice 1array treble-staff 1array <score>
+  dup >musicxml musicxml>notation-score >lilypond
+  swap >lilypond = ] unit-test
+
+! a measure ending in a triplet imports (the trailing
+! spacer check must not read marks off the tuplet-group)
+{ t }
+[ [ [ c4 e , d4 e , e4 e , ] cmn-raw triplet , r q , barline ,
+    r q , [ c4 e , d4 e , e4 e , ] cmn-raw triplet , ] voice
+  1array treble-staff 1array <score>
+  dup >musicxml musicxml>notation-score >sounding
+  swap >sounding = ] unit-test
+
+! cue notes round-trip through MusicXML and stay silent
+{ t t }
+[ [ e4 q cue , c4 q , ] voice 1array treble-staff
+  1array <score>
+  { [ dup >musicxml musicxml>notation-score >lilypond
+      swap >lilypond = ]
+    [ dup >musicxml musicxml>notation-score >sounding
+      swap >sounding = ] } cleave ] unit-test

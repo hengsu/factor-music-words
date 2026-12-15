@@ -104,3 +104,12 @@ unit-test
 [ tuning-names [ tuning-by-name assoc? ] all? ] unit-test
 
 [ "pythagorean" tuning-by-name ] must-fail
+
+! septimal comma adjustments: 16/9 down a septimal comma
+! is the harmonic seventh 7/4
+{ 7/4 }
+[ 34 10 16/9 pitch boa septimal-comma-down ratio>> ]
+unit-test
+{ 16/9 }
+[ 34 10 16/9 pitch boa septimal-comma-down
+  septimal-comma-up ratio>> ] unit-test

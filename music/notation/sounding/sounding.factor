@@ -61,6 +61,8 @@ DEFER: (walk-events)
 :: (walk-event) ( state event scale -- )
     {
         { [ event grace-event? ] [ ] }
+        { [ event cue-event? ]
+          [ state dup onset>> event scale (beats) + >>onset drop ] }
         { [ event note-event? ]
           [ state event pitch>> ratio>> state factor>> *
             event scale (beats)

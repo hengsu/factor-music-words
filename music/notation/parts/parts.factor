@@ -46,8 +46,23 @@
 ! clef checked. A staff extracted from a transposing or
 ! named group inherits the group's transposition and name.
 !
-! Cue notes from other parts are not generated: a part
-! shows its own rests (compressed) and nothing else.
+! Cue notes: extract-part-with-cues (and the named form)
+! additionally fills the part's longer rests with another
+! part's line, printed small (the cue mark), so the player
+! can follow the entry. Rules: a rest span of at least a
+! quarter note in the part's first voice is replaced when
+! the cue part's first voice tiles exactly that span with
+! its own events (boundaries aligned, at least one note or
+! chord, no repeat-section); shorter rests and spans the
+! cue line crosses stay rests. Cue copies keep only tie
+! and grace marks, gain the cue mark, and the first cue
+! note of a run is labeled with the cue part's name. Cue
+! notes occupy their written time but do not sound in the
+! part (sounding and MIDI skip them, LilyPond prints them
+! small, MusicXML marks them <cue/>). They print at the
+! cue part's written pitch on the part's staff and clef:
+! a transposing cue part or a far clef may need the cue
+! line checked by hand.
 USING: accessors arrays assocs combinators kernel locals
        math music.notation.model sequences sets ;
 IN: music.notation.parts
@@ -366,6 +381,166 @@ PRIVATE>
 ! staff's key and clef changes merge in from its sibling
 ! voices; stems go neutral when the staff had several
 ! voices.
+<PRIVATE
+
+! --- cue notes ---
+
+! Marks a cue copy keeps; everything else (dynamics,
+! slurs, text, tempo) belongs to the cue part's own line.
+CONSTANT: cue-keep-kinds { "tie" "grace" }
+
+: (cue-marks) ( marks -- marks' )
+    [ kind>> cue-keep-kinds member? ] filter
+    "cue" f f mark boa suffix ;
+
+DEFER: (cue-copy)
+
+! One cue event: a copy carrying the cue mark. Rests stay
+! rests (marks stripped), tuplets cue their contents,
+! markers pass through.
+:: (cue-copy) ( event -- event' )
+    {
+        { [ event note-event? ]
+          [ event clone event marks>> (cue-marks) >>marks ] }
+        { [ event chord-event? ]
+          [ event clone
+            event heads>> [| head |
+                head clone head marks>>
+                [ kind>> "tie" = ] filter >>marks
+            ] map >>heads
+            event marks>> (cue-marks) >>marks ] }
+        { [ event rest-event? ]
+          [ event clone { } >>marks ] }
+        { [ event tuplet-group? ]
+          [ event clone event events>>
+            [ (cue-copy) ] map >>events ] }
+        [ event ]
+    } cond ;
+
+! Drop tie marks from one event (a tie whose target lies
+! outside the cue span would dangle).
+:: (cue-untie) ( event -- event' )
+    {
+        { [ event note-event? ]
+          [ event clone event marks>>
+            [ kind>> "tie" = not ] filter >>marks ] }
+        { [ event chord-event? ]
+          [ event clone
+            event heads>> [| head |
+                head clone head marks>>
+                [ kind>> "tie" = not ] filter >>marks
+            ] map >>heads
+            event marks>>
+            [ kind>> "tie" = not ] filter >>marks ] }
+        [ event ]
+    } cond ;
+
+! The cue events tiling [onset, onset+duration) of one
+! bar, or f: boundaries must align exactly, the span must
+! contain a note or chord, and no repeat-section may take
+! part. Grace notes (duration 0) inside the span ride
+! along.
+:: (cue-span) ( cue-events onset duration -- events/f )
+    onset duration + :> end
+    0 :> cursor!
+    { } :> picked!
+    cue-events [| event |
+        event event-duration :> dur
+        cursor onset >= cursor dur + end <= and [
+            picked event suffix picked!
+        ] when
+        cursor dur + cursor!
+    ] each
+    picked empty? [ f ] [
+        picked first :> first-event
+        ! onset of the first picked event, recomputed
+        0 :> check!
+        cue-events [| event |
+            event first-event eq? [ check ] [
+                check event event-duration + check! f
+            ] if
+        ] map sift first :> first-onset
+        picked [ event-duration ] map sum :> total
+        first-onset onset =
+        total duration = and
+        picked [ dup note-event? swap chord-event? or ]
+        any? and
+        picked [ repeat-section? ] any? not and
+        [ picked [ (cue-copy) ] map :> copies
+          copies last (cue-untie)
+          copies length 1 - copies set-nth copies ]
+        [ f ] if
+    ] if ;
+
+! Label the first cue note/chord with the cue part name.
+:: (cue-label) ( events name -- events' )
+    name [
+        f :> done!
+        events [| event |
+            done not
+            event dup note-event? swap chord-event? or and [
+                t done!
+                event clone event marks>>
+                "text" name "above" mark boa suffix >>marks
+            ] [ event ] if
+        ] map
+    ] [ events ] if ;
+
+! One bar of the part with cue spans filled. Returns the
+! bar and whether cues were inserted.
+:: (bar-with-cues) ( bar cue-bar cue-name label? -- bar' cued? )
+    0 :> onset!
+    f :> cued!
+    bar events>> [| event |
+        event event-duration :> dur
+        event rest-event? dur 1/4 >= and [
+            cue-bar events>> onset dur (cue-span) :> span
+            span [
+                t cued!
+                onset dur + onset!
+                label? [ span cue-name (cue-label) ] [ span ] if
+            ] [ onset dur + onset! event 1array ] if
+        ] [ onset dur + onset! event 1array ] if
+    ] map concat :> events
+    bar clone events >>events cued ;
+
+! Fill cue spans in the first voice of the part score
+! from the first voice of the cue score, bar by bar. The
+! name label appears on the first cue run and again after
+! any bar without cues.
+:: (score-with-cues) ( part cue cue-name -- part' )
+    part score-voices first :> voice
+    cue score-voices first :> cue-voice
+    f :> previous-cued!
+    voice bars>> [| bar index |
+        index cue-voice bars>> ?nth :> cue-bar
+        cue-bar [
+            bar cue-bar cue-name previous-cued not
+            (bar-with-cues) :> cued :> bar'
+            cued previous-cued!
+            bar'
+        ] [ bar ] if
+    ] map-index voice stem>> voice-part boa :> voice'
+    part clone part staves>> first clone
+    voice' 1array part staves>> first voices>> rest append
+    >>voices 1array >>staves ;
+
+PRIVATE>
+
+! Extract a part with cue notes from another part: index
+! and cue-index are top-level part indexes. See the
+! header for the generation rules.
+:: extract-part-with-cues ( score index cue-index -- score' )
+    score index extract-part :> part
+    score cue-index extract-part :> cue
+    part cue cue subtitle>> (score-with-cues) ;
+
+! The named form: part and cue part by name.
+:: extract-part/named-with-cues ( score name cue-name -- score' )
+    score name extract-part/named :> part
+    score cue-name extract-part/named :> cue
+    part cue cue-name (score-with-cues) ;
+
 :: extract-voice-part ( score staff-index voice-index name
                         -- score' )
     staff-index score (score-located-staves) "staff"

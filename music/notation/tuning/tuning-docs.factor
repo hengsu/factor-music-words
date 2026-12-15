@@ -41,7 +41,7 @@ HELP: quarter-tone-factor
 
 HELP: with-tonic
 { $values { "pitch" "the tonic pitch" } { "quot" "a quotation" } }
-{ $description "Runs quot with pitch as the tonic for ratio resolution. Existing resolved pitches are unaffected." } ;
+{ $description "Runs quot with pitch as the tonic for ratio resolution. Existing resolved pitches are unaffected. This is also the anchor-shift mechanism: an authoring quotation executed under another tonic re-anchors the table there (the anchor pitch's own ratio preserved), so a dominant seventh written under a dominant anchor closes as 4:5:6:7 in the septimal table." } ;
 
 HELP: with-tuning
 { $values { "assoc" "a tuning table" } { "quot" "a quotation" } }
@@ -64,6 +64,14 @@ HELP: comma-down
 { $description "Multiplies only the ratio by 80/81; spelling is unchanged." } ;
 
 
+HELP: septimal-comma-up
+{ $values { "p" "a pitch" } { "pitch'" "the pitch raised by 64/63" } }
+{ $description "Multiplies only the ratio by the septimal comma 64/63 (27.26 cents); spelling is unchanged. The gap between the harmonic seventh 7/4 and the Pythagorean minor seventh 16/9." } ;
+
+HELP: septimal-comma-down
+{ $values { "p" "a pitch" } { "pitch'" "the pitch lowered by 63/64" } }
+{ $description "Multiplies only the ratio by 63/64; spelling is unchanged. Applied to a Pythagorean minor seventh 16/9 it gives the harmonic seventh 7/4." } ;
+
 HELP: transposition-interval
 { $values { "dstep" "diatonic difference" }
     { "dsemi" "chromatic difference" }
@@ -72,6 +80,6 @@ HELP: transposition-interval
 
 ARTICLE: "music.notation.tuning" "Factor Music Words: tuning and tonic"
 "The " { $vocab-link "music.notation.tuning" } " vocabulary resolves spelling to exact ratios. Reference pitch, tonic, and tuning table are separate concepts: model ratios are fixed at C4 = 1, the table is keyed by scale degree relative to the tonic, and the dynamic context (current-tonic, current-tuning) defaults to C major triadic."
-{ $subsections triadic-tuning fifth-chain-tuning septimal-tuning meantone-tuning meantone-fifth tuning-names tuning-by-name spelled quarter-tone-factor with-tonic with-tuning sharp flat comma-up comma-down transposition-interval } ;
+{ $subsections triadic-tuning fifth-chain-tuning septimal-tuning meantone-tuning meantone-fifth tuning-names tuning-by-name spelled quarter-tone-factor with-tonic with-tuning sharp flat comma-up comma-down septimal-comma-up septimal-comma-down transposition-interval } ;
 
 ABOUT: "music.notation.tuning"

@@ -83,7 +83,7 @@ music/notation/abc/          ABC text projection (IN: music.notation.abc)
 music/notation/emit/         score back to Factor DSL program (IN: music.notation.emit)
 music/notation/analysis/     sonority/comma analysis (IN: music.notation.analysis)
 music/notation/parts/        part extraction (IN: music.notation.parts)
-TUNING-ANALYSIS.md       tuning tables and comma analysis of the three pieces
+TUNING-ANALYSIS.md       tuning tables and comma analysis of the four pieces
 NOTATION-DESIGN.md       design notes for the notation DSL
 lean/NotationAlgebra.lean  interval-algebra laws proved in Lean 4 (core only)
 lean/TuningTable.lean      tuning tables as a section, proved in Lean 4
@@ -112,13 +112,15 @@ examples/turkish-march-notation.factor  Turkish March first phrase, authored not
 examples/turkish-march-full-notation.factor  full Turkish March converted to notation, verified
 examples/bach-invention1-notation.factor  Bach Invention No. 1 (BWV 772) converted, verified
 examples/bach-chorale-notation.factor  Bach chorale BWV 244, SATB + lyrics, verified
+examples/dvorak-quartet-notation.factor  Dvorak Op. 96 quartet excerpt, verified
 examples/ornament-tempo-demo.factor  ornament realization + tempo map verdicts
 examples/tuning-analysis.factor  tuning tables + comma analysis report generator
 examples/lyrics-transposing-demo.factor  two lyric verses + B-flat clarinet, MATCH verdicts
 examples/part-extraction-demo.factor  soprano/alto/clarinet/flute parts, MATCH verdicts
-tools/factor-music-md.py  Markdown + factor-music blocks -> HTML (staff image + ABC + DSL)
+tools/factor-music-md.py  Markdown + factor-music blocks -> HTML (staff image + audio + ABC + DSL)
 tools/test_factor_music_md.py  tests for the Markdown music preprocessor
 examples/arietta.md       Beethoven Op.111 Arietta opening embedded in prose
+examples/tuning-embedding.md  tuning-analysis block embedded in prose
 js/factor.js                (branch factor-js) subset interpreter in JavaScript
 js/index.html               (branch factor-js) self-contained browser demo page
 js/README.md                (branch factor-js) plan and status of the JS experiment
@@ -519,8 +521,23 @@ merges the staff's key/clef changes from its siblings
 and goes to neutral stems. Extracting a whole group
 keeps cross-staff voices; extracting one staff or voice
 keeps the voice whole on its origin staff and drops the
-staff-change markers. Cue notes from other parts are
-not generated. Emit writes name, subtitle and compression
+staff-change markers. `extract-part-with-cues` (and
+`extract-part/named-with-cues`) additionally fills the
+part's longer rests with cue notes from another part: a
+rest span of at least a quarter note in the first voice
+is replaced when the cue part's first voice tiles exactly
+that span, the copies keeping only tie/grace marks,
+gaining the `cue` mark, labeled with the cue part's name
+at the start of a run, a tie reaching past the span
+dropped. Cue notes occupy their written time but do not
+sound in the part (sounding and MIDI skip them, LilyPond
+prints them small, MusicXML marks them `<cue/>` and
+import reads them back, ABC prints them as ordinary
+notes, emit round-trips the mark); they print at the cue
+part's written pitch on the part's staff and clef. On the
+Dvorak quartet, the cello part with Violin II cues keeps
+its 27 sounding events and validates clean. Emit writes
+name, subtitle and compression
 back; MusicXML import restores the part name (dropping
 the exporter's "Staff N"/"Piano" defaults).
 Where MusicXML can carry only the spelling, `>midi-bytes`
@@ -775,6 +792,29 @@ readback MATCH at 255 events with the fermata stretches
 accounted, MusicXML round-trip MATCH including lyrics,
 emit round-trip MATCH (6,033 bytes; factored 5,595).
 
+A fourth real piece validates string-quartet writing:
+Dvorak's String Quartet No. 12 in F major, Op. 96
+"American", IV. Finale, bars 298-310
+(`examples/dvorak-quartet-notation.factor`), from the
+Mutopia edition (CC0, after Simrock 1894). Four named
+parts with double stops throughout, first-violin divisi
+in bars 307-308, cello pizzicato from bar 299 to arco in
+bar 310, and an up-bow in bar 310 -- the string-technique
+marks `pizzicato`/`arco`/`down-bow`/`up-bow` this piece
+prompted, carried through LilyPond, MusicXML (technical
+bow marks, pizz./arco words with sound pizzicato), ABC,
+emit and the MIDI performance layer (pizzicato notes
+shortened until arco). Every pitch and onset was checked
+against a MIDI rendering of the Mutopia voices, part by
+part. Verification: sounding MATCH per part (Violin I 36,
+Violin II 62, Viola 46, Violoncello 27 events),
+validate-score clean, MusicXML and emit round-trips
+MATCH, part extraction applied to all four parts. Two
+bugs surfaced and were fixed: span validation
+double-counted marks inside tuplets (a slur starting in
+a triplet and ending after it read as unclosed), and
+MusicXML import crashed on a measure ending in a triplet.
+
 The interval algebra itself (compose/transpose/pitch-interval as
 componentwise operations on the triple) is also stated and proved
 in Lean 4 in `lean/NotationAlgebra.lean`: group laws, the
@@ -810,12 +850,28 @@ a score's tuning-name through the registry.
 another table (`score-retune`) and measures vertical
 sonorities: exact triads/sevenths by rational equality and
 pairwise deviation from the nearest just interval.
-`examples/tuning-analysis.factor` runs it on the three
+`examples/tuning-analysis.factor` runs it on the four
 validation pieces under all four tables; `TUNING-ANALYSIS.md`
 is the captured report. Headlines: fifth-chain suits the
 Turkish March, triadic/septimal close the chorale's phrase
 chords, septimal has the lowest mean deviation in the
-Invention, and meantone never closes a triad exactly.
+Invention, and meantone never closes a triad exactly. The
+septimal table anchors its harmonic seventh at the tonic,
+so a dominant seventh on the dominant degree spells its
+seventh at 16/9, a septimal comma (64/63) above 7/4; the
+remedy is moving the anchor, not a bigger table:
+`score-retune/anchored` / `analyze-tuning/anchored` take an
+assoc of bar index to anchor pitch and re-resolve from each
+anchor bar under that anchor (the anchor note keeps its home
+ratio, so segments join without drift; authoring does the
+same shift with `with-tonic` quotations, and
+`septimal-comma-up`/`down` adjust a single pitch). On the
+quartet excerpt, re-anchoring septimal at C from the
+dominant pedal (bar 306) closes its dominant seventh
+(exact sevenths 0/4 -> 1/4, triads still 40/40, mean
+deviation 0.62 -> 0.29 cents); the anchor identity is
+proved in `lean/TuningTable.lean`
+(`dominant_seventh_anchor`).
 
 Music also embeds in prose. `tools/factor-music-md.py`
 (stdlib Python, no new dependencies) turns a Markdown document
@@ -823,10 +879,23 @@ whose fenced ```` ```factor-music ```` blocks contain notation
 DSL -- code that leaves one score on the stack, with the notation
 vocabularies pre-imported -- into one self-contained HTML file:
 each block becomes a LilyPond-engraved staff image (cropped PNG,
-base64), a collapsible ABC text block, and a collapsible copy of
-the original DSL. The source stays Markdown, the music stays the
-canonical model, and both projections ride along (method C: DSL
-source, image plus ABC out). A failing block shows its error with
+base64), a playable audio rendering, a collapsible ABC text
+block, and a collapsible copy of the original DSL. The audio is
+synthesized at the score's exact ratios (reference anchored at
+A4, as in the MIDI projection) and embedded as MP3, because
+iPad Safari plays MP3 in `<audio>` but not MIDI, and WAV would
+bloat the self-contained file; without ffmpeg the WAV is
+embedded instead. Fence options set the tempo
+(```` ```factor-music tempo=40 ````, quarter-note bpm) or
+suppress the player (`audio=off`). A second fence,
+```` ```factor-music-analysis ````, computes the tuning
+analysis of the score its block leaves and embeds the per-table
+numbers with a verdict sentence, so prose figures regenerate
+with the document; `examples/tuning-embedding.md` reproduces
+the chorale row of `TUNING-ANALYSIS.md` this way. The source
+stays Markdown, the music stays the canonical model, and the
+projections ride along (method C: DSL source, image, audio and
+ABC out). A failing block shows its error with
 the source line number in place, the rest of the document still
 renders, and the exit status is 1. Output is deterministic and
 readable on iPad Safari; there is no PDF output (print the HTML).
@@ -985,6 +1054,7 @@ factor -roots=$PWD examples/emit-factored-demo.factor  # shared definitions, siz
 factor -roots=$PWD examples/tuning-analysis.factor  # tuning tables + comma analysis
 factor -roots=$PWD examples/lyrics-transposing-demo.factor  # lyrics + transposing, MATCH
 factor -roots=$PWD examples/bach-chorale-notation.factor  # SATB chorale + lyrics, MATCH
+factor -roots=$PWD examples/dvorak-quartet-notation.factor  # string quartet, MATCH
 ```
 
 ## Credits and references
@@ -1144,7 +1214,7 @@ Wunden」BWV 244（Mutopia 版 dwb、組版は公有）も著述 DSL で
 Eb 7/6、F# 7/5、Gb 10/7、Bb 7/4）と meantone（四分コンマ
 ミーントーン、五度 5^(1/4) を有理数 643/430 で近似、誤差
 +0.000065セント）を名前で登録しました。music.notation.analysis
-で同じ綴りを各表で再解決し、3曲の垂直和音の純正比からの
+で同じ綴りを各表で再解決し、4曲の垂直和音の純正比からの
 偏差と正確な三和音数を測った結果が TUNING-ANALYSIS.md です。
 パート譜抽出（music.notation.parts）も実装しました。
 譜表・譜表グループに `"Flute" named` でパート名を宣言し、

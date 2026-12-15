@@ -205,6 +205,9 @@ TUPLE: abc-unions key time jumps clefs ;
                 { "staccato" "." } { "tenuto" "!tenuto!" }
                 { "accent" "!>!" } { "marcato" "!^!" }
                 { "fermata" "!fermata!" }
+                { "down-bow" "!downbow!" } { "up-bow" "!upbow!" }
+                { "pizzicato" "\"^pizz.\"" }
+                { "arco" "\"^arco\"" }
                 { "prall" "!prall!" } { "mordent" "!mordent!" }
                 { "turn" "!turn!" } { "trill" "!trill!" }
                 { "arpeggio" "!arpeggio!" }

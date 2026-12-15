@@ -71,6 +71,17 @@ PRIVATE>
 : accent ( event -- event' ) "accent" <mark> (add-mark) ;
 : marcato ( event -- event' ) "marcato" <mark> (add-mark) ;
 : fermata ( event -- event' ) "fermata" <mark> (add-mark) ;
+! String playing technique: pizzicato/arco switch the
+! standing technique from the event they mark (the MIDI
+! performance layer shortens pizzicato notes until arco);
+! down-bow/up-bow mark one stroke.
+: pizzicato ( event -- event' ) "pizzicato" <mark> (add-mark) ;
+: arco ( event -- event' ) "arco" <mark> (add-mark) ;
+: down-bow ( event -- event' ) "down-bow" <mark> (add-mark) ;
+: up-bow ( event -- event' ) "up-bow" <mark> (add-mark) ;
+! A cue: another part's notes printed small in this part;
+! occupies time, does not sound (see extract-part-with-cues).
+: cue ( event -- event' ) "cue" <mark> (add-mark) ;
 ! Ornaments are marks in the model; the MIDI performance
 ! layer realizes them (see music.notation.midi), the
 ! sounding projection and engraving keep the written note.

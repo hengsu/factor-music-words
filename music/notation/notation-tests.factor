@@ -336,3 +336,14 @@ unit-test
 
 [ [ c4 q , ] voice "Flute" named ] must-fail
 [ [ c4 q , ] voice 1array treble-staff "" named ] must-fail
+
+! string technique marks
+{ { "down-bow" "up-bow" "pizzicato" "arco" } }
+[ [ g4 q down-bow , a4 q up-bow , b4 q pizzicato ,
+    c5 q arco , ] voice bars>> first events>>
+  [ marks>> first kind>> ] map ] unit-test
+
+! cue mark
+{ "cue" }
+[ [ e4 q cue , ] voice bars>> first events>> first
+  marks>> first kind>> ] unit-test

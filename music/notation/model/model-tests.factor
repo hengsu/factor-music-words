@@ -563,3 +563,11 @@ unit-test
   { } f voice-part boa 1array "treble" swap f f staff boa
   1array score-of 42 >>compress-rests? validate-score
   issue-kinds "invalid-compress-rests" swap member? ] unit-test
+
+! a span starting inside a tuplet and ending after it is
+! balanced: container marks are not double-counted
+{ { } }
+[ 0 1 1/8 "slur-start" <mark> 1array pitched 1array
+  2/3 "3/2" tuplet-group boa
+  0 1 1/4 "slur-end" <mark> 1array pitched
+  2array validate-events issue-kinds ] unit-test

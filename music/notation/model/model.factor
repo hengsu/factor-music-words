@@ -801,6 +801,13 @@ PRIVATE>
 : grace-event? ( event -- ? )
     dup note-event? [ marks>> "grace" has-mark? ] [ drop f ] if ;
 
+! A cue note/chord: another part's line printed small in
+! this part as a playing cue. It occupies its written time
+! but does not sound in this part.
+: cue-event? ( event -- ? )
+    dup dup note-event? swap chord-event? or
+    [ marks>> "cue" has-mark? ] [ drop f ] if ;
+
 ! A spacer rest occupies time but prints nothing (LilyPond s).
 ! It closes a bar that grace notes stole time from, and stands
 ! in for rests in delayed voices where printed rests collide.
@@ -1005,7 +1012,8 @@ CONSTANT: known-mark-kinds
       "forced-accidental" "cautionary-accidental" "fingering"
       "text" "lyric" "spacer" "pp" "p" "mp" "mf" "f" "ff" "sfz"
       "metronome" "ritardando-start" "ritardando-end"
-      "accelerando-start" "accelerando-end" "a-tempo" }
+      "accelerando-start" "accelerando-end" "a-tempo"
+      "pizzicato" "arco" "down-bow" "up-bow" "cue" }
 
 ! Located events are { event bar } pairs, containers
 ! (tuplet/repeat) included before their contents, in
@@ -1078,7 +1086,14 @@ DEFER: (played-located)
         bar events>> index quot call( events bar -- located )
     ] map-index concat ;
 
+! Containers are skipped: flatten-located lists a tuplet
+! or repeat-section before its contents, and event-marks
+! recurses into containers, so counting both would double
+! every mark inside one (a slur starting inside a triplet
+! and ending after it read as unclosed).
 : (located-marks) ( located -- pairs )
+    [ first dup tuplet-group? swap repeat-section? or not ]
+    filter
     [| pair |
         pair first event-marks
         [ pair second 2array ] map

@@ -395,3 +395,10 @@ unit-test
   rebuilt score>factor-program program = ;
 
 { t t t } [ named-part-check ] unit-test
+
+! cue marks round-trip through emit
+{ t }
+[| | [ e4 q cue , c4 q , ] voice 1array treble-staff
+  1array <score> :> original
+  original score>factor-program run-emitted >lilypond
+  original >lilypond = ] unit-test

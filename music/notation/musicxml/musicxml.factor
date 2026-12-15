@@ -520,6 +520,12 @@ CONSTANT: beat-units
           [ ctx vctx (tempo-end-direction) ] }
         { [ kind "a-tempo" = ]
           [ ctx vctx "a tempo" (tempo-words-direction) ] }
+        { [ kind { "pizzicato" "arco" } member? ]
+          [ ctx vctx "above"
+            "words" kind "pizzicato" = "pizz." "arco" ? (el)
+            "<sound pizzicato=\""
+            kind "pizzicato" = "yes" "no" ? append "\"/>" append
+            (direction-sound>xml) ] }
         { [ kind "pedal-start" = kind "pedal-end" = or ]
           [ "<pedal type=\""
             kind "pedal-start" = "start" "stop" ? append "\"/>"
@@ -644,11 +650,20 @@ CONSTANT: accidental-names
     out marks (slur>xml) append out!
     out tuplets (tuplet-notations>xml) append out!
     out marks (ornaments>xml) append out!
-    marks "fingering" find-mark [
-        out "<technical><fingering>" append
-        swap value>> number>string append
-        "</fingering></technical>" append out!
-    ] when*
+    marks "fingering" find-mark :> fingering
+    marks "down-bow" has-mark? :> down?
+    marks "up-bow" has-mark? :> up?
+    fingering down? or up? or [
+        out "<technical>" append out!
+        fingering [
+            out "<fingering>" append
+            fingering value>> number>string append
+            "</fingering>" append out!
+        ] when
+        down? [ out "<down-bow/>" append out! ] when
+        up? [ out "<up-bow/>" append out! ] when
+        out "</technical>" append out!
+    ] when
     out marks (articulations>xml) append out!
     marks "fermata" has-mark?
     [ out "<fermata/>" append out! ] when
@@ -719,6 +734,9 @@ CONSTANT: accidental-names
 :: (note>xml) ( ctx vctx pitch duration marks display? chord? grace? -- string )
     ctx vctx pitch marks (tie-flags) :> start? :> stop?
     "<note>" :> out!
+    marks "cue" has-mark? [
+        out "<cue/>" append out!
+    ] when
     grace? [
         out marks "grace" find-mark value>> "acciaccatura" =
         "<grace slash=\"yes\"/>" "<grace/>" ? append out!

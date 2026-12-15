@@ -160,3 +160,7 @@ unit-test
 [ [ c4 q , ] voice 1array treble-staff
   f-transposition transposing 1array piano-staff
   b-flat-transposition transposing >sounding ] must-fail
+
+! cue notes occupy time but do not sound
+{ { { 2 1 1 } } }
+[ [ e4 h cue , c4 q , ] cmn >sounding ] unit-test

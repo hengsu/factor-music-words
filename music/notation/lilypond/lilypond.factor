@@ -138,6 +138,9 @@ CONSTANT: base-durations
                 { "tenuto" "--" } { "staccato" "-." }
                 { "accent" "->" } { "marcato" "-^" }
                 { "fermata" "\\fermata" }
+                { "down-bow" "\\downbow" } { "up-bow" "\\upbow" }
+                { "pizzicato" "^\\markup { \"pizz.\" }" }
+                { "arco" "^\\markup { \"arco\" }" }
                 { "prall" "\\prall" } { "mordent" "\\mordent" }
                 { "turn" "\\turn" } { "trill" "\\trill" }
                 { "arpeggio" "\\arpeggio" }
@@ -287,10 +290,15 @@ staff-names [ f ] initialize
 : (events>lilypond) ( events -- string )
     [ (event>lilypond) ] map " " join ;
 
+! Cue notes print small.
+: (cue-prefix) ( event -- string )
+    cue-event? "\\tweak font-size #-3 " "" ? ;
+
 :: (note>lilypond) ( event -- string )
     event pitch>> (display-pitch) :> pitch
     event marks>> (ottava-prefix)
     event marks>> (tempo-prefix) append
+    event (cue-prefix) append
     pitch pitch>lilypond append
     event marks>> (accidental-sign) append
     event duration>> (duration>lilypond) append
@@ -328,7 +336,8 @@ staff-names [ f ] initialize
 
 :: (chord>lilypond) ( event -- string )
     event marks>> (ottava-prefix)
-    event marks>> (tempo-prefix) append "<" append
+    event marks>> (tempo-prefix) append
+    event (cue-prefix) append "<" append
     event heads>> [ (head>lilypond) ] map " " join append
     ">" append
     event duration>> (duration>lilypond) append

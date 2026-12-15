@@ -1,4 +1,4 @@
-USING: accessors arrays kernel make music.musicxml
+USING: accessors arrays combinators kernel make music.musicxml
        music.notation music.notation.model
        music.notation.microtonal music.notation.musicxml
        music.notation.pitches
@@ -421,3 +421,17 @@ unit-test
 [ [ c4 w , ] voice 1array treble-staff "Flute" named
   1array <score> >musicxml
   "<part-name>Flute</part-name>" contains? ] unit-test
+
+! string technique: technical bow marks, pizz./arco directions
+{ t t t t }
+[ [ g4 q down-bow , a4 q up-bow , b4 q pizzicato ,
+    c5 q arco , ] voice one-voice-score >musicxml
+  { [ "<technical><down-bow/></technical>" contains? ]
+  [ "<technical><up-bow/></technical>" contains? ]
+  [ "<words>pizz.</words>" contains? ]
+  [ "<sound pizzicato=\"no\"/>" contains? ] } cleave ] unit-test
+
+! cue notes carry the MusicXML cue element
+{ t }
+[ [ e4 q cue , c4 q , ] voice one-voice-score >musicxml
+  "<note><cue/><pitch>" contains? ] unit-test

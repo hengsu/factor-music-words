@@ -212,6 +212,14 @@ DEFER: (table-ratio)
 
 PRIVATE>
 
+! with-tonic is also the anchor-shift mechanism: executing
+! an authoring quotation under another tonic re-anchors the
+! table there, so a dominant seventh written under a dominant
+! anchor closes as 4:5:6:7 in the septimal table even though
+! the same spelling under the home tonic does not. The
+! anchor pitch's own ratio is preserved, so the shifted
+! passage joins the home ratios at the anchor note itself.
+!
 ! spelled: build a pitch from spelling coordinates, resolving the
 ! ratio in the current tonic/tuning context.
 :: spelled ( step semi -- pitch )
@@ -258,3 +266,16 @@ PRIVATE>
     p step>> p semi>> p ratio>> 81/80 * pitch boa ;
 :: comma-down ( p -- pitch' )
     p step>> p semi>> p ratio>> 80/81 * pitch boa ;
+
+! The septimal comma 64/63 (27.26 cents) is the gap between
+! the harmonic seventh 7/4 and the Pythagorean minor
+! seventh 16/9 -- the seventh a dominant chord carries
+! under the home anchor when its root is the dominant
+! degree and the fifth chain spells the seventh degree.
+! An anchor shift to the dominant absorbs exactly this
+! comma when the chord closes as 4:5:6:7 (see
+! music.notation.analysis score-retune/anchored).
+:: septimal-comma-up ( p -- pitch' )
+    p step>> p semi>> p ratio>> 64/63 * pitch boa ;
+:: septimal-comma-down ( p -- pitch' )
+    p step>> p semi>> p ratio>> 63/64 * pitch boa ;

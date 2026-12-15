@@ -171,6 +171,9 @@ CONSTANT: mark-words
     H{ { "tie" "tie" } { "tenuto" "tenuto" }
        { "staccato" "staccato" } { "accent" "accent" }
        { "marcato" "marcato" } { "fermata" "fermata" }
+       { "pizzicato" "pizzicato" } { "arco" "arco" }
+       { "cue" "cue" }
+       { "down-bow" "down-bow" } { "up-bow" "up-bow" }
        { "prall" "prall" } { "mordent" "mordent" }
        { "turn" "turn" } { "trill" "trill" }
        { "arpeggio" "arpeggio" }

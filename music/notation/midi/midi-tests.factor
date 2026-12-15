@@ -531,3 +531,13 @@ unit-test
   d4 >>tonic >midi-bytes
   dup note-ons swap B{ 255 89 2 2 0 } contains-bytes? ]
 unit-test
+
+! pizzicato shortens notes until arco (staccato factor)
+{ { { 480 60 } { 1440 62 } { 2880 64 } } }
+[ [ c4 q pizzicato , d4 , e4 arco , ] voice one-voice-score
+  >midi-bytes note-offs ] unit-test
+
+! cue notes do not sound in MIDI either
+{ { { 2880 60 } } }
+[ [ e4 h cue , c4 q , ] voice one-voice-score
+  >midi-bytes note-offs ] unit-test

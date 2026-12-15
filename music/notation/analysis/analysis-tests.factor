@@ -273,3 +273,39 @@ unit-test
     score "fifth-chain" score-retune sounding-ratios ;
 
 { { 1 } { 81/80 } } [ transposing-check ] unit-test
+
+! anchored retune: V7 on the dominant degree closes in
+! septimal only when the anchor moves to the dominant
+:: dominant-seventh-score ( -- score )
+    [ [ c4 , e4 , g4 , ] cmn-raw chord w , barline ,
+      [ g3 , b3 , d4 , f4 , ] cmn-raw chord w , barline ,
+      [ c4 , e4 , g4 , ] cmn-raw chord w , ] voice
+    one-voice-score ;
+
+{ 0 1 }
+[ dominant-seventh-score "septimal" analyze-tuning
+  [ exact-sevenths>> ] [ sevenths>> ] bi ] unit-test
+
+{ 1 1 }
+[ dominant-seventh-score "septimal"
+  1 g3 2array 1array >hashtable analyze-tuning/anchored
+  [ exact-sevenths>> ] [ sevenths>> ] bi ] unit-test
+
+! anchored ratios: G B D F = 3/4 15/16 9/8 21/16 (4:5:6:7)
+{ { 3/4 15/16 9/8 21/16 } }
+[ dominant-seventh-score "septimal"
+  1 g3 2array 1array >hashtable score-retune/anchored
+  >sounding [ first 4 = ] filter [ second ] map ] unit-test
+
+! anchor before its bar does not apply; bad anchors throw
+{ { 3/4 15/16 10/9 4/3 } }
+[ dominant-seventh-score "septimal"
+  5 g3 2array 1array >hashtable score-retune/anchored
+  >sounding [ first 4 = ] filter [ second ] map ] unit-test
+
+[ dominant-seventh-score "septimal"
+  -1 g3 2array 1array >hashtable score-retune/anchored ]
+must-fail
+[ dominant-seventh-score "septimal"
+  1 42 2array 1array >hashtable score-retune/anchored ]
+must-fail

@@ -151,7 +151,35 @@ At onset 49 beats the chorale sounds C-E-G under an F tonic. Triadic and septima
 | septimal | 0.0 386.3 680.4 | 21.51 |
 | meantone | 380.9 691.2 1194.6 | 5.38 |
 
+## Dvorak quartet Op. 96 IV, bars 298-310 (F tonic)
+
+| tuning | sonorities | triads exact/total | septimal 7ths exact/total | mean dev (cents) | max dev (cents) |
+|---|---|---|---|---|---|
+| triadic | 54 | 40/40 | 0/4 | 0.62 | 27.26 |
+| fifth-chain | 54 | 34/40 | 0/4 | 3.59 | 27.26 |
+| septimal | 54 | 40/40 | 0/4 | 0.62 | 27.26 |
+| meantone | 54 | 0/40 | 0/4 | 4.02 | 38.02 |
+
+Worst sonorities under triadic (bar 0 is the pickup; pitch classes in cents):
+
+| bar | beat | pitch classes | max dev (cents) | comma units |
+|---|---|---|---|---|
+| 7 | 1.00 | 0.0 182.4 386.3 680.4 996.1 | 27.26 | 1.27 |
+| 7 | 1.75 | 0.0 182.4 386.3 680.4 996.1 | 27.26 | 1.27 |
+| 12 | 2.00 | 0.0 386.3 680.4 996.1 | 27.26 | 1.27 |
+| 1 | 1.00 | 0.0 498.0 884.4 | 0.00 | 0.00 |
+| 1 | 1.75 | 0.0 498.0 884.4 | 0.00 | 0.00 |
+
+### The quartet dominant pedal: moving the anchor
+
+The septimal table anchors its harmonic seventh at the tonic, so a dominant seventh built on the dominant degree does not close under the home anchor: its seventh spelling carries the Pythagorean 16/9, a septimal comma (64/63) above 7/4. The remedy is not a bigger table but a moved anchor: from bar 306 the quartet sits on a dominant pedal (cello and viola C), so re-anchoring the septimal table at C from that bar (excerpt bar 8; analyze-tuning/anchored) makes the Bb spelling the harmonic seventh above C and the dominant seventh closes as 4:5:6:7, while every triad stays exact and the mean deviation halves. The anchor pitch keeps its home ratio (C4 = 1), so the shifted segment joins the home ratios at the anchor note itself; nothing drifts.
+
+| septimal | sonorities | triads exact/total | septimal 7ths exact/total | mean dev (cents) | max dev (cents) |
+|---|---|---|---|---|---|
+| home anchor (F) | 54 | 40/40 | 0/4 | 0.62 | 27.26 |
+| anchor C from bar 306 | 54 | 40/40 | 1/4 | 0.29 | 27.26 |
+
 ## Reading the results
 
-No table wins everywhere: comma placement is a choice of which chords close. Fifth-chain suits the Turkish March's A-major/minor figuration (more exact triads, lower mean deviation) and loses the chorale, whose F-tonic triadic anchor closes the phrase-end chords. Septimal buys the chorale a slightly lower mean deviation and keeps its exact triads, but costs the Turkish March, where Eb/F# spellings take 7-limit ratios the harmony does not want. Meantone never closes a triad exactly -- that is the tempering -- but its worst deviation stays bounded. In the Invention, the most chromatic of the three, septimal has the lowest mean deviation. The 48.77-cent maxima are augmented/diminished sonorities whose nearest just interval is a septimal quarter tone away; they are voice-leading events, not comma drift.
+No table wins everywhere: comma placement is a choice of which chords close. Fifth-chain suits the Turkish March's A-major/minor figuration (more exact triads, lower mean deviation) and loses the chorale, whose F-tonic triadic anchor closes the phrase-end chords. Septimal buys the chorale a slightly lower mean deviation and keeps its exact triads, but costs the Turkish March, where Eb/F# spellings take 7-limit ratios the harmony does not want. Meantone never closes a triad exactly -- that is the tempering -- but its worst deviation stays bounded. In the Invention, the most chromatic of the keyboard pieces, septimal has the lowest mean deviation. The quartet excerpt is nearly just under every table (its harmony is diatonic F major); its one septimal seventh closes only when the anchor moves to the dominant, above. The 48.77-cent maxima are augmented/diminished sonorities whose nearest just interval is a septimal quarter tone away; they are voice-leading events, not comma drift.
 

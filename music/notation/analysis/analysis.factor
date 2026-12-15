@@ -20,7 +20,8 @@
 ! load-bearing will analyse as its unadjusted spelling.
 USING: accessors arrays assocs combinators kernel locals math
        math.order music.notation.model music.notation.sounding
-       music.notation.tuning sequences sorting strings ;
+       music.notation.tuning namespaces sequences sorting
+       strings ;
 IN: music.notation.analysis
 
 ! One simultaneity: onset and duration in beats (the
@@ -127,9 +128,27 @@ DEFER: (retune-event)
     bar events>> (retune-events) >>events
     bar attributes>> (retune-attributes) >>attributes ;
 
+! Anchor segments for score-retune/anchored: an assoc of
+! bar index to anchor pitch, or f for the plain retune.
+! The anchor in force at a bar is the latest entry at or
+! before it; before the first entry the score tonic rules.
+SYMBOL: retune-anchors
+retune-anchors [ f ] initialize
+
+:: (anchor-at) ( index -- pitch/f )
+    retune-anchors get :> anchors
+    anchors [
+        anchors keys [ index <= ] filter dup empty?
+        [ drop f ] [ supremum anchors at ] if
+    ] [ f ] if ;
+
 :: (retune-voice) ( voice -- voice' )
     voice clone
-    voice bars>> [ (retune-bar) ] map >array >>bars ;
+    voice bars>> [| bar index |
+        index (anchor-at) :> anchor
+        anchor [ anchor [ bar (retune-bar) ] with-tonic ]
+        [ bar (retune-bar) ] if
+    ] map-index >array >>bars ;
 
 ! The transposition interval is copied unchanged: it is a
 ! fixed written-to-concert factor, not a pitch, so a
@@ -179,7 +198,37 @@ PRIVATE>
     [ "score-retune needs a tonic pitch" throw ] unless
     name tuning-by-name :> table
     score tonic>> [
-        table [ score name (retune-score) ] with-tuning
+        table [ f retune-anchors
+            [ score name (retune-score) ] with-variable
+        ] with-tuning
+    ] with-tonic ;
+
+! score-retune/anchored: score-retune with anchor segments.
+! anchors is an assoc of bar index (0-based, the pickup bar
+! is 0) to anchor pitch; from that bar on, ratios resolve
+! under the anchor pitch as tonic -- its own ratio preserved
+! -- until the next entry. This is how a dominant seventh
+! on the dominant degree closes in the septimal table:
+! under the home tonic its seventh degree is the table's
+! minor seventh, but anchored at the dominant the same
+! spelling is the harmonic seventh 7/4 above the root and
+! the chord is exactly 4:5:6:7. The score tonic slot keeps
+! the home tonic; only the segment ratios move. Anchor bar
+! indices must be non-negative integers and values pitches.
+:: score-retune/anchored ( score name anchors -- score' )
+    score tonic>> pitch?
+    [ "score-retune needs a tonic pitch" throw ] unless
+    anchors [| bar anchor |
+        bar dup integer? [ 0 >= ] [ drop f ] if
+        anchor pitch? and
+        [ "anchors must map bar indices to pitches" throw ]
+        unless
+    ] assoc-each
+    name tuning-by-name :> table
+    score tonic>> [
+        table [ anchors retune-anchors
+            [ score name (retune-score) ] with-variable
+        ] with-tuning
     ] with-tonic ;
 
 ! --- sonorities ---
@@ -378,8 +427,7 @@ PRIVATE>
 ! largest pairwise deviation anywhere, and worst the five
 ! most-deviant sonorities (see tuning-analysis). The
 ! original score is not mutated.
-:: analyze-tuning ( score name -- analysis )
-    score name score-retune score-sonorities :> sonorities
+:: (summarize) ( name sonorities -- analysis )
     name
     sonorities
     sonorities [ (pitch-class-count) 3 = ] (count-where)
@@ -390,3 +438,14 @@ PRIVATE>
     sonorities (max-deviation)
     sonorities (worst-sonorities)
     tuning-analysis boa ;
+
+:: analyze-tuning ( score name -- analysis )
+    name score name score-retune score-sonorities
+    (summarize) ;
+
+! analyze-tuning/anchored: analyze-tuning over the anchored
+! retune, so a modulation or a dominant-seventh passage can
+! be measured under the anchor it actually tonicizes.
+:: analyze-tuning/anchored ( score name anchors -- analysis )
+    name score name anchors score-retune/anchored
+    score-sonorities (summarize) ;
