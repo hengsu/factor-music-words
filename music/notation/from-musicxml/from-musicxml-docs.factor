@@ -13,7 +13,7 @@ HELP: musicxml>notation-score
 HELP: musicxml-file>notation-score
 { $values { "path" "a MusicXML file path" }
     { "score" "a notation-model score" } }
-{ $description "Reads a score-partwise MusicXML file (UTF-8) with " { $link musicxml>notation-score } "." } ;
+{ $description "Reads a score-partwise MusicXML file with " { $link musicxml>notation-score } ": plain .musicxml/.xml text (UTF-8), or a compressed .mxl archive (zip; the score document is the rootfile named by META-INF/container.xml, stored or deflated entries), detected by the zip magic rather than the extension." } ;
 
 ARTICLE: "music.notation.from-musicxml" "MusicXML to notation"
 "The " { $vocab-link "music.notation.from-musicxml" } " vocabulary reads score-partwise MusicXML back into the notation model, closing the round-trip with the exporter in music.notation.musicxml: the full Turkish March score exports, re-imports, and matches sounding (RH 801, LH 623 events), spelling multisets and LilyPond output exactly (examples/musicxml-import-demo.factor). Spelling, voices, bars and marks are preserved; just-intonation ratios are re-derived under each part's initial key tonic with the triadic tuning table, since MusicXML carries spelling only. Losses: CORRESPONDENCE.md at the repository root, MusicXML in column."

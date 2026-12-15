@@ -1,9 +1,12 @@
-USING: accessors arrays assocs combinators continuations kernel
-       locals make math math.parser
+USING: accessors arrays assocs base64 combinators continuations
+       io.directories io.encodings.binary io.encodings.utf8
+       io.files io.files.temp kernel locals make math
+       math.parser
        music.notation music.notation.from-musicxml
        music.notation.lilypond music.notation.model
        music.notation.musicxml music.notation.pitches
-       music.notation.sounding music.notation.tuning sequences sorting splitting
+       music.notation.sounding music.notation.tuning sequences
+       sequences.generalizations sorting splitting
        tools.test ;
 IN: music.notation.from-musicxml.tests
 
@@ -500,3 +503,133 @@ unit-test
   musicxml>notation-score voices-of first bars>> first
   events>> first marks>> "rehearsal" find-mark value>> ]
 unit-test
+
+! --- corpus hardening (2026-12-15): real-file shapes ---
+! compressed .mxl (zip + container.xml rootfile, deflated).
+! The fixture is stored as base64 text
+! (corpus-fixture.mxl.b64) because the snapshot push
+! rejects non-UTF-8 files; decoding it to a temp file
+! keeps the import coverage byte for byte.
+:: corpus-fixture-score ( -- score )
+    "music/notation/from-musicxml/corpus-fixture.mxl.b64"
+    utf8 file-contents split-words concat base64>
+    "corpus-fixture.mxl" temp-file :> path
+    path binary set-file-contents
+    path [ musicxml-file>notation-score ]
+    [ path delete-file ] finally ;
+
+{ 3 }
+[ corpus-fixture-score voices-of first bars>>
+  first events>> length ] unit-test
+
+:: corpus-xml ( measures -- score )
+    { "<score-partwise><part-list><score-part id=\"P1\">"
+      "<part-name>Staff</part-name></score-part></part-list>"
+      "<part id=\"P1\">" } concat measures append
+    "</part></score-partwise>" append
+    musicxml>notation-score ;
+
+: corpus-note ( step -- string )
+    "<note><pitch><step>" swap append
+    "</step><octave>4</octave></pitch><duration>4</duration>"
+    append "<voice>1</voice><type>whole</type></note>" append ;
+
+! repeat with discontinue ending and a plain measure after
+! it, and the same with empty ending numbers: both import
+! as a volta repeat plus the trailing bar (5 soundings)
+:: repeat-discontinue-check ( -- a b )
+    { "<measure number=\"1\"><attributes><divisions>1</divisions>"
+      "<time><beats>4</beats><beat-type>4</beat-type></time>"
+      "</attributes><barline location=\"left\">"
+      "<repeat direction=\"forward\"/></barline>" } concat
+    "C" corpus-note append "</measure>" append
+    "<measure number=\"2\"><barline location=\"left\">" append
+    "<ending number=\"1\" type=\"start\"/></barline>" append
+    "D" corpus-note append
+    "<barline><ending number=\"1\" type=\"stop\"/>" append
+    "<repeat direction=\"backward\"/></barline></measure>" append
+    "<measure number=\"3\"><barline location=\"left\">" append
+    "<ending number=\"2\" type=\"start\"/></barline>" append
+    "E" corpus-note append
+    "<barline><ending number=\"2\" type=\"discontinue\"/>" append
+    "</barline></measure>" append
+    "<measure number=\"4\">" append "F" corpus-note append
+    "</measure>" append corpus-xml >sounding length 5 =
+    { "<measure number=\"1\"><attributes><divisions>1</divisions>"
+      "<time><beats>4</beats><beat-type>4</beat-type></time>"
+      "</attributes><barline location=\"left\">"
+      "<repeat direction=\"forward\"/></barline>" } concat
+    "C" corpus-note append "</measure>" append
+    "<measure number=\"2\"><barline location=\"left\">" append
+    "<ending number=\"\" type=\"start\"/></barline>" append
+    "D" corpus-note append
+    "<barline><ending number=\"\" type=\"stop\"/>" append
+    "<repeat direction=\"backward\"/></barline></measure>" append
+    "<measure number=\"3\"><barline location=\"left\">" append
+    "<ending number=\"\" type=\"start\"/></barline>" append
+    "E" corpus-note append
+    "<barline><ending number=\"\" type=\"discontinue\"/>" append
+    "</barline></measure>" append
+    "<measure number=\"4\">" append "F" corpus-note append
+    "</measure>" append corpus-xml >sounding length 5 = ;
+
+{ t t } [ repeat-discontinue-check ] unit-test
+
+! key signature beyond seven sharps, french/tab/percussion
+! clefs, and a spelling outside the triadic table import
+! without throwing
+:: corpus-attributes-check ( -- a b c )
+    { "<measure number=\"1\"><attributes><divisions>1</divisions>"
+      "<key><fifths>11</fifths></key>"
+      "<time><beats>4</beats><beat-type>4</beat-type></time>"
+      "<clef><sign>G</sign><line>1</line></clef></attributes>" }
+    concat
+    "<note><pitch><step>F</step><alter>2</alter>" append
+    "<octave>4</octave></pitch><duration>4</duration>" append
+    "<voice>1</voice><type>whole</type></note></measure>" append
+    corpus-xml dup >musicxml drop
+    voices-of first bars>> first events>> first pitch>>
+    semi>> 7 =
+    { "<measure number=\"1\"><attributes><divisions>1</divisions>"
+      "<time><beats>4</beats><beat-type>4</beat-type></time>"
+      "<clef><sign>TAB</sign><line>5</line></clef></attributes>" }
+    concat "C" corpus-note append "</measure>" append
+    corpus-xml dup >musicxml
+    "<sign>TAB</sign>" swap subseq? swap drop
+    { "<measure number=\"1\"><attributes><divisions>1</divisions>"
+      "<key><fifths>0</fifths></key>"
+      "<time><beats>4</beats><beat-type>4</beat-type></time>"
+      "</attributes>" } concat
+    "<note><pitch><step>E</step><alter>2</alter>" append
+    "<octave>4</octave></pitch><duration>4</duration>" append
+    "<voice>1</voice><type>whole</type></note></measure>" append
+    corpus-xml voices-of first bars>> first events>> first
+    pitch>> ratio>> 5/4 > ;
+
+{ t t t } [ corpus-attributes-check ] unit-test
+
+! a sparse second voice (absent from measure 1) and an
+! incomplete second voice (half note in 4/4) are padded
+! with spacers to the measure total
+:: corpus-padding-check ( -- a b )
+    { "<measure number=\"1\"><attributes><divisions>1</divisions>"
+      "<time><beats>4</beats><beat-type>4</beat-type></time>"
+      "</attributes>" } concat
+    "C" corpus-note append "</measure>" append
+    "<measure number=\"2\">" append "D" corpus-note append
+    "<backup><duration>4</duration></backup>" append
+    "<note><pitch><step>E</step><octave>3</octave></pitch>" append
+    "<duration>4</duration><voice>2</voice>" append
+    "<type>whole</type></note></measure>" append
+    corpus-xml voices-of second bars>> first bar-total 1 =
+    { "<measure number=\"1\"><attributes><divisions>1</divisions>"
+      "<time><beats>4</beats><beat-type>4</beat-type></time>"
+      "</attributes>" } concat
+    "C" corpus-note append
+    "<backup><duration>4</duration></backup>" append
+    "<note><pitch><step>E</step><octave>3</octave></pitch>" append
+    "<duration>2</duration><voice>2</voice>" append
+    "<type>half</type></note></measure>" append
+    corpus-xml voices-of second bars>> first bar-total 1 = ;
+
+{ t t } [ corpus-padding-check ] unit-test

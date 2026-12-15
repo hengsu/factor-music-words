@@ -79,9 +79,22 @@
 ! - key/meter/clef changes inside a repeat body are kept
 !   only on the collapsed repeat bar (the first measure's);
 ! - multi-number time signatures ("3+2") keep the first
-!   number; a key with mode "none" reads as major.
-USING: accessors arrays ascii assocs combinators continuations
-       io.encodings.utf8
+!   number; a key with mode "none" reads as major;
+! - a voice absent from a measure, or stopping short of a
+!   meter-full measure (engravers omit trailing rests in
+!   secondary voices), is padded with a spacer rest to the
+!   measure total, so bar totals and repeat ranges align
+!   across voices; a spelling the triadic table does not
+!   cover resolves as the natural degree's ratio times
+!   (25/24)^alter instead of failing the import.
+!
+! musicxml-file>notation-score also reads compressed .mxl
+! archives. Hardened against a 244-file public corpus
+! (tools/musicxml-corpus.md): every file imports,
+! re-exports and re-imports.
+USING: accessors arrays ascii assocs byte-arrays combinators
+       compression.inflate continuations io.encodings.binary
+       io.encodings.string io.encodings.utf8
        io.files kernel locals math math.functions math.order math.parser
        music.notation.model music.notation.tuning namespaces ranges
        sequences sequences.generalizations sets sorting splitting strings vectors xml xml.data
@@ -163,20 +176,21 @@ CONSTANT: mode-pc-offsets
 ! display reconstruction).
 :: (key-alters) ( fifths -- assoc )
     H{ } clone :> alters
-    fifths 0 > [
-        "fcgdaeb" fifths head [ 1string 1 swap alters set-at ] each
-    ] when
-    fifths 0 < [
-        "beadgcf" fifths neg head
-        [ 1string -1 swap alters set-at ] each
-    ] when
+    fifths abs <iota> [| i |
+        i 7 mod fifths 0 > "fcgdaeb" "beadgcf" ? nth 1string
+        :> letter
+        letter alters at 0 or fifths 0 > 1 -1 ? +
+        letter alters set-at
+    ] each
     alters ;
 
 CONSTANT: clef-names
     H{ { "G2" "treble" } { "F4" "bass" } { "C3" "alto" }
        { "C4" "tenor" } { "C1" "soprano" }
        { "C2" "mezzo-soprano" } { "F3" "baritone" }
-       { "G1" "french" } { "TAB5" "tab" } }
+       { "C5" "baritone" } { "G1" "french" }
+       { "TAB5" "tab" } { "percussion2" "percussion" }
+       { "none2" "none" } }
 
 :: (clef-element>name) ( clef-el -- string )
     clef-el "sign" (child-text) "G" or
@@ -189,7 +203,8 @@ CONSTANT: type-durations
     H{ { "long" 4 } { "breve" 2 } { "whole" 1 }
        { "half" 1/2 } { "quarter" 1/4 } { "eighth" 1/8 }
        { "16th" 1/16 } { "32nd" 1/32 } { "64th" 1/64 }
-       { "128th" 1/128 } { "256th" 1/256 } }
+       { "128th" 1/128 } { "256th" 1/256 }
+       { "512th" 1/512 } { "1024th" 1/1024 } }
 
 ! Notated duration from type and dots, or f when the note
 ! carries no usable type.
@@ -394,7 +409,7 @@ TUPLE: part-info name measures voices voice-order staves ;
         [ string>number ] bi@ dup [
             [a..b] >array
         ] [ drop 1array ] if
-    ] map concat sift ;
+    ] map concat sift [ integer? ] filter ;
 
 :: (parse-barline) ( measure tag -- )
     tag "repeat" (child) :> repeat-el
@@ -797,7 +812,22 @@ CONSTANT: ornament-names
     octave 7 * letter + natural-semi alter + level 12 * +
     :> semi
     state "tonic" (state-get) [
-        triadic-tuning [ step semi spelled ] with-tuning
+        triadic-tuning [
+            [ step semi spelled ] [
+                drop
+                ! A spelling the triadic table does not
+                ! cover (double-sharp degrees and the
+                ! like): the natural degree's ratio times
+                ! the chromatic semitone 25/24 per alter
+                ! step, so the pitch sounds near its
+                ! spelling instead of failing the import.
+                step step natural-semi spelled :> natural
+                semi step natural-semi - :> alter
+                step semi
+                natural ratio>> 25/24 alter ^ *
+                pitch boa
+            ] recover
+        ] with-tuning
     ] with-tonic ;
 
 ! Insert a spacer rest for a time gap in this voice.
@@ -1103,6 +1133,29 @@ CONSTANT: ornament-names
         wrapped >array (group-tuplets) (clean-events)
         key measure events>> set-at
     ] assoc-each
+    ! A voice that stops short of the measure's longest
+    ! voice (engravers omit trailing rests in secondary
+    ! voices) is padded with a spacer rest: the measure
+    ! is a time container and the missing time is an
+    ! implicit rest. Sounding is unchanged; bar totals
+    ! and exporter onsets stay aligned across voices.
+    measure events>> values
+    [ [ event-duration ] map sum ] map
+    dup empty? [ drop 0 ] [ supremum ] if :> target
+    ! Only a measure whose longest voice fills the meter
+    ! in force is padded: pickup, cadenza and meterless
+    ! measures keep their authored totals.
+    state "time" (state-get) [
+        time-signature-duration target =
+    ] [ f ] if* :> pad?
+    measure events>> [| key events |
+        target events [ event-duration ] map sum - :> gap
+        pad? gap 0 > and [
+            events gap "spacer" <mark> 1array
+            rest-event boa suffix
+            key measure events>> set-at
+        ] when
+    ] assoc-each
     measure ;
 
 ! --- repeat reconstruction ---
@@ -1138,17 +1191,21 @@ CONSTANT: ornament-names
 
 :: (ending-stop-at?) ( measures i -- ? )
     i measures nth right>> [
-        ending-type>> "stop" =
+        ending-type>> { "stop" "discontinue" } member?
     ] [ f ] if* ;
 
 :: (ending-numbers-at) ( measures i -- seq )
     i measures nth left>> :> left
-    left left endings>> empty? not and [
+    left [
+        left endings>> empty? not
+    ] [ f ] if [
         left endings>>
     ] [
         i 0 > [
             i 1 - measures nth right>> :> right
-            right right endings>> empty? not and [
+            right [
+                right endings>> empty? not
+            ] [ f ] if [
                 right endings>>
             ] [ { 1 } ] if
         ] [ { 1 } ] if
@@ -1197,16 +1254,21 @@ DEFER: (build-bars)
                     ! volta: body i..j-1, then endings
                     V{ } clone :> alts
                     j :> e!
-                    [ e hi < e measures swap
-                      (ending-start-at?) and ] [
+                    [ e hi < [
+                          e measures swap (ending-start-at?)
+                      ] [ f ] if ] [
                         e measures swap (ending-numbers-at)
                         length 1 max :> count
                         e :> e-start
-                        [ e hi <
-                          e measures swap (ending-stop-at?) not
-                          e 1 + hi <
-                          e 1 + measures swap
-                          (ending-start-at?) not and and and ] [
+                        [ e hi < [
+                              e measures swap
+                              (ending-stop-at?) not [
+                                  e 1 + hi < [
+                                      e 1 + measures swap
+                                      (ending-start-at?) not
+                                  ] [ f ] if
+                              ] [ f ] if
+                          ] [ f ] if ] [
                             e 1 + e!
                         ] while
                         e-start e count 3array alts push
@@ -1402,7 +1464,21 @@ DEFER: (build-bars)
             key [
                 key registry at :> info
                 measures [| measure index |
-                    key measure events>> at { } or
+                    key measure events>> at { } or :> events
+                    events empty? [
+                        ! A voice absent from this measure
+                        ! still occupies its time: a spacer
+                        ! of the measure's longest voice keeps
+                        ! bar totals, repeat ranges and
+                        ! segment alignment across voices.
+                        measure events>> values
+                        [ [ event-duration ] map sum ] map
+                        dup empty? [ drop 0 ] [ supremum ] if
+                        dup 0 > [
+                            "spacer" <mark> 1array
+                            rest-event boa 1array
+                        ] [ drop { } ] if
+                    ] [ events ] if
                     index changes nth staff (bar-attributes)
                     bar boa
                 ] map-index :> plain
@@ -1641,6 +1717,78 @@ DEFER: (build-bars)
     score-time { 4 4 } or partial items title f composer opus
     f f f score boa ;
 
+! --- compressed MusicXML (.mxl) ---
+! A .mxl file is a zip archive whose META-INF/container.xml
+! names the score document (rootfile full-path). Entries
+! are read through the central directory, so data
+! descriptors and entry order do not matter; stored and
+! deflated entries are supported (raw deflate through
+! compression.inflate with a zlib header prepended).
+:: (u16) ( offset bytes -- n )
+    offset bytes nth offset 1 + bytes nth 8 shift + ;
+
+:: (u32) ( offset bytes -- n )
+    offset bytes (u16) offset 2 + bytes (u16) 16 shift + ;
+
+:: (zip-entries) ( bytes -- assoc )
+    bytes length 22 - :> start!
+    [ start 0 >=
+      start bytes (u32) 0x06054b50 = not and ]
+    [ start 1 - start! ] while
+    start 0 < [ "not a zip archive" throw ] when
+    start 16 + bytes (u32) :> central
+    start 10 + bytes (u16) :> count
+    H{ } clone :> entries
+    central :> pos!
+    count <iota> [ drop
+        pos bytes (u32) 0x02014b50 =
+        [ "bad zip central directory" throw ] unless
+        pos 10 + bytes (u16) :> method
+        pos 20 + bytes (u32) :> size
+        pos 28 + bytes (u16) :> name-length
+        pos 30 + bytes (u16) :> extra-length
+        pos 32 + bytes (u16) :> comment-length
+        pos 42 + bytes (u32) :> local
+        pos 46 + dup name-length + bytes <slice>
+        utf8 decode :> name
+        local 26 + bytes (u16) :> local-name-length
+        local 28 + bytes (u16) :> local-extra-length
+        local 30 + local-name-length + local-extra-length +
+        :> data-start
+        data-start dup size + bytes <slice> >byte-array
+        :> data
+        method {
+            { 0 [ data ] }
+            { 8 [ B{ 0x78 0x9c } data append
+                  ! trailing zeros: the bit reader
+                  ! looks ahead past the final block
+                  B{ 0 0 0 0 0 0 0 0 } append
+                  zlib-inflate ] }
+            [ "unsupported zip compression method" throw ]
+        } case name entries set-at
+        pos 46 + name-length + extra-length +
+        comment-length + pos!
+    ] each
+    entries ;
+
+:: (mxl-score-text) ( bytes -- string )
+    bytes (zip-entries) :> entries
+    "META-INF/container.xml" entries at [
+        utf8 decode string>xml body>>
+        "rootfile" deep-tags-named ?first [
+            "full-path" attr
+        ] [ f ] if*
+    ] [ f ] if* :> rootfile
+    rootfile [ rootfile entries at ] [ f ] if [
+    ] [
+        entries keys
+        [ dup ".xml" tail? swap ".musicxml" tail? or ]
+        filter
+        [ "META-INF/" head? not ] filter ?first
+        [ entries at ]
+        [ "no score document in .mxl archive" throw ] if*
+    ] if* utf8 decode ;
+
 PRIVATE>
 
 ! musicxml>notation-score reads score-partwise MusicXML
@@ -1651,5 +1799,15 @@ PRIVATE>
 : musicxml>notation-score ( string -- score )
     string>xml (doc>notation-score) ;
 
-: musicxml-file>notation-score ( path -- score )
-    utf8 file-contents musicxml>notation-score ;
+! musicxml-file>notation-score reads a .musicxml/.xml
+! text file or a compressed .mxl archive (detected by the
+! zip magic, not the extension).
+:: musicxml-file>notation-score ( path -- score )
+    path binary file-contents :> bytes
+    bytes length 4 >=
+    0 4 bytes <slice> >byte-array B{ 0x50 0x4b 0x03 0x04 } =
+    and [
+        bytes (mxl-score-text)
+    ] [
+        bytes utf8 decode
+    ] if musicxml>notation-score ;

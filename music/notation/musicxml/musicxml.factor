@@ -59,13 +59,20 @@
 ! harmonic as diamond plus a technical/harmonic element,
 ! the MusicXML spelling of a harmonic head).
 !
+! A nonstandard duration (no type+dots spelling, e.g. a
+! 5/8 note or a whole-measure rest in 5/4) is split into
+! tied standard pieces, rests in sequence; types go to
+! 1024th. Key signatures beyond +-7 fifths and
+! french/tab/percussion/none clefs are written as declared.
+!
 ! Repeat-sections become repeat/ending barlines. They should
 ! start at a bar boundary (fold-repeats and repeat-volta
 ! authored as a whole bar do); a repeat starting mid-bar is
 ! written as its own measures. Repeat barlines are part-wide:
 ! if only one voice of a part is folded, the other voices are
 ! padded with empty measures, so fold voices consistently.
-USING: accessors arrays ascii assocs combinators kernel locals math
+USING: accessors arrays ascii assocs combinators continuations
+       kernel locals math
        math.functions math.order math.parser music.notation.model
        sequences sequences.generalizations sorting splitting
        strings vectors ;
@@ -123,19 +130,22 @@ TUPLE: export-ctx score state time-changes ;
 ! Alter the key signature gives each letter.
 :: (key-alters) ( fifths -- assoc )
     H{ } clone :> alters
-    fifths 0 > [
-        "fcgdaeb" fifths head [ 1string 1 swap alters set-at ] each
-    ] when
-    fifths 0 < [
-        "beadgcf" fifths neg head [ 1string -1 swap alters set-at ] each
-    ] when
+    fifths abs <iota> [| i |
+        i 7 mod fifths 0 > "fcgdaeb" "beadgcf" ? nth 1string
+        :> letter
+        letter alters at 0 or fifths 0 > 1 -1 ? +
+        letter alters set-at
+    ] each
     alters ;
 
 CONSTANT: clef-signs
     H{ { "treble" { "G" 2 } } { "bass" { "F" 4 } }
        { "alto" { "C" 3 } } { "tenor" { "C" 4 } }
        { "soprano" { "C" 1 } } { "mezzo-soprano" { "C" 2 } }
-       { "baritone" { "F" 3 } } }
+       { "baritone" { "F" 3 } } { "french" { "G" 1 } }
+       { "tab" { "TAB" 5 } }
+       { "percussion" { "percussion" 2 } }
+       { "none" { "none" 2 } } }
 
 :: (clef>xml) ( clef number staves -- string )
     clef clef-signs at [
@@ -182,7 +192,9 @@ CONSTANT: clef-signs
 CONSTANT: type-table
     { { 4 "long" } { 2 "breve" } { 1 "whole" } { 1/2 "half" }
       { 1/4 "quarter" } { 1/8 "eighth" } { 1/16 "16th" }
-      { 1/32 "32nd" } { 1/64 "64th" } { 1/128 "128th" } }
+      { 1/32 "32nd" } { 1/64 "64th" } { 1/128 "128th" }
+      { 1/256 "256th" } { 1/512 "512th" }
+      { 1/1024 "1024th" } }
 
 ! (type-dots) = notated duration split as base type + dot count,
 ! the same standard values the LilyPond projection accepts.
@@ -193,6 +205,31 @@ CONSTANT: type-table
         first2 :> factor :> type
         type factor { { 1 0 } { 3/2 1 } { 7/4 2 } } at
     ] [ "nonstandard duration; write it as tied notes" throw ] if* ;
+
+: (standard-duration?) ( duration -- ? )
+    [ (type-dots) 2drop t ] [ 2drop f ] recover ;
+
+! A nonstandard duration as standard pieces, largest first
+! (5/8 = 1/2 + 1/8). The exporter writes the pieces tied
+! (notes) or in sequence (rests), so an imported whole-
+! measure rest or a 5/8 note re-exports instead of
+! throwing. Durations with no binary decomposition down
+! to a 1024th still throw.
+:: (split-duration) ( duration -- pieces )
+    type-table keys
+    [ { 7/4 3/2 1 } [ * ] with map ] map concat
+    sort reverse :> values
+    duration :> rest! V{ } clone :> pieces
+    [ rest 0 > ] [
+        values [ rest <= ] find nip [
+            dup pieces push rest swap - rest!
+        ] [ "nonstandard duration; write it as tied notes"
+            throw ] if*
+        pieces length 64 >
+        [ "nonstandard duration; write it as tied notes"
+          throw ] when
+    ] while
+    pieces >array ;
 
 ! Duration in divisions units, tuplet scale applied. Exact for
 ! standard values under the chosen divisions; anything else
@@ -841,7 +878,12 @@ CONSTANT: accidental-names
     stop? [ out "<tie type=\"stop\"/>" append out! ] when
     start? [ out "<tie type=\"start\"/>" append out! ] when
     out "voice" vctx voice>> voice-num>> (num-el) append out!
-    duration (type-dots) :> dots :> type
+    ! A grace note's type is display only (no duration
+    ! element); a nonstandard grace duration falls back
+    ! to a quarter type instead of throwing.
+    grace? [
+        [ duration (type-dots) ] [ drop "quarter" 0 ] recover
+    ] [ duration (type-dots) ] if :> dots :> type
     out "type" type (el) append out!
     out dots "<dot/>" <repetition> concat append out!
     out pitch marks display? (accidental>xml) append out!
@@ -878,6 +920,7 @@ CONSTANT: accidental-names
     out "</note>" append ;
 
 DEFER: (event>xml)
+DEFER: (event>xml*)
 DEFER: (events>xml)
 DEFER: (jump-direction>xml)
 
@@ -960,7 +1003,63 @@ DEFER: (jump-direction>xml)
     event alternatives>> [| alt | ctx vctx alt (events>xml) ] map
     concat append ;
 
-: (event>xml) ( ctx vctx event -- string )
+
+! Marks that belong on the last piece of a split event;
+! everything else (dynamics, articulations, lyrics, span
+! starts) rides on the first piece.
+CONSTANT: split-end-kinds
+    { "tie" "slur-end" "phrase-slur-end" "hairpin-end"
+      "ottava-end" "pedal-end" "beam-end" }
+
+:: (split-marks) ( marks index count -- marks' )
+    index 0 = [
+        marks [ kind>> split-end-kinds member? not ] filter
+    ] [
+        index count 1 - = [
+            marks [ kind>> split-end-kinds member? ] filter
+        ] [ { } ] if
+    ] if
+    index count 1 - < [
+        "tie" <mark> suffix
+    ] when ;
+
+:: (split-event) ( event -- events )
+    event duration>> (split-duration) :> pieces
+    pieces [| piece index |
+        event clone piece >>duration
+        event rest-event? [
+            event spacer-event?
+            [ "spacer" <mark> 1array ] [ { } ] if
+            index 0 = [ event marks>> append ] when
+            >>marks
+        ] [
+            event marks>> index pieces length (split-marks)
+            >>marks
+            event chord-event? [
+                event heads>> [| head |
+                    head clone
+                    head marks>> index pieces length
+                    (split-marks) >>marks
+                ] map >>heads
+            ] when
+        ] if
+    ] map-index ;
+
+:: (event>xml) ( ctx vctx event -- string )
+    event note-event? event chord-event? or
+    event rest-event? or [
+        event grace-event? not
+        event duration>> (standard-duration?) not and [
+            event (split-event)
+            [| piece | ctx vctx piece (event>xml) ] map concat
+        ] [
+            ctx vctx event (event>xml*)
+        ] if
+    ] [
+        ctx vctx event (event>xml*)
+    ] if ;
+
+: (event>xml*) ( ctx vctx event -- string )
     {
         { [ dup note-event? ] [ (note-event>xml) ] }
         { [ dup chord-event? ] [ (chord-event>xml) ] }
@@ -1207,7 +1306,7 @@ DEFER: (last-staff-marker)
 
 :: (measure>xml) ( ctx part voices segment-seqs index -- string )
     segment-seqs [ index swap ?nth ] map
-    [ f { } f f f f { } { } segment boa or ] map
+    [ { } f f f f f { } { } segment boa or ] map
     :> segments
     segments (measure-time)
     ctx "onset" (state-at) ctx time-changes>> at or
@@ -1332,11 +1431,27 @@ DEFER: (expanded-duration)
 
 :: (score-time-changes) ( score -- assoc )
     H{ } clone :> table
+    ! The onset of a bar index is the largest cumulative
+    ! duration any voice reaches before it: a sparse voice
+    ! (empty bars where it does not play) must not move a
+    ! meter change to its own shorter cumulative onset.
     score score-voices [| voice |
         0 :> onset!
         voice bars>> [| bar |
+            onset
+            onset bar events>> [ (expanded-duration) ] map
+            sum 4 * + onset!
+        ] map
+    ] map :> cumulatives
+    cumulatives [ length ] map supremum <iota> [| i |
+        cumulatives [ i swap ?nth ] map sift
+        dup empty? [ drop 0 ] [ supremum ] if
+    ] map :> onsets
+    score score-voices [| voice |
+        voice bars>> [| bar i |
             bar bar-time :> time
             time [
+                i onsets nth :> onset
                 onset table at :> existing
                 existing [
                     existing time =
@@ -1344,9 +1459,7 @@ DEFER: (expanded-duration)
                     unless
                 ] [ time onset table set-at ] if
             ] when
-            onset bar events>> [ (expanded-duration) ] map
-            sum 4 * + onset!
-        ] each
+        ] each-index
     ] each
     table ;
 

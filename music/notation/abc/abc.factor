@@ -127,12 +127,11 @@ TUPLE: abc-unions key time jumps clefs ;
 ! The alter the key signature gives a letter.
 :: (key-alter) ( key letter -- alter )
     key key-fifths :> fifths
-    fifths 0 > [
-        letter first "fcgdaeb" fifths head member? 1 0 ?
-    ] [
-        fifths 0 < [
-            letter first "beadgcf" fifths neg head member? -1 0 ?
-        ] [ 0 ] if
+    fifths 0 = [ 0 ] [
+        fifths abs <iota> [
+            7 mod fifths 0 > "fcgdaeb" "beadgcf" ? nth
+            letter first =
+        ] count fifths 0 > 1 -1 ? *
     ] if ;
 
 :: (effective-alter) ( state pitch -- alter )

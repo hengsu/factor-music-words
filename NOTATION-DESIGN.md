@@ -1054,6 +1054,17 @@ Markdown 埋め込みの音声合成はこれを使うため、奏法の
   ジャンプ記号を出す。損失の全リストは CORRESPONDENCE.md の
   ABC out / ABC in 列（正確な比が主。四分音 alter はエラー、
   表せない繰り返しは発音を保って書き下す）。
+  2026-12-15 に公開コーパス244件（LilyPondテストスイート＋
+  W3C公式例178件、OpenScore Lieder 40件、OpenScore Orchestra
+  26件）で入力を鍛えた：.mxl（圧縮）読み込み、discontinue
+  終止と空の ending number、調号±8以上、french/tab等の
+  音部記号、調律表外の綴りのフォールバック、疎な声部の
+  spacer 補填、非標準音価のタイ分割書き出しを実装し、
+  全244件が取り込み→再書き出し→再取り込みを通る
+  （修正前202/244）。往復で発音が変わる16件・綴り2件・
+  mark多重集合52件が残る。出典・ライセンス・測定は
+  `tools/musicxml-corpus.md`、ハーネスは
+  `tools/musicxml-corpus-check.factor`。
 - Lean 橋（`factor.lean`）は発音側の `music`／`music.forms` の
   法則を証明する経路で、部分集合がタプルを含まないため記譜
   モデルは橋を通らない。記譜側の代数と調律表は手書きの

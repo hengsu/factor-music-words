@@ -508,3 +508,26 @@ unit-test
   2array bracket-group "Strings" named 1array <score>
   >musicxml "<group-name>Strings</group-name>" contains? ]
 unit-test
+
+! --- corpus hardening (2026-12-15) ---
+! a nonstandard duration exports as tied standard pieces
+! (note) or sequential rests, instead of throwing
+{ t t t }
+[ [ c4 5/8 dur , ] xml-of
+  dup "<type>half</type>" contains?
+  swap dup "<type>eighth</type>" contains?
+  swap "<tie type=\"start\"/>" contains? ] unit-test
+{ t }
+[ [ r 5/8 dur , ] xml-of "<rest/>" contains? ] unit-test
+
+! voices with unequal bar counts in one part export
+! (padding segment), and french/tab clefs have signs
+{ t t t }
+[ [ c4 q , barline , d4 q , ] voice
+  [ e4 q , ] voice 2array treble-staff 1array <score>
+  >musicxml "<measure number=\"2\">" contains?
+  [ c4 q , ] voice 1array "french" swap make-staff 1array <score>
+  >musicxml "<sign>G</sign><line>1</line>" contains?
+  [ c4 q , ] voice 1array "tab" swap make-staff 1array <score>
+  >musicxml "<sign>TAB</sign><line>5</line>" contains? ]
+unit-test

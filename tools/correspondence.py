@@ -59,7 +59,7 @@ ROWS = [
     ("Pitch, spelling, tuning", "exact ratio (just intonation)", {
         "lilypond": "lossy: spelling only; opt-in cents markup annotates deviation",
         "musicxml-out": "dropped: spelling only",
-        "musicxml-in": "lossy: re-derived, triadic table under the part's written key",
+        "musicxml-in": "lossy: re-derived, triadic table under the part's written key; a spelling outside the table falls back to the natural degree times (25/24)^alter",
         "abc-out": "dropped",
         "abc-in": "dropped: MIDI note numbers",
         "midi": "lossy: nearest note + pitch bend (error about 0.012 cents max)",
@@ -122,7 +122,7 @@ ROWS = [
     # --- rhythm and structure ---
     ("Rhythm and structure", "notated durations and dots", {
         "lilypond": "exact",
-        "musicxml-out": "exact: divisions 1920/quarter, type + dots",
+        "musicxml-out": "transformed: divisions 1920/quarter, type + dots to 1024th; a nonstandard duration is split into tied standard pieces (rests in sequence)",
         "musicxml-in": "exact",
         "abc-out": "exact: lengths against L:1/8",
         "abc-in": "transformed: ticks, 384/quarter",
@@ -161,7 +161,7 @@ ROWS = [
     ("Rhythm and structure", "repeats (plain count, volta endings, nested)", {
         "lilypond": "exact: \\repeat volta + \\alternative",
         "musicxml-out": "exact: repeat/ending barlines with times",
-        "musicxml-in": "transformed: repeat-section rebuilt; part-wide, so every voice gains it",
+        "musicxml-in": "transformed: repeat-section rebuilt; part-wide, so every voice gains it; discontinue endings and empty ending numbers are read",
         "abc-out": "lossy: other than 2 playings / 2 endings, empty ending, or nested: written out, sounding kept",
         "abc-in": "transformed: expanded, endings honoured; structure lost",
         "midi": "transformed: expanded",
@@ -196,8 +196,8 @@ ROWS = [
     }),
     ("Rhythm and structure", "key signature and mid-score key change", {
         "lilypond": "exact: \\key once per staff",
-        "musicxml-out": "exact: attributes/key; accidental defaults reset",
-        "musicxml-in": "exact: tonic context does not move",
+        "musicxml-out": "exact: attributes/key incl. fifths beyond +-7 (double-sharp/flat signatures); accidental defaults reset",
+        "musicxml-in": "exact: fifths beyond +-7 read; tonic context does not move",
         "abc-out": "exact: [K:..]",
         "abc-in": "transformed: [K:..] changes accidental state",
         "midi": "exact: key-signature meta at the change",
@@ -205,8 +205,8 @@ ROWS = [
     }),
     ("Rhythm and structure", "clef and clef change (bar-head and mid-bar)", {
         "lilypond": "exact: \\clef at its position, mid-bar included",
-        "musicxml-out": "exact: attributes/clef, mid-measure included",
-        "musicxml-in": "exact: mid-measure clef returns as a marker",
+        "musicxml-out": "exact: attributes/clef incl. french/tab/percussion/none, mid-measure included",
+        "musicxml-in": "lossy: mid-measure clef returns as a marker; C5 returns as baritone (F3 on export)",
         "abc-out": "transformed: [V:n clef=..] at its position",
         "abc-in": "dropped: clef changes ignored",
         "midi": "dropped: no clef in MIDI",
@@ -234,7 +234,7 @@ ROWS = [
     ("Staves, grouping, parts", "voices and stem direction", {
         "lilypond": "exact: << { } \\\\ { } >>; stem slot prints in cross-staff groups, with rest direction",
         "musicxml-out": "transformed: voice numbers + stem element, backup between voices",
-        "musicxml-in": "transformed: voices rebuilt via backup/forward",
+        "musicxml-in": "transformed: voices rebuilt via backup/forward; a voice absent from a measure, or stopping short of a meter-full measure, is padded with a spacer rest",
         "abc-out": "lossy: voices flatten to V:1..n; stem direction dropped",
         "abc-in": "transformed: one event voice per V:",
         "midi": "transformed: one track per voice",
@@ -581,6 +581,15 @@ How to read it:
   in a collapsible element. The cell describes the rendered /
   audible form; the authored feature is always recoverable from
   the kept DSL source.
+- MusicXML in/out were hardened against a 244-file public
+  corpus on 2026-12-15 (LilyPond test suite + W3C examples,
+  OpenScore Lieder and Orchestra samples; manifest in
+  `tools/musicxml-corpus.md`, harness
+  `tools/musicxml-corpus-check.factor`): every file imports,
+  re-exports and re-imports; sounding still differs after the
+  round trip in 16 files, spelling in 2, mark-kind multisets
+  in 52 (mostly small count differences from split durations,
+  spacer padding and chord/grace mark placement).
 - Adding a mark kind or projection: add/extend rows in
   `tools/correspondence.py` (the test suite checks every
   `known-mark-kinds` entry is covered), regenerate, and point

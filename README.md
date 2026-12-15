@@ -334,7 +334,13 @@ text, `>musicxml` as score-partwise MusicXML 4.0 for interchange
 `>sounding` as `{ onset-beats, ratio, beats }` events with
 ties merged, tuplets scaled and repeats expanded. The MusicXML
 projection is verified by round-tripping through the
-`music.musicxml` importer (Turkish March phrase, 92 events). Form formatters
+`music.musicxml` importer (Turkish March phrase, 92 events), and
+MusicXML input (`musicxml-file>notation-score`, plain text or
+compressed `.mxl`) was hardened against a 244-file public corpus
+(LilyPond test suite, W3C examples, OpenScore Lieder/Orchestra
+samples): every file imports, re-exports and re-imports; see
+`tools/musicxml-corpus.md` for the manifest and remaining
+round-trip differences. Form formatters
 are lifted to notation level in `music.notation.forms` — strict
 canon by interval triple and diatonic canon by scale step differ
 exactly where just intonation says they should. Retrograde,
