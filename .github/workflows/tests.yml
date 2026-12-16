@@ -42,4 +42,4 @@ jobs:
       # counts the tests, and fails if a suite runs zero. The Lean
       # proof check is skipped when no lean executable is present.
       - name: Run test suites
-        run: FACTOR_BIN="$HOME/factor/factor" ./run-tests.sh
+        run: chmod +x "$HOME/factor/factor" && FACTOR_BIN="$HOME/factor/factor" bash ./run-tests.sh
