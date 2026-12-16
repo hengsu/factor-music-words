@@ -339,3 +339,10 @@ must-fail
 [ dominant-seventh-score "septimal"
   1 42 2array 1array >hashtable score-retune/anchored ]
 must-fail
+
+! a metronome mark's value { beat-duration bpm } holds a
+! ratio; retuning must copy it, not crash cloning it
+{ { 1/4 56 } }
+[ [ c4 q 1/4 56 metronome , d4 q , ] voice one-voice-score
+  "septimal" score-retune score-voices first voice-events
+  events-marks first value>> ] unit-test

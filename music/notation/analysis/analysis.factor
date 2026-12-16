@@ -45,19 +45,24 @@ TUPLE: tuning-analysis name sonorities triads exact-triads
 
 ! Deep-copy a mark or attribute value: sequences and assocs
 ! are rebuilt, tuples cloned, strings and scalars shared.
+! Sequence before assoc: an array answers assoc? too, and
+! assoc-map on a plain array value (a metronome mark's
+! { beat-duration bpm }) walks its elements as pairs.
 DEFER: (clone-value)
 
 :: (clone-value) ( value -- value' )
-    {
-        { [ value string? ] [ value ] }
-        { [ value assoc? ]
-          [ value [| key elt | key elt (clone-value) ]
-            assoc-map ] }
-        { [ value sequence? ]
-          [ value [ (clone-value) ] map >array ] }
-        { [ value tuple? ] [ value clone ] }
-        [ value ]
-    } cond ;
+    value number? value string? or [ value ] [
+        value sequence? [
+            value [ (clone-value) ] map >array
+        ] [
+            value assoc? [
+                value [| key elt | key elt (clone-value) ]
+                assoc-map
+            ] [
+                value tuple? [ value clone ] [ value ] if
+            ] if
+        ] if
+    ] if ;
 
 : (clone-marks) ( marks -- marks' )
     [ clone dup value>> (clone-value) >>value ] map >array ;
