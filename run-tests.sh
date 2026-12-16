@@ -126,8 +126,9 @@ fi
 # Lean proofs: each file must check with no sorryAx and at least
 # one audited theorem (zero "depends on axioms" lines means the
 # axiom audit silently did not run).  TuningTable imports
-# NotationAlgebra, so the latter is compiled to a temporary
-# .olean first and put on LEAN_PATH for the former.
+# NotationAlgebra and CompositionAlgebra imports TuningTable, so
+# each is compiled to a temporary .olean in turn and put on
+# LEAN_PATH for the next.
 LEAN_BIN=${LEAN_BIN:-}
 if [ -z "$LEAN_BIN" ]; then
     if command -v lean >/dev/null 2>&1; then
@@ -138,20 +139,13 @@ if [ -z "$LEAN_BIN" ]; then
 fi
 if [ -n "$LEAN_BIN" ]; then
     lean_tmp=$(mktemp -d)
-    for lean_file in lean/NotationAlgebra.lean lean/TuningTable.lean; do
+    for lean_file in lean/NotationAlgebra.lean lean/TuningTable.lean lean/CompositionAlgebra.lean; do
         [ -f "$lean_file" ] || continue
-        if [ "$lean_file" = lean/NotationAlgebra.lean ]; then
-            out=$("$LEAN_BIN" -o "$lean_tmp/NotationAlgebra.olean" \
-                "$lean_file" 2>&1)
-            status=$?
-        elif [ -f "$lean_tmp/NotationAlgebra.olean" ]; then
-            out=$(LEAN_PATH="$lean_tmp${LEAN_PATH:+:$LEAN_PATH}" \
-                "$LEAN_BIN" "$lean_file" 2>&1)
-            status=$?
-        else
-            out="NotationAlgebra.olean missing (previous Lean check failed)"
-            status=1
-        fi
+        lean_base=$(basename "$lean_file" .lean)
+        out=$(LEAN_PATH="$lean_tmp${LEAN_PATH:+:$LEAN_PATH}" \
+            "$LEAN_BIN" -o "$lean_tmp/$lean_base.olean" \
+            "$lean_file" 2>&1)
+        status=$?
         axioms=$(printf '%s\n' "$out" | grep -c 'depends on axioms')
         if [ "$status" -ne 0 ] || [ "$axioms" -eq 0 ] ||
            printf '%s\n' "$out" | grep -q 'sorryAx'; then
@@ -164,7 +158,7 @@ if [ -n "$LEAN_BIN" ]; then
     done
     rm -rf "$lean_tmp"
 else
-    echo "skip lean/NotationAlgebra.lean lean/TuningTable.lean (no Lean executable)"
+    echo "skip lean/*.lean (no Lean executable)"
 fi
 
 echo "----"

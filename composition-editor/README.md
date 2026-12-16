@@ -14,7 +14,7 @@ Muse の Web アーティファクト (Space) として動作する TypeScript �
   - `client/src/music.ts` — Factor DSL パーサ、調律表、フレーズ生成、展開、和声チェック、LilyPond 出力
   - `client/src/abc.ts` — ABC 記譜法 (2.1 の部分集合) の読み書きと DSL との相互変換
   - `client/src/notation.ts` — 譜面レイアウト、SVG / PDF 描画
-  - `client/src/audio.ts` — 純正律の合成音再生と WAV レンダリング
+  - `client/src/audio.ts` — 純正律の物理モデル (Karplus-Strong 弦) 再生と WAV レンダリング。依存なしで周波数は正確な比のまま、ペダル中は弦が鳴り続け、離すとダンパーで減衰する
   - `client/src/sourceExport.ts` / `client/src/sourceArchive.ts` — ソースコード書き出し
     (`sourceArchive.ts` は生成物。下記参照)
 - `server/` — サーバーアクション (`server/src/actions.ts`) と Drizzle スキーマ

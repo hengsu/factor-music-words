@@ -417,3 +417,75 @@ class VariantNotebookTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AudioEngineTest(unittest.TestCase):
+    EVENTS = [(0.0, 440.0, 1.0, 90, 0),
+              (0.0, 440.0 * 81 / 80, 1.0, 90, 0),
+              (1.0, 261.63, 1.0, 80, 48)]
+
+    def test_events_to_midi_bend_and_program(self):
+        midi = md.events_to_midi(self.EVENTS, tempo=60)
+        self.assertTrue(midi.startswith(b"MThd"))
+        # A4 bend center, comma-sharp A bend above center, and a
+        # program change to 48 are all present.
+        self.assertIn(bytes([0xE0, 0x00, 0x40]), midi)
+        self.assertTrue(any(
+            midi[i] & 0xF0 == 0xE0 and midi[i + 2] > 0x40
+            for i in range(len(midi) - 2)))
+        self.assertIn(bytes([0xC0, 48]), midi)
+
+    def test_auto_falls_back_without_fluidsynth(self):
+        with mock.patch.object(md, "fluidsynth_bin",
+                               return_value=None), \
+             mock.patch.object(md, "soundfont_path",
+                               return_value=None):
+            audio, mime = md.encode_audio(self.EVENTS, 60, "auto")
+        self.assertIn(mime, ("audio/mpeg", "audio/wav"))
+        self.assertTrue(audio)
+
+    def test_explicit_fluidsynth_missing_is_error(self):
+        with mock.patch.object(md, "fluidsynth_bin",
+                               return_value=None), \
+             mock.patch.object(md, "soundfont_path",
+                               return_value=None):
+            with self.assertRaises(md.BlockError):
+                md.encode_audio(self.EVENTS, 60, "fluidsynth")
+
+    def test_auto_uses_fluidsynth_when_available(self):
+        wav = md.synthesize_wav(self.EVENTS, 60)
+        with mock.patch.object(md, "fluidsynth_bin",
+                               return_value="/bin/fluidsynth"), \
+             mock.patch.object(md, "soundfont_path",
+                               return_value="/sf/MS-Basic.sf3"), \
+             mock.patch.object(md, "render_fluidsynth_wav",
+                               return_value=wav) as render:
+            audio, mime = md.encode_audio(self.EVENTS, 60, "auto")
+        render.assert_called_once()
+        self.assertIn(mime, ("audio/mpeg", "audio/wav"))
+        self.assertTrue(audio)
+
+    def test_fence_audio_engine_option(self):
+        opts = md.music_options({"audio-engine": "synth"})
+        self.assertEqual(opts["audio_engine"], "synth")
+        with self.assertRaises(md.BlockError):
+            md.music_options({"audio-engine": "bogus"})
+
+    def test_attribution_footer_when_fluidsynth_used(self):
+        entry = {"name": None, "analysis": None,
+                 "events": [(0.0, 440.0, 1.0)], "bars": 1}
+        def fake_encode(events, tempo, engine=None):
+            md._fluidsynth_used.append("MuseScore_General.sf3")
+            return b"MP3fake", "audio/mpeg"
+        with mock.patch.object(
+                md, "run_factor_block",
+                return_value=("\\new Staff { c''8 }", "X:1",
+                              [entry])), \
+             mock.patch.object(md, "encode_audio",
+                               side_effect=fake_encode), \
+             mock.patch.object(md, "render_staff_png",
+                               return_value=b"\x89PNGfake"):
+            document, errors = md.convert(SAMPLE)
+        self.assertEqual(errors, [])
+        self.assertIn("FluidSynth", document)
+        self.assertIn("MIT", document)

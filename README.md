@@ -93,6 +93,7 @@ NOTATION-DESIGN.md       design notes for the notation DSL
 CORRESPONDENCE.md        projection correspondence/loss table (generated)
 lean/NotationAlgebra.lean  interval-algebra laws proved in Lean 4 (core only)
 lean/TuningTable.lean      tuning tables as a section, proved in Lean 4
+lean/CompositionAlgebra.lean  accompaniment/form/roman algebra, proved in Lean 4
 factor/lean/lean.factor     Factor-to-Lean translator (IN: factor.lean)
 factor/lean/lean-tests.factor   unit tests for the translator
 factor/lean/lean-docs.factor    help documentation for the translator
@@ -1034,9 +1035,19 @@ octave consistency, the syntonic comma in the kernel of the
 spelling projection, enharmonic distinction (F# 45/32 against Gb
 64/45), and a proved counterexample to homomorphism -- two spelled
 fifths compose to 9/4 while the table spells the summed degree at
-20/9.  `./run-tests.sh` checks both Lean files (compiling
-`NotationAlgebra` to a temporary `.olean` for the import) and
-fails on any `sorryAx` or missing axiom audit.
+20/9.  The composition-support algebra is formalized in
+`lean/CompositionAlgebra.lean` (importing `TuningTable`):
+accompaniment chord tones closing exactly (septimal dominant
+seventh 4:5:6:7, triads 4:5:6 and 10:12:15, the supertonic
+triad under both comma placements), anchored retuning for an
+arbitrary anchor pitch, form-plan key-relation and roman-degree
+arithmetic (V/V is the supertonic degree), comma drift as
+(81/80)^n, inversion as an involution, and the meantone
+rational-fifth error bound ((643/430)^4/4 overshoots 5/4 by
+25601/136752040000, under 2*10^-7 in ratio).  `./run-tests.sh`
+checks all three Lean files (compiling each to a temporary
+`.olean` for the next import) and fails on any `sorryAx` or
+missing axiom audit.
 
 Four tuning tables are registered by name (`tuning-by-name`):
 triadic and fifth-chain (the two comma placements), septimal
@@ -1085,11 +1096,18 @@ vocabularies pre-imported -- into one self-contained HTML file:
 each block becomes a LilyPond-engraved staff image (cropped PNG,
 base64), a playable audio rendering, a collapsible ABC text
 block, and a collapsible copy of the original DSL. The audio is
-synthesized at the score's exact ratios (reference anchored at
+rendered at the score's exact ratios (reference anchored at
 A4, as in the MIDI projection) and embedded as MP3, because
 iPad Safari plays MP3 in `<audio>` but not MIDI, and WAV would
 bloat the self-contained file; without ffmpeg the WAV is
-embedded instead. Fence options set the tempo
+embedded instead.  When FluidSynth and a soundfont (MS Basic /
+MuseScore_General, MIT) are available, generation renders the
+performance events through them (nearest note plus pitch bend,
+so the ratios survive; only the MP3 is embedded, with an
+attribution line), and otherwise falls back to the stdlib
+decaying-harmonic synth; `--audio-engine auto|fluidsynth|synth`
+(or `audio-engine=` per fence, `FLUIDSYNTH_BIN` /
+`FACTOR_MUSIC_SOUNDFONT` for paths) selects. Fence options set the tempo
 (```` ```factor-music tempo=40 ````, quarter-note bpm) or
 suppress the player (`audio=off`). A second fence,
 ```` ```factor-music-analysis ````, computes the tuning

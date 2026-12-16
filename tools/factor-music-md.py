@@ -22,10 +22,19 @@ fermata/breath timing, swing and string technique
 (pizzicato/arco/con sordino timbre and velocity) are
 audible; each frequency is reference * ratio / ratio(A4)
 under the score's tonic and tuning table (the same anchor the
-MIDI projection uses), rendered as a decaying harmonic tone in
-WAV by the standard library and encoded to MP3 with ffmpeg when
-available; without ffmpeg the WAV is embedded as-is (still
-playable in Safari, just larger).  Fence options:
+MIDI projection uses).  Two renderers: when FluidSynth and a
+soundfont (MS Basic by default) are available, the events are
+written as MIDI -- nearest note plus pitch bend, so the exact
+ratios survive -- rendered to WAV by FluidSynth and encoded to
+MP3 with ffmpeg, with an attribution line in the document;
+otherwise (or with --audio-engine synth) a decaying harmonic
+tone is synthesized in WAV by the standard library and encoded
+to MP3 with ffmpeg when available; without ffmpeg the WAV is
+embedded as-is (still playable in Safari, just larger).
+FLUIDSYNTH_BIN / FACTOR_MUSIC_SOUNDFONT override the binary and
+soundfont paths, FACTOR_MUSIC_AUDIO_ENGINE or --audio-engine
+selects auto (default) / fluidsynth / synth, and a fence may
+override per block with ``audio-engine=synth``.  Fence options:
 ``factor-music tempo=60`` sets quarter-note beats per minute
 (default 72), ``audio=off`` suppresses the player and
 ``staff=off`` suppresses the staff image and ABC (audio only).
@@ -496,7 +505,14 @@ def music_options(options):
                 "variant= must be GROUP/LABEL, got "
                 f"{options['variant']!r}")
         variant = (group, label)
+    audio_engine = options.get("audio-engine")
+    if audio_engine is not None and audio_engine not in \
+            ("auto", "fluidsynth", "synth"):
+        raise BlockError(
+            "audio-engine= must be auto, fluidsynth or synth, "
+            f"got {audio_engine!r}")
     return {
+        "audio_engine": audio_engine,
         "variant": variant,
         "date": options.get("date"),
         "note": options.get("note"),
@@ -786,20 +802,244 @@ def synthesize_wav(events, tempo=DEFAULT_TEMPO):
     return buffer.getvalue()
 
 
-def encode_audio(events, tempo=DEFAULT_TEMPO):
-    """Events -> (bytes, mime).  MP3 via ffmpeg, else WAV."""
-    wav_bytes = synthesize_wav(events, tempo)
+# --- FluidSynth rendering ----------------------------------------------
+# The performance events become a format-0 MIDI file (nearest
+# note + pitch bend at the exact ratio, program per channel,
+# channels allocated by program+bend like the MIDI projection),
+# FluidSynth renders it with a soundfont (MS Basic, MIT), and
+# ffmpeg encodes MP3.  Only the MP3 is embedded, so the
+# soundfont's tens of megabytes never reach the HTML.  Sample
+# tuning is recording-dependent: the bend is exact relative to
+# the sample's own pitch, unlike the stdlib synth whose
+# frequency is exact outright.
+
+AUDIO_ENGINES = ("auto", "fluidsynth", "synth")
+_audio_engine_override = None
+_fluidsynth_used = []  # soundfont basenames actually rendered
+
+
+def fluidsynth_bin():
+    override = os.environ.get("FLUIDSYNTH_BIN")
+    if override:
+        return override if Path(override).is_file() else None
+    known = Path("~/workspace/tools/fluidsynth/bin/fluidsynth") \
+        .expanduser()
+    if known.is_file() and os.access(known, os.X_OK):
+        return str(known)
+    return shutil.which("fluidsynth")
+
+
+def soundfont_path():
+    for env_name in ("FACTOR_MUSIC_SOUNDFONT", "SOUNDFONT_PATH"):
+        override = os.environ.get(env_name)
+        if override:
+            return override if Path(override).is_file() else None
+    candidates = [
+        "~/workspace/tools/soundfonts/MS-Basic.sf3",
+        "~/workspace/tools/soundfonts/MuseScore_General.sf3",
+        "~/workspace/tools/fluidsynth/MS-Basic.sf3",
+        "/usr/share/sounds/sf3/MS-Basic.sf3",
+        "/usr/share/sounds/sf2/FluidR3_GM.sf2",
+        "/usr/share/sounds/sf2/default-GM.sf2",
+    ]
+    for candidate in candidates:
+        path = Path(candidate).expanduser()
+        if path.is_file():
+            return str(path)
+    return None
+
+
+def _vlq(value):
+    chunks = [value & 0x7F]
+    value >>= 7
+    while value:
+        chunks.append(0x80 | (value & 0x7F))
+        value >>= 7
+    return bytes(reversed(chunks))
+
+
+def events_to_midi(events, tempo=DEFAULT_TEMPO):
+    """Performance events -> format-0 MIDI bytes (960 ppq).
+
+    Each note is the nearest MIDI note plus a pitch bend for
+    the exact frequency (bend range the default +-2 semitones;
+    deviation from the nearest note is at most 50 cents).
+    Channels are allocated by (program, bend) while notes
+    overlap, drum channel 9 excluded; a channel is stolen from
+    the earliest-ending note only when all 15 are busy.
+    """
+    ppq = 960
+    messages = []  # (tick, order, bytes); note-off order 0
+    micros = int(60_000_000 / tempo)
+    messages.append((0, 0, b"\xff\x51\x03"
+                     + micros.to_bytes(3, "big")))
+    channels = [{"program": None, "bend": None, "free": -1.0,
+                 "active": []} for _ in range(16)]
+    pool = [c for c in range(16) if c != 9]
+    for event in sorted(events, key=lambda e: (e[0], e[1])):
+        onset, freq, beats = event[:3]
+        velocity = event[3] if len(event) > 3 else 80
+        program = event[4] if len(event) > 4 else 0
+        note = int(round(69 + 12 * math.log2(freq / 440.0)))
+        note = max(0, min(127, note))
+        cents = 1200 * math.log2(
+            freq / (440.0 * 2 ** ((note - 69) / 12)))
+        bend = int(round(8192 + cents / 200 * 8192))
+        bend = max(0, min(16383, bend))
+        end = onset + max(beats, 0.05)
+        chosen = None
+        for channel in pool:
+            state = channels[channel]
+            if state["free"] <= onset and \
+                    state["program"] == program and \
+                    state["bend"] == bend:
+                chosen = channel
+                break
+        if chosen is None:
+            for channel in pool:
+                if channels[channel]["free"] <= onset:
+                    chosen = channel
+                    break
+        if chosen is None:
+            chosen = min(pool, key=lambda c: channels[c]["free"])
+            for active_note, _end in channels[chosen]["active"]:
+                messages.append((
+                    int(round(onset * ppq)), 0,
+                    bytes([0x80 | chosen, active_note, 0])))
+            channels[chosen]["active"] = []
+        state = channels[chosen]
+        tick = int(round(onset * ppq))
+        if state["program"] != program:
+            messages.append((tick, 1,
+                             bytes([0xC0 | chosen, program])))
+            state["program"] = program
+        if state["bend"] != bend:
+            messages.append((tick, 1, bytes(
+                [0xE0 | chosen, bend & 0x7F, bend >> 7])))
+            state["bend"] = bend
+        messages.append((tick, 2, bytes(
+            [0x90 | chosen, note,
+             max(1, min(127, int(velocity)))])))
+        messages.append((int(round(end * ppq)), 0,
+                         bytes([0x80 | chosen, note, 0])))
+        state["active"] = [(n, e) for n, e in state["active"]
+                           if e > onset]
+        state["active"].append((note, end))
+        state["free"] = max(state["free"], end)
+    total = max((e[0] + e[2] for e in events), default=0.0)
+    messages.append((int(round((total + 2) * ppq)), 3,
+                     b"\xff\x2f\x00"))
+    track = bytearray()
+    last = 0
+    for tick, _order, data in sorted(messages):
+        track += _vlq(max(tick - last, 0)) + data
+        last = max(last, tick)
+    header = (b"MThd" + struct.pack(">IHHH", 6, 0, 1, ppq))
+    return header + b"MTrk" + struct.pack(">I", len(track)) \
+        + bytes(track)
+
+
+def _trim_normalize_wav(wav_bytes, max_seconds):
+    """Trim FluidSynth's tail and peak-normalize to 0.89.
+
+    FluidSynth renders past the MIDI end until voices fall
+    silent and its absolute level is low; the embedded player
+    should match the stdlib synth's loudness and length
+    (score length plus a short decay tail).
+    """
+    with wave.open(io.BytesIO(wav_bytes), "rb") as wav:
+        channels, width = wav.getnchannels(), wav.getsampwidth()
+        rate, frames = wav.getframerate(), wav.getnframes()
+        raw = wav.readframes(frames)
+    if width != 2:
+        return wav_bytes
+    keep = min(frames, int(max_seconds * rate))
+    raw = raw[:keep * channels * width]
+    samples = struct.unpack(f"<{len(raw) // 2}h", raw)
+    peak = max((abs(v) for v in samples), default=0)
+    if peak:
+        scale = 0.89 * 32767 / peak
+        samples = tuple(int(max(-32767, min(32767, v * scale)))
+                        for v in samples)
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as wav:
+        wav.setnchannels(channels)
+        wav.setsampwidth(width)
+        wav.setframerate(rate)
+        wav.writeframes(struct.pack(f"<{len(samples)}h", *samples))
+    return buffer.getvalue()
+
+
+def render_fluidsynth_wav(events, tempo=DEFAULT_TEMPO):
+    """Events -> WAV bytes via FluidSynth; BlockError if absent."""
+    binary, soundfont = fluidsynth_bin(), soundfont_path()
+    if not binary or not soundfont:
+        raise BlockError(
+            "fluidsynth engine unavailable "
+            f"(binary={binary}, soundfont={soundfont})")
+    with tempfile.TemporaryDirectory() as tmp:
+        midi = Path(tmp) / "events.mid"
+        wav = Path(tmp) / "events.wav"
+        midi.write_bytes(events_to_midi(events, tempo))
+        proc = subprocess.run(
+            [binary, "-ni", "-g", "0.9", "-r", "44100",
+             "-F", str(wav), soundfont, str(midi)],
+            capture_output=True, text=True, timeout=300)
+        if proc.returncode != 0 or not wav.is_file() \
+                or wav.stat().st_size < 1000:
+            detail = (proc.stderr or proc.stdout).strip()
+            raise BlockError(f"FluidSynth failed:\n{detail[-1000:]}")
+        _fluidsynth_used.append(Path(soundfont).name)
+        total = max((e[0] + e[2] for e in events), default=0.0)
+        return _trim_normalize_wav(
+            wav.read_bytes(), total * 60.0 / tempo + 1.5)
+
+
+def _encode_mp3(wav_bytes, bitrate="64k"):
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
-        return wav_bytes, "audio/wav"
+        return None
     proc = subprocess.run(
         [ffmpeg, "-v", "error", "-f", "wav", "-i", "pipe:0",
-         "-codec:a", "libmp3lame", "-b:a", "64k", "-f", "mp3",
+         "-codec:a", "libmp3lame", "-b:a", bitrate, "-f", "mp3",
          "pipe:1"],
         input=wav_bytes, capture_output=True, timeout=300)
     if proc.returncode != 0 or not proc.stdout:
-        return wav_bytes, "audio/wav"
-    return proc.stdout, "audio/mpeg"
+        return None
+    return proc.stdout
+
+
+def encode_audio(events, tempo=DEFAULT_TEMPO, engine=None):
+    """Events -> (bytes, mime).
+
+    engine: auto (FluidSynth when binary+soundfont+ffmpeg are
+    present, else the stdlib synth), fluidsynth (error when
+    unavailable), or synth.  Default from --audio-engine /
+    FACTOR_MUSIC_AUDIO_ENGINE / auto.
+    """
+    engine = engine or _audio_engine_override or \
+        os.environ.get("FACTOR_MUSIC_AUDIO_ENGINE") or "auto"
+    if engine not in AUDIO_ENGINES:
+        raise BlockError(f"unknown audio engine {engine!r}")
+    if engine == "fluidsynth" or (
+            engine == "auto" and fluidsynth_bin()
+            and soundfont_path() and shutil.which("ffmpeg")):
+        try:
+            wav_bytes = render_fluidsynth_wav(events, tempo)
+        except BlockError:
+            if engine == "fluidsynth":
+                raise
+        else:
+            mp3 = _encode_mp3(wav_bytes, "96k")
+            if mp3:
+                return mp3, "audio/mpeg"
+            if engine == "fluidsynth":
+                return wav_bytes, "audio/wav"
+    wav_bytes = synthesize_wav(events, tempo)
+    mp3 = _encode_mp3(wav_bytes)
+    if mp3:
+        return mp3, "audio/mpeg"
+    return wav_bytes, "audio/wav"
 
 
 def _hoist_paper(lilypond_text):
@@ -887,8 +1127,8 @@ def _analysis_table_html(rows):
         f"<figcaption>{html.escape(verdict)}</figcaption>\n")
 
 
-def _player_html(entry, tempo):
-    data, mime = encode_audio(entry["events"], tempo)
+def _player_html(entry, tempo, engine=None):
+    data, mime = encode_audio(entry["events"], tempo, engine)
     audio_b64 = base64.b64encode(data).decode("ascii")
     audio = (f'<audio controls preload="metadata" '
              f'src="data:{mime};base64,{audio_b64}"></audio>')
@@ -982,7 +1222,7 @@ def _figure_parts(code, opts, lilypond_text, abc_text, entries,
         parts.append(_analysis_table_html(rows))
     if opts["audio"]:
         players = "".join(
-            _player_html(entry, opts["tempo"])
+            _player_html(entry, opts["tempo"], opts["audio_engine"])
             for entry in entries if entry["events"])
         if players:
             if any(entry["name"] for entry in entries):
@@ -1359,7 +1599,7 @@ def frontmatter_html(meta):
             + "\n".join(bits) + "\n</section>")
 
 
-def convert(markdown, title=""):
+def convert(markdown, title="", audio_engine=None):
     """Markdown -> (html_document, errors).
 
     errors is a list of (lineno, message) for failed music blocks;
@@ -1369,6 +1609,9 @@ def convert(markdown, title=""):
     preceding score's bar anchor and [[variant:GROUP/LABEL]]
     to that take.
     """
+    global _audio_engine_override
+    _audio_engine_override = audio_engine
+    _fluidsynth_used.clear()
     meta, markdown = parse_frontmatter(markdown)
     blocks = list(split_blocks(markdown))
     refs = {"last_anchor": None, "variants": {}}
@@ -1462,6 +1705,14 @@ def convert(markdown, title=""):
     if not title:
         match = re.search(r"^#\s+(.*)$", markdown, re.MULTILINE)
         title = match.group(1).strip() if match else "factor-music"
+    if _fluidsynth_used:
+        names = ", ".join(sorted(set(_fluidsynth_used)))
+        body.append(
+            '<footer class="factor-music-meta"><p>'
+            "音声レンダリング: FluidSynth + "
+            f"{html.escape(names)} サウンドフォント"
+            "（MS Basic / MuseScore General、MIT ライセンス）"
+            "</p></footer>")
     document = (
         "<!DOCTYPE html>\n"
         '<html lang="ja">\n<head>\n<meta charset="utf-8">\n'
@@ -1484,6 +1735,11 @@ def main(argv=None):
                         help="output HTML (default: INPUT.html)")
     parser.add_argument("--title", default="",
                         help="document title (default: first heading)")
+    parser.add_argument("--audio-engine", choices=AUDIO_ENGINES,
+                        default=None,
+                        help="auto (default): FluidSynth + "
+                             "soundfont when available, else "
+                             "the stdlib synth")
     parser.add_argument("--keep-going", action="store_true",
                         help="accepted; failing blocks never stop "
                              "the document")
@@ -1491,7 +1747,8 @@ def main(argv=None):
 
     source = Path(args.input)
     markdown = source.read_text(encoding="utf-8")
-    document, errors = convert(markdown, title=args.title)
+    document, errors = convert(markdown, title=args.title,
+                               audio_engine=args.audio_engine)
     output = Path(args.output) if args.output else \
         source.with_suffix(".html")
     output.write_text(document, encoding="utf-8")
