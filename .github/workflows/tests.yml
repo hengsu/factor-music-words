@@ -14,7 +14,7 @@ env:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -35,7 +35,10 @@ jobs:
           tar -xzf /tmp/factor.tar.gz -C ~/factor --strip-components=1
 
       - name: Show Factor version
-        run: ~/factor/factor --version
+        run: |
+          ~/factor/factor --version
+          python3 --version
+          lsb_release -a || cat /etc/os-release
 
       # run-tests.sh loads each vocabulary before testing it (Factor's
       # tools.test silently runs nothing for unloaded vocabularies),
