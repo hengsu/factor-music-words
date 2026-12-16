@@ -453,17 +453,24 @@ class AudioEngineTest(unittest.TestCase):
                 md.encode_audio(self.EVENTS, 60, "fluidsynth")
 
     def test_auto_uses_fluidsynth_when_available(self):
+        # Hermetic: auto also requires ffmpeg, which CI lacks, so
+        # mock its detection and the MP3 encode itself rather than
+        # depending on tools installed on the test machine.
         wav = md.synthesize_wav(self.EVENTS, 60)
         with mock.patch.object(md, "fluidsynth_bin",
                                return_value="/bin/fluidsynth"), \
              mock.patch.object(md, "soundfont_path",
                                return_value="/sf/MS-Basic.sf3"), \
+             mock.patch.object(md.shutil, "which",
+                               return_value="/bin/ffmpeg"), \
+             mock.patch.object(md, "_encode_mp3",
+                               return_value=b"MP3fake"), \
              mock.patch.object(md, "render_fluidsynth_wav",
                                return_value=wav) as render:
             audio, mime = md.encode_audio(self.EVENTS, 60, "auto")
         render.assert_called_once()
-        self.assertIn(mime, ("audio/mpeg", "audio/wav"))
-        self.assertTrue(audio)
+        self.assertEqual(mime, "audio/mpeg")
+        self.assertEqual(audio, b"MP3fake")
 
     def test_fence_audio_engine_option(self):
         opts = md.music_options({"audio-engine": "synth"})
