@@ -60,7 +60,9 @@ tunings=triadic,septimal`` restricts the tables compared
 fence, ``factor-music-check``, runs the harmony /
 just-intonation check (music.notation.harmony) on the
 score its block leaves and embeds the findings table,
-the per-table tuning summary and a verdict sentence.
+the per-table tuning summary, the Roman-numeral
+progression and cadences (music.notation.roman) and a
+verdict sentence.
 
 Usage:
     python3 tools/factor-music-md.py INPUT.md [-o OUTPUT.html]
@@ -131,7 +133,7 @@ USING: accessors arrays assocs hashtables io kernel make
        music.notation.accompaniment music.notation.develop
        music.notation.form-plan music.notation.forms
        music.notation.harmony
-       music.notation.midi
+       music.notation.midi music.notation.roman
        music.notation.model
        music.notation.pitches music.notation.tuning parser
        sequences vocabs words ;
@@ -164,7 +166,10 @@ IN: markdown-music-block
 
 ! Harmony check output: one TSV line per finding
 ! (kind, severity, bar, beat, voices, message), then the
-! tuning marker and one analysis row per table.
+! tuning marker and one analysis row per table, then
+! the roman marker, the bar-level progression line and
+! one TSV line per cadence (kind, bar, message). A score
+! without a tonic gets an empty progression line.
 :: md-check. ( score -- )
     score harmony-check [| finding |
         finding kind>> write "\t" write
@@ -178,7 +183,17 @@ IN: markdown-music-block
     "<<<factor-music-tuning>>>" print
     score harmony-tuning-summary [| analysis |
         analysis name>> analysis (md-analysis-row.)
-    ] each ;
+    ] each
+    "<<<factor-music-roman>>>" print
+    score tonic>> pitch? [
+        score roman-analysis :> chords
+        chords roman>progression print
+        chords roman-cadences [| cadence |
+            cadence kind>> write "\t" write
+            cadence bar>> number>string write "\t" write
+            cadence message>> print
+        ] each
+    ] [ "" print ] if ;
 
 ! One compared table: its analysis row, the events marker,
 ! then the performance events of the score retuned to it, so
@@ -257,6 +272,7 @@ START_MARKER = "<<<factor-music-start>>>"
 ABC_MARKER = "<<<factor-music-abc>>>"
 EVENTS_MARKER = "<<<factor-music-events>>>"
 TUNING_MARKER = "<<<factor-music-tuning>>>"
+ROMAN_MARKER = "<<<factor-music-roman>>>"
 BARS_MARKER = "<<<factor-music-bars>>>"
 DEFAULT_TEMPO = 72.0
 DEFAULT_TUNINGS = ("triadic", "fifth-chain", "septimal", "meantone")
@@ -653,12 +669,14 @@ def run_analysis_block(code, tunings=DEFAULT_TUNINGS, options=None):
 
 
 def run_check_block(code, options=None):
-    """Evaluate a score block; return (findings, tuning rows).
+    """Evaluate a score block; return (findings, rows, roman).
 
     findings is a list of dicts {kind, severity, bar, beat,
     voices, message} from music.notation.harmony-check;
     tuning rows are the per-table analysis rows (empty when
-    the score has no tonic).
+    the score has no tonic); roman is {progression, cadences}
+    from music.notation.roman, cadences a list of dicts
+    {kind, bar, message}.
     """
     opts = music_options(options)
     program = (FACTOR_PRELUDE + code.rstrip() + "\n"
@@ -672,10 +690,21 @@ def run_check_block(code, options=None):
     if not sep:
         raise BlockError("check output incomplete")
     findings, rows = [], []
+    roman = {"progression": "", "cadences": []}
     section = "findings"
     for line in rest.splitlines():
         if line == TUNING_MARKER:
             section = "tunings"
+        elif line == ROMAN_MARKER:
+            section = "roman"
+        elif section == "roman" and not roman["progression"] \
+                and "\t" not in line:
+            roman["progression"] = line
+        elif section == "roman" and "\t" in line:
+            kind, bar, message = line.split("\t", 2)
+            roman["cadences"].append({
+                "kind": kind, "bar": int(bar),
+                "message": message})
         elif "\t" in line and section == "findings":
             kind, severity, bar, beat, voices, message = \
                 line.split("\t", 5)
@@ -683,9 +712,9 @@ def run_check_block(code, options=None):
                 "kind": kind, "severity": severity,
                 "bar": int(bar), "beat": float(beat),
                 "voices": voices, "message": message})
-        elif "\t" in line:
+        elif "\t" in line and section == "tunings":
             rows.append(_parse_analysis_row(line))
-    return findings, rows
+    return findings, rows, roman
 
 
 # --- audio synthesis ---------------------------------------------------
@@ -1055,7 +1084,29 @@ CHECK_SEVERITY_LABELS = {
     "error": "誤り", "warning": "注意", "info": "情報"}
 
 
-def _check_table_html(findings, rows):
+def _roman_table_html(roman):
+    """Bar-level Roman progression table plus cadences."""
+    if not roman or not roman.get("progression"):
+        return ""
+    bars = roman["progression"].split(" | ")
+    body = "".join(
+        f"<tr><td>{index + 1}</td>"
+        f"<td>{html.escape(label)}</td></tr>"
+        for index, label in enumerate(bars))
+    table = (
+        '<table class="factor-music-analysis '
+        'factor-music-roman">\n'
+        "<tr><th>小節</th><th>ローマ数字</th></tr>\n"
+        + body + "\n</table>\n")
+    if roman.get("cadences"):
+        items = "、".join(
+            f"第{c['bar']}小節 {html.escape(c['message'])}"
+            for c in roman["cadences"])
+        table += f"<p>終止：{items}。</p>\n"
+    return table
+
+
+def _check_table_html(findings, rows, roman=None):
     """Findings table + tuning summary + verdict sentence."""
     if findings:
         body = "".join(
@@ -1086,15 +1137,16 @@ def _check_table_html(findings, rows):
             f"平均偏差が最小なのは {best['name']} "
             f"（{best['mean']:.2f} セント）である。")
         table += _analysis_table_html(rows)
+    table += _roman_table_html(roman)
     return table + f"<figcaption>{html.escape(verdict)}</figcaption>\n"
 
 
 def check_html(code, lineno, options=None):
     """HTML findings table + verdict for a factor-music-check block."""
-    findings, rows = run_check_block(code, options)
+    findings, rows, roman = run_check_block(code, options)
     return (
         '<figure class="factor-music">\n'
-        + _check_table_html(findings, rows)
+        + _check_table_html(findings, rows, roman)
         + "<details><summary>Factor DSL（原本）</summary>\n"
         f"<pre><code>{html.escape(code.rstrip())}</code></pre>"
         "</details>\n</figure>")

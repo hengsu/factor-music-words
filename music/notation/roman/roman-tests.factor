@@ -1,0 +1,212 @@
+USING: accessors arrays assocs continuations eval kernel
+       locals make math music.notation
+       music.notation.accompaniment music.notation.model
+       music.notation.pitches music.notation.roman
+       music.notation.tuning sequences tools.test ;
+IN: music.notation.roman.tests
+
+! Round trip helper: parse in a key, read back.
+:: round-trip ( string tonic mode -- labels )
+    string tonic mode roman>skeleton tonic mode
+    skeleton>roman-labels ;
+
+! Diatonic major, all degrees.
+{ { "I" "ii" "iii" "IV" "V" "vi" "vii°" "I" } }
+[ "I ii iii IV V vi vii° I" c4 "major" round-trip ]
+unit-test
+
+! Diatonic minor (harmonic convention).
+{ { "i" "ii°" "III" "iv" "V" "VI" "vii°" "i" } }
+[ "i ii° III iv V VI vii° i" a3 "minor" round-trip ]
+unit-test
+
+! Inversions and figured bass.
+{ { "I6" "I64" "V65" "V43" "V42" "ii6" "vii°6" } }
+[ "I6 I64 V65 V43 V42 ii6 vii°6" c4 "major" round-trip ]
+unit-test
+
+! Seventh qualities.
+{ { "IM7" "ii7" "iii7" "IVM7" "V7" "vi7" "viiø7" } }
+[ "IM7 ii7 iii7 IVM7 V7 vi7 viiø7" c4 "major"
+  round-trip ] unit-test
+
+{ { "iM7" "iiø7" "V7" "vii°7" "i" } }
+[ "iM7 iiø7 V7 vii°7 i" a3 "minor" round-trip ]
+unit-test
+
+! Borrowed chords and the Neapolitan.
+{ { "i" "iv" "♭VI" "♭III" "I" } }
+[ "i iv ♭VI ♭III I" c4 "major" round-trip ] unit-test
+
+{ { "N6" "V" "i" } }
+[ "N6 V i" a3 "minor" round-trip ] unit-test
+
+{ { "N6" "V" "I" } }
+[ "♭II6 V I" c4 "major" round-trip ] unit-test
+
+! Secondary dominants and applied diminished.
+{ { "V/V" "V" "I" } }
+[ "V/V V I" c4 "major" round-trip ] unit-test
+
+{ { "V7/ii" "ii" "V" "I" } }
+[ "V7/ii ii V I" c4 "major" round-trip ] unit-test
+
+{ { "vii°/V" "V" "I" } }
+[ "vii°/V V I" c4 "major" round-trip ] unit-test
+
+{ { "V/vi" "vi" "ii" "V" "I" } }
+[ "V/vi vi ii V I" c4 "major" round-trip ] unit-test
+
+! Augmented and sus.
+{ { "V+" "I" "Vsus4" "V" "I" } }
+[ "V+ I Vsus4 V I" c4 "major" round-trip ] unit-test
+
+{ { "III+" "VI" } }
+[ "III+ VI" a3 "minor" round-trip ] unit-test
+
+! Beats in the string, barlines ignored.
+{ { 2 2 4 } }
+[ "I:2 V:2 | I" c4 "major" roman>skeleton
+  [ beats>> ] map ] unit-test
+
+! A chromatic chord without resolution is not called
+! secondary: D major in C going to D minor stays II.
+{ { "II" "ii" } }
+[ "II ii" c4 "major" round-trip ] unit-test
+
+! --- score analysis ---
+
+:: satb ( s a t b -- score )
+    s 1array treble-staff a 1array treble-staff
+    t 1array bass-staff b 1array bass-staff
+    4array choir-group 1array <score> c4 >>tonic
+    "major" >>mode { 4 4 } >>time ;
+
+! Perfect authentic cadence: V-I, soprano tonic.
+{ { "perfect" } }
+[ [ d5 w , c5 w , ] voice
+  [ b4 w , e4 w , ] voice
+  [ g3 w , c4 w , ] voice
+  [ g2 w , c3 w , ] voice satb
+  roman-analysis roman-cadences [ kind>> ] map ]
+unit-test
+
+! Imperfect: soprano third at the tonic.
+{ { "imperfect" } }
+[ [ d5 w , e5 w , ] voice
+  [ b4 w , g4 w , ] voice
+  [ g3 w , c4 w , ] voice
+  [ g2 w , c3 w , ] voice satb
+  roman-analysis roman-cadences [ kind>> ] map ]
+unit-test
+
+! Half cadence: the piece ends on V.
+{ { "half" } }
+[ [ e5 w , d5 w , ] voice
+  [ g4 w , b4 w , ] voice
+  [ c4 w , g3 w , ] voice
+  [ c3 w , g2 w , ] voice satb
+  roman-analysis roman-cadences [ kind>> ] map ]
+unit-test
+
+! Deceptive V-vi and plagal IV-I.
+{ { "deceptive" } }
+[ [ d5 w , e5 w , ] voice
+  [ b4 w , c5 w , ] voice
+  [ g3 w , a3 w , ] voice
+  [ g2 w , a2 w , ] voice satb
+  roman-analysis roman-cadences [ kind>> ] map ]
+unit-test
+
+{ { "plagal" } }
+[ [ f5 w , e5 w , ] voice
+  [ a4 w , g4 w , ] voice
+  [ c4 w , c4 w , ] voice
+  [ f3 w , c3 w , ] voice satb
+  roman-analysis roman-cadences [ kind>> ] map ]
+unit-test
+
+! Phrygian half in A minor: iv6-V at the end.
+{ { "phrygian-half" } }
+[ [ a4 w , b4 w , ] voice
+  [ f4 w , e4 w , ] voice
+  [ d4 w , gis3 w , ] voice
+  [ f3 w , e3 w , ] voice
+  4array [ 1array treble-staff ] map
+  choir-group 1array <score> a3 >>tonic
+  "minor" >>mode { 4 4 } >>time
+  roman-analysis roman-cadences [ kind>> ] map ]
+unit-test
+
+! Non-chord tone: D passing over a C-major chord is
+! named as residue, the label stays I.
+{ { 0 1 } }
+[ [ e5 h , d5 h , ] voice
+  [ e4 w , ] voice
+  [ c4 w , ] voice
+  [ c3 w , ] voice satb roman-analysis
+  [ non-chord>> length ] map ]
+unit-test
+
+! Incomplete chord: root and fifth only, diatonic
+! quality chosen, third named missing.
+{ { { "I" 1 } } }
+[ [ g4 w , ] voice [ c4 w , ] voice
+  [ c3 w , ] voice [ c2 w , ] voice satb
+  roman-analysis
+  [ dup label>> swap missing>> length 2array ] map ]
+unit-test
+
+! Key change followed bar by bar: F major, then a
+! declared change to D minor at bar 2.
+{ { "I" "i" } }
+[ [ a4 w , barline , d4 "minor" key-change ,
+    f4 w , ] voice 1array treble-staff
+  [ f3 w , barline , d3 w , ] voice 1array bass-staff
+  2array piano-staff 1array <score> f4 >>tonic
+  "major" >>mode { 4 4 } >>time
+  roman-analysis roman-labels ]
+unit-test
+
+! Explicit key segments over a score whose signature
+! does not state the modulation.
+{ { "I" "i" "I" } }
+[ [ a4 w , barline , f4 w , barline , a4 w , ] voice
+  1array treble-staff
+  [ f3 w , barline , d3 w , barline , f3 w , ] voice
+  1array bass-staff
+  2array piano-staff 1array <score> f4 >>tonic
+  "major" >>mode { 4 4 } >>time
+  [ 2 d4 "minor" key-signature boa 2array ,
+    3 f4 "major" key-signature boa 2array , ]
+  { } make >hashtable roman-analysis/keys
+  roman-labels ]
+unit-test
+
+! Picardy third: final major tonic in minor is I and
+! the message names it.
+{ t }
+[ [ e5 w , ] voice [ a4 w , ] voice
+  [ cis4 w , ] voice [ a2 w , ] voice
+  4array [ 1array treble-staff ] map
+  choir-group 1array <score> a3 >>tonic
+  "minor" >>mode { 4 4 } >>time
+  roman-analysis last message>>
+  "ピカルディ" swap subseq? ]
+unit-test
+
+! Progression string groups by bar.
+{ "I | V | I" }
+[ [ e5 w , barline , d5 w , barline , c5 w , ] voice
+  [ g4 w , barline , b4 w , barline , e4 w , ] voice
+  [ c4 w , barline , g3 w , barline , c4 w , ] voice
+  [ c3 w , barline , g2 w , barline , c3 w , ] voice
+  satb roman-analysis roman>progression ]
+unit-test
+
+! Parse errors throw.
+[ "I X9 I" c4 "major" roman>skeleton ]
+[ ] must-fail-with
+
+[ "Q" c4 "major" roman>skeleton ]
+[ ] must-fail-with

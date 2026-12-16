@@ -393,8 +393,12 @@ class VariantNotebookTest(unittest.TestCase):
         rows = [{"name": "triadic", "sonorities": 2,
                  "triads": "1/2", "sevenths": "0/0",
                  "mean": 1.5, "max": 21.51}]
-        with mock.patch.object(md, "run_check_block",
-                               return_value=(findings, rows)):
+        roman = {"progression": "I | V | I",
+                 "cadences": [{"kind": "perfect", "bar": 3,
+                               "message": "完全終止：V → I"}]}
+        with mock.patch.object(
+                md, "run_check_block",
+                return_value=(findings, rows, roman)):
             document, errors = md.convert(
                 "```factor-music-check\nx\n```")
         self.assertEqual(errors, [])
@@ -402,6 +406,8 @@ class VariantNotebookTest(unittest.TestCase):
         self.assertIn("判定：誤り1件、注意0件、情報0件",
                       document)
         self.assertIn("平均偏差が最小なのは triadic", document)
+        self.assertIn("ローマ数字", document)
+        self.assertIn("完全終止：V → I", document)
 
     def test_quoted_note_option(self):
         blocks = list(md.split_blocks(

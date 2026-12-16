@@ -87,6 +87,7 @@ music/notation/develop/      motive development candidates (IN: music.notation.d
 music/notation/harmony/      voice-leading / JI checking (IN: music.notation.harmony)
 music/notation/accompaniment/ accompaniment/texture generation (IN: music.notation.accompaniment)
 music/notation/form-plan/   form skeleton generation (IN: music.notation.form-plan)
+music/notation/roman/       Roman-numeral analysis (IN: music.notation.roman)
 TUNING-ANALYSIS.md       tuning tables and comma analysis of the four pieces
 NOTATION-DESIGN.md       design notes for the notation DSL
 CORRESPONDENCE.md        projection correspondence/loss table (generated)
@@ -138,6 +139,8 @@ examples/motive-development.md generated development candidates compared
 examples/harmony-check.md    flawed progression vs corrected, check tables
 examples/accompaniment.md    one harmonic skeleton in eight textures, compared
 examples/form-plan.md        one motive as ternary, rondo and sonata, compared
+examples/roman-demo.factor   Roman-numeral readings and round trips
+examples/roman.md            night piece, chorale and I-V-vi-IV read as numerals
 js/factor.js                (branch factor-js) subset interpreter in JavaScript
 js/index.html               (branch factor-js) self-contained browser demo page
 js/README.md                (branch factor-js) plan and status of the JS experiment
@@ -1196,7 +1199,30 @@ resolved under the home tonic anchor in the plan's tuning.
 `examples/form-plan.md` realizes one motive as ternary, rondo
 and sonata with score, audio, harmony check and tuning
 analysis; `examples/form-plan-demo.factor` prints the section
-listings and verdicts. The source
+listings and verdicts. Roman-numeral analysis
+(`music.notation.roman`) reads a score's harmony as roles in
+its key: sonorities are sliced in written order and labelled
+by candidate matching (case, figured bass, seventh qualities,
+augmented and sus, borrowed iv/flat-VI/flat-III and the
+Neapolitan N6), with non-chord tones, missing chord tones and
+confidence reported beside every label, and an incomplete
+slice that belongs to a neighbouring chord read as part of it.
+Secondary dominants are contextual: a chromatic major or
+diminished chord becomes V/x or vii/x only when the next chord
+is its resolution target, otherwise it keeps its chromatic
+numeral. Cadences (perfect, imperfect, half, Phrygian half,
+deceptive, plagal) are read at bar level at phrase boundaries,
+and the analysis follows declared key changes or explicit key
+segments for a modulation the key signature does not state.
+The input side parses a progression string ("I V vi IV",
+"ii7 V7 I", "N6 V i", "V/V V I", beats as "I:2 V:2") into an
+accompaniment skeleton, and reading the skeleton back returns
+the numerals. The Markdown check fence shows the bar-level
+progression and cadences beside the harmony findings;
+`examples/roman.md` reads the night piece in one key and with
+its D-minor middle section stated, the BWV 244 chorale in
+D minor, and a generated I-V-vi-IV realization, and
+`examples/roman-demo.factor` prints the round trips. The source
 stays Markdown, the music stays the canonical model, and the
 projections ride along (method C: DSL source, image, audio and
 ABC out). A failing block shows its error with
