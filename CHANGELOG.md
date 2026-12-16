@@ -1,0 +1,108 @@
+# Changelog
+
+All notable changes to Factor Music Words are recorded here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-12-16
+
+First tagged release. It fixes, as one version, the state reached on
+2026-12-16: a phrase-level combinator library, a full notation DSL
+with just-intonation tuning, composition support, a composition
+editor, and Lean-verified algebra, validated end to end on complete
+pieces including the co-composed night piece 「夜の窓辺」.
+
+### Added
+
+- Core phrase model (`music`): notes as exact rational
+  `{ pitch-ratio duration-in-beats }` pairs, with `seq`, `par`, `up`,
+  `augment`, `retro` and friends.
+- Form formatters (`music.forms`): canon, rondo, ternary, binary,
+  variations, ostinato, sequence, repetition and rests.
+- Automatic factorization (`music.optimize`): factor repeated bars and
+  phrases out of a score and emit the factored program; expansion is
+  verified identical to the original events.
+- Input layers into the event model: MIDI (`music.midi`), MusicXML
+  (`music.musicxml`), ABC (`music.abc`) and SCORE/PMX (`music.scor`).
+- Notation DSL (`music.notation`): authoring words for pitches
+  (315 generated pitch words, 252 quarter-tone words), durations with
+  inheritance, chords, voices, staves and piano staff, bars with
+  pickup, tuplets, grace notes, ties, slurs and other marks, dynamics
+  and hairpins, ottava, repeats with volta endings, D.C./D.S./Coda/
+  Fine jumps, and mid-score key-signature, meter and clef changes.
+  Cross-staff voices and mid-bar clef changes are supported.
+  Lyrics, transposing instruments, part extraction with cue notes,
+  and ensemble staff grouping are modelled.
+- Just-intonation tuning: pitch as step/semitone/ratio, spelling kept
+  absolute, accidental display derived from key and bar history,
+  degree-based tuning tables under a tonic context (triadic,
+  fifth-chain, septimal and meantone variants), comma marks, and
+  anchored retuning that moves the tuning anchor at bar boundaries
+  (a dominant seventh closes 4:5:6:7 in septimal tuning).
+- Projections from the notation model: LilyPond text (including a
+  cents-annotated variant), sounding events, MusicXML (including
+  `.mxl`, round-trip verified on a public corpus of 244 files), ABC,
+  MIDI with pitch bend for exact ratios, and back to a Factor DSL
+  program (`music.notation.emit`, including factored emission with
+  parameterized transposed variants). Per-projection information
+  loss is documented in `CORRESPONDENCE.md`.
+- Notation-level form formatters (`music.notation.forms`), repeat
+  folding, and re-notation transforms: retrograde, augmentation /
+  diminution and inversion (strict and spelling variants).
+- Converters back into the notation model from event bars
+  (`music.notation.from-events`) and from MusicXML
+  (`music.notation.from-musicxml`, round-trip verified).
+- Performance layer: dynamics to velocity, hairpin interpolation,
+  accent boosts, staccato shortening, fermata stretch, pedal,
+  ornament realization (prall, mordent, turn, trill, arpeggio;
+  on-beat Baroque convention, neighbours resolved through the tuning
+  table), string programs, breath, phrase shaping, swing and
+  humanize, and a tempo map (metronome marks, rit./accel., a tempo).
+- Validation with error/warning severity and positions
+  (`validate-score`).
+- Composition support: motive development candidates, harmony and
+  just-intonation checking with Markdown check blocks, Roman-numeral
+  analysis (`music.notation.roman`, including cadence detection and
+  progression input such as `ii7 V7 I`), accompaniment/texture
+  generation from a harmonic skeleton (`music.notation.accompaniment`,
+  10 textures), and form-skeleton generation
+  (`music.notation.form-plan`: binary, ternary, rondo, sonata and
+  other plans with per-section harmonic skeletons).
+- Markdown embedding: notation, tuning-analysis and audio blocks in
+  composition notes, with FluidSynth generation-side rendering
+  (MuseScore_General) and a synth fallback.
+- Composition editor: a Muse Space version and a standalone version
+  runnable outside Muse (`composition-editor/standalone/`), with
+  phrase proposals, manual Factor DSL and ABC editing, development
+  support, audition (including a Karplus-Strong string model with
+  pedal), and score PDF/HTML output. Body-to-Space data sync
+  generates the editor's music data from Factor constants.
+- Graph book: an overview and introduction bound as a spine over an
+  evidence graph, projected to HTML, PDF and an Obsidian vault.
+- Lean verification: 55 theorems, sorry-free, covering
+  interval-algebra laws, the tuning table as a section of the
+  spelling lattice with the syntonic comma in its kernel, and
+  composition algebra (accompaniment, anchor, form/roman degrees,
+  meantone bound); plus the `factor.lean` Factor-to-Lean translator
+  (subset) with differential tests.
+- Examples, including six complete validation pieces verified
+  event-for-event against their sources, and 「夜の窓辺」, a piano
+  night piece co-composed with the tools.
+- `run-tests.sh`: runs every vocabulary suite in its own Factor
+  process (loading the vocabulary first, which `tools.test` requires),
+  counts the tests, fails on zero, and checks generated pitch words
+  and the Lean proofs. 1030 unit tests pass at this release.
+- Continuous integration (`.github/workflows/tests.yml`) running
+  `run-tests.sh` on Factor 0.100.
+
+### Known limitations
+
+- Projection-specific information loss is documented in
+  `CORRESPONDENCE.md`, which is the source of truth.
+- Accompaniment generation produces one voice; the countermelody
+  texture uses chord tones stepwise only (no non-chord tones).
+- The standalone composition editor has no authentication and
+  assumes local use; its data is not shared with the Space version.
+- Listening feel of generated audio is unverified in places.
+
+[0.1.0]: https://github.com/hengsu/factor-music-words/releases/tag/v0.1.0

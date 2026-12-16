@@ -1,5 +1,7 @@
 # Factor Music Words
 
+[![tests](https://github.com/hengsu/factor-music-words/actions/workflows/tests.yml/badge.svg)](https://github.com/hengsu/factor-music-words/actions/workflows/tests.yml)
+
 Factorで音楽を記述し、純正律で鳴らし、楽譜にするための語彙群です。
 引用（quotation）を実行すると楽譜モデルができ、そこから LilyPond・MusicXML・
 MIDI・ABC・Markdownノートなどへ投影します。
@@ -10,6 +12,8 @@ MIDI・ABC・Markdownノートなどへ投影します。
 - 設計書: [NOTATION-DESIGN.md](NOTATION-DESIGN.md)
 - 投影の対応・損失表: [CORRESPONDENCE.md](CORRESPONDENCE.md)
 - 詳細版README（従来の長い版）: [README-full.md](README-full.md)
+- CHANGELOG.md             release history
+- .github/workflows/tests.yml  CI: run-tests.sh on Factor 0.100
 - 実例: [examples/](examples/)
 
 ## 最小の例
