@@ -113,3 +113,5 @@ unit-test
 { 16/9 }
 [ 34 10 16/9 pitch boa septimal-comma-down
   septimal-comma-up ratio>> ] unit-test
+
+{ 81/80 } [ syntonic-comma ] unit-test

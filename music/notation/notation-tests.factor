@@ -419,3 +419,9 @@ must-fail-with
 [ c4 q "slash" notehead ] must-fail
 [ r q "x" notehead ] must-fail
 [ [ c4 , e4 , ] cmn-raw chord q "x" notehead ] must-fail
+
+! Duration letter values are named constants (Space sync
+! reads them); dotted words are 3/2 of the plain value.
+{ 1 1/4 1/16 }
+[ "w" duration-values at "q" duration-values at
+  "s" duration-values at ] unit-test

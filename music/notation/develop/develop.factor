@@ -42,6 +42,13 @@ TUPLE: develop-metrics penalty ji-mean-cents exact-fraction
        range-semitones range-excess mean-leap contour beats
        errors warnings ;
 
+! The penalty weights, named so the Space sync dump
+! (tools/sync-space-data.py) reads one definition. The
+! ji-mean-cents and mean-leap terms carry weight 1.
+CONSTANT: develop-penalty-coefficients
+    H{ { "range-excess" 2 } { "contour" 10 }
+       { "length" 4 } { "exact-fraction" -5 } }
+
 <PRIVATE
 
 ! --- pitch extraction ---
@@ -185,10 +192,14 @@ DEFER: (octave-reduce)
     score validate-score :> issues
     issues [ severity>> "error" = ] count :> errors
     issues [ severity>> "warning" = ] count :> warnings
-    ji excess 2 * + leap + contour 1 swap - 10 * +
-    original-beats 0 > [
-        beats original-beats / 1 - abs 4 *
-    ] [ 0 ] if + exact 5 * -
+    ji excess "range-excess" develop-penalty-coefficients at *
+    + leap +
+    contour 1 swap - "contour" develop-penalty-coefficients at *
+    + original-beats 0 > [
+        beats original-beats / 1 - abs
+        "length" develop-penalty-coefficients at *
+    ] [ 0 ] if +
+    exact "exact-fraction" develop-penalty-coefficients at * +
     ji exact range excess leap contour beats errors warnings
     develop-metrics boa score ;
 

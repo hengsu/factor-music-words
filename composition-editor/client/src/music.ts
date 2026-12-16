@@ -1,7 +1,20 @@
 // Factor 音楽体系 (factor-music-words) の cmn 記法部分集合エンジン。
 // DSL テキストが正本で、ここでは解釈・検証・和声/調律チェック・
-// 動機展開・フレーズ生成・LilyPond 出力を行う。調律表と展開の罰点式、
-// 和声 finding の分類は元の Factor 実装から移植した。
+// 動機展開・フレーズ生成・LilyPond 出力を行う。調律表・純正音程・
+// 展開の罰点係数・和声 finding の分類などの共有データは手写しせず、
+// Factor 本体から生成した generated/musicData.ts を読む
+// (tools/sync-space-data.py。再生成とドリフト検査はそちら)。
+import {
+  DEVELOP_PENALTY,
+  DURATION_BEATS,
+  EXACT_PATTERNS,
+  HARMONY_FINDING_SEVERITIES,
+  JUST_RATIOS,
+  LETTER_NAMES,
+  NATURAL_SEMI,
+  SYNTONIC_COMMA,
+  TUNING_TABLES,
+} from "./generated/musicData";
 
 export interface Pitch {
   step: number; // diatonic index, C4 = 28
@@ -44,8 +57,7 @@ export interface DslError {
   token: string;
 }
 
-const LETTERS = ["c", "d", "e", "f", "g", "a", "b"];
-const NATURAL_SEMI = [0, 2, 4, 5, 7, 9, 11];
+const LETTERS = LETTER_NAMES;
 
 export function naturalSemi(step: number): number {
   const oct = Math.floor(step / 7);
@@ -86,13 +98,7 @@ export function parsePitchToken(tok: string): Pitch | null {
   return { step, semi: naturalSemi(step) + alter };
 }
 
-export const DUR_BEATS: Record<string, number> = {
-  w: 4,
-  h: 2,
-  q: 1,
-  e: 0.5,
-  s: 0.25,
-};
+export const DUR_BEATS: Record<string, number> = DURATION_BEATS;
 
 export function durBeats(tok: string): number | null {
   // 基本音価 w/h/q/e/s + 付点。ABC記譜法の連符・分数音価を取り込むため
@@ -157,76 +163,22 @@ export function beatsToDurTok(beats: number): string {
 
 type TuningTable = Map<string, number>;
 
-function placeInOctave(ratio: number, dsemiMod: number): number {
-  const cents = 1200 * Math.log2(ratio);
-  const k = Math.round((dsemiMod * 100 - cents) / 1200);
-  return ratio * Math.pow(2, k);
-}
-
-function buildTuning(
-  naturals: number[],
-  overrides: Record<string, number>,
-): TuningTable {
-  const table: TuningTable = new Map();
-  const chromatic = 25 / 24;
-  for (let dstep = 0; dstep < 7; dstep++) {
-    for (let alter = -2; alter <= 2; alter++) {
-      const dsemiMod =
-        (((NATURAL_SEMI[dstep] ?? 0) + alter) % 12 + 12) % 12;
-      const ratio = placeInOctave(
-        (naturals[dstep] ?? 1) * Math.pow(chromatic, alter),
-        dsemiMod,
-      );
-      table.set(`${dstep},${dsemiMod}`, ratio);
-    }
-  }
-  for (const [k, v] of Object.entries(overrides)) table.set(k, v);
-  return table;
-}
-
-const COMMON_OVERRIDES: Record<string, number> = {
-  "1,1": 16 / 15,
-  "3,6": 45 / 32,
-  "4,6": 64 / 45,
-  "5,8": 8 / 5,
-};
-const TRIADIC_NATURALS = [1, 10 / 9, 5 / 4, 4 / 3, 3 / 2, 5 / 3, 15 / 8];
-
-function meantoneTuning(): TuningTable {
-  const fifth = 643 / 430;
-  const naturalFifths = [0, 2, 4, -1, 1, 3, 5];
-  const table: TuningTable = new Map();
-  for (let dstep = 0; dstep < 7; dstep++) {
-    for (let alter = -2; alter <= 2; alter++) {
-      const dsemiMod =
-        (((NATURAL_SEMI[dstep] ?? 0) + alter) % 12 + 12) % 12;
-      const q = (naturalFifths[dstep] ?? 0) + alter * 7;
-      table.set(
-        `${dstep},${dsemiMod}`,
-        placeInOctave(Math.pow(fifth, q), dsemiMod),
-      );
-    }
-  }
-  return table;
-}
-
-export const TUNING_NAMES = ["septimal", "triadic", "fifth-chain", "meantone"] as const;
-
-const TUNINGS: Record<string, TuningTable> = {
-  triadic: buildTuning(TRIADIC_NATURALS, { ...COMMON_OVERRIDES, "6,10": 7 / 4 }),
-  "fifth-chain": buildTuning(
-    [1, 9 / 8, 5 / 4, 4 / 3, 3 / 2, 27 / 16, 15 / 8],
-    COMMON_OVERRIDES,
+// 表示順は Space 側の選択 (既定の septimal を先頭に)。表そのものは
+// 生成データが正本で、新しい表が本体に増えたら末尾に付く。
+const TUNING_DISPLAY_ORDER = ["septimal", "triadic", "fifth-chain", "meantone"];
+export const TUNING_NAMES: readonly string[] = [
+  ...TUNING_DISPLAY_ORDER.filter((name) => name in TUNING_TABLES),
+  ...Object.keys(TUNING_TABLES).filter(
+    (name) => !TUNING_DISPLAY_ORDER.includes(name),
   ),
-  septimal: buildTuning(TRIADIC_NATURALS, {
-    ...COMMON_OVERRIDES,
-    "2,3": 7 / 6,
-    "3,6": 7 / 5,
-    "4,6": 10 / 7,
-    "6,10": 7 / 4,
-  }),
-  meantone: meantoneTuning(),
-};
+];
+
+const TUNINGS: Record<string, TuningTable> = Object.fromEntries(
+  Object.entries(TUNING_TABLES).map(([name, table]) => [
+    name,
+    new Map(Object.entries(table)),
+  ]),
+);
 
 export function ratioFor(p: Pitch, tonic: Pitch, tuning: string): number {
   const table = TUNINGS[tuning] ?? TUNINGS["septimal"];
@@ -1068,11 +1020,6 @@ function sonorities(score: Score): Sonority[] {
   return out;
 }
 
-const JUST_RATIOS = [
-  1, 16 / 15, 10 / 9, 9 / 8, 6 / 5, 5 / 4, 4 / 3, 7 / 5, 10 / 7, 3 / 2,
-  8 / 5, 5 / 3, 7 / 4, 15 / 8,
-];
-
 // deviation in cents from the nearest just ratio (pitch-class interval)
 function justDeviation(ratio: number): number {
   let pc = ratio;
@@ -1086,10 +1033,12 @@ function justDeviation(ratio: number): number {
   return best;
 }
 
-const TEMPLATES: { name: string; ratios: number[] }[] = [
-  { name: "長三和音", ratios: [1, 5 / 4, 3 / 2] },
-  { name: "短三和音", ratios: [1, 6 / 5, 3 / 2] },
-  { name: "セプティマル七和音", ratios: [1, 5 / 4, 3 / 2, 7 / 4] },
+// 本体の exact-patterns (長・短三和音、セプティマル七和音) が正本。
+// 短七・減・増は Space 側の拡張で、本体にはない。
+const TEMPLATES: { name: string; ratios: readonly number[] }[] = [
+  { name: "長三和音", ratios: EXACT_PATTERNS["major-triad"] ?? [] },
+  { name: "短三和音", ratios: EXACT_PATTERNS["minor-triad"] ?? [] },
+  { name: "セプティマル七和音", ratios: EXACT_PATTERNS["septimal-seventh"] ?? [] },
   { name: "短七和音", ratios: [1, 6 / 5, 3 / 2, 7 / 4] },
   { name: "減三和音", ratios: [1, 6 / 5, 7 / 5] },
   { name: "増三和音", ratios: [1, 5 / 4, 25 / 16] },
@@ -1192,6 +1141,10 @@ function representative(voice: Voice, low: boolean): { note: NoteEv; pitch: Pitc
   return out;
 }
 
+function severityOf(kind: string): Finding["severity"] {
+  return HARMONY_FINDING_SEVERITIES[kind] ?? "warning";
+}
+
 export function harmonyCheck(score: Score): Finding[] {
   const findings: Finding[] = [];
   const voices: Voice[] = [];
@@ -1222,19 +1175,20 @@ export function harmonyCheck(score: Score): Finding[] {
         if (!similar) continue;
         if (intPrev === 7 && intCur === 7 && spacingCur <= 19)
           findings.push({
-            kind: "parallel-fifth", severity: "error",
+            kind: "parallel-fifth", severity: severityOf("parallel-fifth"),
             bar: cur.x.note.bar, beat: cur.x.note.beatInBar,
             message: `平行五度: ${pitchName(prev.x.pitch)}/${pitchName(prev.y.pitch)} → ${pitchName(cur.x.pitch)}/${pitchName(cur.y.pitch)}`,
           });
         else if (intPrev === 0 && intCur === 0 && spacingCur <= 12)
           findings.push({
-            kind: "parallel-octave", severity: "error",
+            kind: "parallel-octave", severity: severityOf("parallel-octave"),
             bar: cur.x.note.bar, beat: cur.x.note.beatInBar,
             message: `平行八度: ${pitchName(prev.x.pitch)}/${pitchName(prev.y.pitch)} → ${pitchName(cur.x.pitch)}/${pitchName(cur.y.pitch)}`,
           });
         else if (a === 0 && b === reps.length - 1 && (intCur === 7 || intCur === 0) && Math.abs(moveA) > 2)
           findings.push({
-            kind: "direct-perfect", severity: "warning",
+            kind: intCur === 7 ? "direct-fifth" : "direct-octave",
+            severity: severityOf(intCur === 7 ? "direct-fifth" : "direct-octave"),
             bar: cur.x.note.bar, beat: cur.x.note.beatInBar,
             message: `直行${intCur === 7 ? "五度" : "八度"} (外声): ${pitchName(cur.x.pitch)}/${pitchName(cur.y.pitch)}`,
           });
@@ -1257,7 +1211,7 @@ export function harmonyCheck(score: Score): Finding[] {
           (Math.abs(dSemi) === 3 && Math.abs(dStep) === 1)
         )
           findings.push({
-            kind: "augmented-melodic", severity: "warning",
+            kind: "augmented-melodic", severity: severityOf("augmented-melodic"),
             bar: next.note.bar, beat: next.note.beatInBar,
             message: `増音程の旋律進行: ${pitchName(cur.pitch)} → ${pitchName(next.pitch)}`,
           });
@@ -1272,7 +1226,7 @@ export function harmonyCheck(score: Score): Finding[] {
             const resolve = next.pitch.semi - cur.pitch.semi;
             if (!(resolve === -1 || resolve === -2))
               findings.push({
-                kind: "unresolved-seventh", severity: "warning",
+                kind: "unresolved-seventh", severity: severityOf("unresolved-seventh"),
                 bar: cur.note.bar, beat: cur.note.beatInBar,
                 message: `七度 ${pitchName(cur.pitch)} (バス ${pitchName(bassAt.pitch)} に対して) が下行二度で解決しません`,
               });
@@ -1290,7 +1244,7 @@ export function harmonyCheck(score: Score): Finding[] {
     if (templateDeviation(pcs).exact) continue;
     let remedy: string | null = null;
     for (let i = 0; i < ratios.length && !remedy; i++) {
-      for (const dir of [81 / 80, 80 / 81]) {
+      for (const dir of [SYNTONIC_COMMA, 1 / SYNTONIC_COMMA]) {
         const adjusted = ratios.map((r, j) => (j === i ? r * dir : r));
         if (templateDeviation(pitchClasses(adjusted)).exact) {
           const p = s.pitches[i];
@@ -1301,7 +1255,7 @@ export function harmonyCheck(score: Score): Finding[] {
     }
     if (remedy)
       findings.push({
-        kind: "comma-placement", severity: "info",
+        kind: "comma-placement", severity: severityOf("comma-placement"),
         bar: s.bar, beat: s.beat,
         message: `コンマ配置: ${remedy}`,
       });
@@ -1372,7 +1326,7 @@ function metricsFor(
 ): DevelopMetrics {
   const origPitches = melodyPitches(original);
   const candPitches = melodyPitches(candidate);
-  const triadPcs = [1, 5 / 4, 3 / 2];
+  const triadPcs = EXACT_PATTERNS["major-triad"] ?? [1];
   let weightedDev = 0;
   let totalBeats = 0;
   let exactBeats = 0;
@@ -1409,11 +1363,11 @@ function metricsFor(
   const origBeats = voiceBeats(original) || 1;
   const penalty =
     jiMean +
-    2 * rangeExcess +
+    DEVELOP_PENALTY.rangeExcess * rangeExcess +
     meanLeap +
-    10 * (1 - contour) +
-    4 * Math.abs(beats / origBeats - 1) -
-    5 * exactFraction;
+    DEVELOP_PENALTY.contour * (1 - contour) +
+    DEVELOP_PENALTY.length * Math.abs(beats / origBeats - 1) +
+    DEVELOP_PENALTY.exactFraction * exactFraction;
   return {
     penalty,
     jiMeanCents: jiMean,

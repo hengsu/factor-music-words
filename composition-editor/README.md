@@ -41,6 +41,27 @@ README・アイコンで、保存済みプロジェクト等の個人データ (
 bun tools/generate-source-archive.mjs   # node でも可
 ```
 
+## 本体 (Factor) との同期
+
+調律表・純正音程表・正確な和音パターン・展開の罰点係数・和声
+finding の種別と重大度・音価・綴り定数は、Factor 本体
+(`music/notation/` の各語彙) が正本です。`client/src/music.ts` は
+手写しせず、本体から生成した `client/src/generated/musicData.ts`
+を読みます。
+
+```sh
+python3 tools/sync-space-data.py           # リポジトリルートで再生成
+python3 tools/sync-space-data.py --check   # ドリフトがあれば失敗
+```
+
+生成は Factor を実際に実行して定数をダンプするので、本体側の
+定数を変えたら再生成し、`client/src/sourceArchive.ts` も
+再生成してください (`run-tests.sh` がドリフトを検出します)。
+同期対象はデータのみで、パーサ・和声チェック・展開の手口などの
+アルゴリズムは移植版のままです。既定の調律が septimal であること、
+調律表の表示順、短七・減・増三和音のテンプレートは Space 側の
+選択・拡張で、本体にはありません。
+
 ## Muse の外で動かす (standalone)
 
 `standalone/` に、Space 基盤 (`@hatch/space-sdk`) なしで動く外部実行版が

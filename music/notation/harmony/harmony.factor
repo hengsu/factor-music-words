@@ -50,7 +50,27 @@ IN: music.notation.harmony
 TUPLE: harmony-finding kind severity bar beat voices
        pitches message ;
 
+! Every finding kind and its severity, named here so the
+! checkers below and the Space sync dump
+! (tools/sync-space-data.py) read one definition.
+CONSTANT: harmony-finding-severities
+    H{ { "parallel-fifth" "error" }
+       { "parallel-octave" "error" }
+       { "direct-fifth" "warning" }
+       { "direct-octave" "warning" }
+       { "voice-crossing" "warning" }
+       { "spacing-gap" "info" }
+       { "voice-overlap" "warning" }
+       { "unresolved-leading-tone" "warning" }
+       { "unresolved-seventh" "warning" }
+       { "augmented-melodic" "warning" }
+       { "comma-placement" "info" } }
+
 <PRIVATE
+
+:: (severity-of) ( kind -- severity )
+    kind harmony-finding-severities at
+    dup [ "unknown harmony finding kind" throw ] unless ;
 
 ! One sounding written pitch: onset/end in beats from the
 ! score start, ratio the concert ratio (transposition
@@ -294,7 +314,7 @@ TUPLE: slice onset end by-voice ;
     q q' (motion) :> mq
     before same? and
     mp 0 = not and mq 0 = not and mp mq = and [
-        "parallel-" after append "error"
+        "parallel-" after append dup (severity-of)
         curr j (slice-segment)
         i j 2array p' q' 2array
         after { p q } (pitch-names)
@@ -317,7 +337,7 @@ TUPLE: slice onset end by-voice ;
         after changed? and
         mp 0 = not and mq 0 = not and mp mq = and
         p' semi>> p semi>> - abs 2 > and [
-            "direct-" after append "warning"
+            "direct-" after append dup (severity-of)
             curr j (slice-segment)
             i j 2array p' q' 2array
             after { p q } (pitch-names)
@@ -349,7 +369,7 @@ TUPLE: slice onset end by-voice ;
             upper empty? lower empty? or [ { } ] [
                 V{ } clone :> found
                 upper first semi>> lower last semi>> < [
-                    "voice-crossing" "warning"
+                    "voice-crossing" dup (severity-of)
                     slice j (slice-segment)
                     i j 2array
                     upper first lower last 2array
@@ -361,7 +381,7 @@ TUPLE: slice onset end by-voice ;
                 j voices 1 - < 
                 upper first semi>> lower last semi>> -
                 12 > and [
-                    "spacing-gap" "info"
+                    "spacing-gap" dup (severity-of)
                     slice j (slice-segment)
                     i j 2array
                     upper first lower last 2array
@@ -380,7 +400,7 @@ TUPLE: slice onset end by-voice ;
             6 tuple nth :> q 7 tuple nth :> q'
             0 tuple nth :> ii 1 tuple nth :> jj
             p' semi>> q semi>> < q' semi>> p semi>> > or [
-                "voice-overlap" "warning"
+                "voice-overlap" dup (severity-of)
                 curr jj (slice-segment)
                 ii jj 2array p' q' 2array
                 { p q } (pitch-names)
@@ -423,7 +443,7 @@ TUPLE: slice onset end by-voice ;
     step (contiguous?) [
         step first2 :> next :> segment
         segment pitch>> next pitch>> (augmented?) [
-            "augmented-melodic" "warning" next
+            "augmented-melodic" dup (severity-of) next
             voice 1array
             segment pitch>> next pitch>> 2array
             segment pitch>> (pitch-name)
@@ -460,7 +480,7 @@ TUPLE: slice onset end by-voice ;
         next pitch>> step>> pitch step>> 1 + =
         next pitch>> semi>> pitch semi>> 1 + = and not
         and [
-            "unresolved-leading-tone" "warning" segment
+            "unresolved-leading-tone" dup (severity-of) segment
             voice 1array pitch 1array
             pitch (pitch-name) tonic (pitch-name)
             "leading tone %s does not resolve up to %s"
@@ -481,7 +501,7 @@ TUPLE: slice onset end by-voice ;
             pitch semi>> bass pitch>> semi>> > and
         ] [ f ] if
         next pitch>> step>> pitch step>> 1 - = not and [
-            "unresolved-seventh" "warning" segment
+            "unresolved-seventh" dup (severity-of) segment
             voice 1array pitch 1array
             pitch (pitch-name)
             "chordal seventh %s does not resolve down by step"
@@ -552,7 +572,7 @@ DEFER: (octave-reduce)
         [ active (comma-fix) ] [ f ] if
     ] map sift
     [ first2 :> direction :> segment
-      "comma-placement" "info" segment
+      "comma-placement" dup (severity-of) segment
       segment voice>> 1array
       segment pitch>> 1array
       segment pitch>> (pitch-name) direction

@@ -188,3 +188,11 @@ unit-test
 
 { "parallel-fifth" 1 2 { 0 2 } }
 [ first-finding-check ] unit-test
+
+! The severity table is the single definition the checkers
+! and the Space sync dump read.
+{ "error" "warning" "info" 11 }
+[ "parallel-fifth" harmony-finding-severities at
+  "direct-octave" harmony-finding-severities at
+  "comma-placement" harmony-finding-severities at
+  harmony-finding-severities assoc-size ] unit-test

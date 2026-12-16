@@ -346,3 +346,9 @@ must-fail
 [ [ c4 q 1/4 56 metronome , d4 q , ] voice one-voice-score
   "septimal" score-retune score-voices first voice-events
   events-marks first value>> ] unit-test
+
+! Just intervals and exact patterns are public constants
+! (Space sync reads them).
+{ 15 { 1 5/4 3/2 7/4 } }
+[ just-intervals length
+  "septimal-seventh" exact-patterns at ] unit-test

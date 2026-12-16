@@ -339,15 +339,16 @@ PRIVATE>
 
 ! --- deviation from just intervals ---
 
-<PRIVATE
-
 ! The just intervals a pairwise interval is measured
 ! against: the 5-limit chromatic set plus the septimal
 ! 7/6, 7/5 and 7/4, so a harmonic seventh is just here,
-! not 31 cents flat of 9/5.
+! not 31 cents flat of 9/5. Public: the Space sync dump
+! (tools/sync-space-data.py) reads it from here.
 CONSTANT: just-intervals
     { 1 16/15 10/9 9/8 7/6 6/5 5/4 4/3 7/5 3/2 8/5 5/3
       7/4 9/5 15/8 }
+
+<PRIVATE
 
 ! Cents from the nearest just interval, absolute.
 :: (interval-deviation) ( interval -- cents )
@@ -385,7 +386,7 @@ PRIVATE>
 
 ! comma-units: cents expressed in syntonic commas (81/80,
 ! 21.506 cents), the unit comma placement is argued in.
-: comma-units ( cents -- x ) 81/80 ratio-cents / ;
+: comma-units ( cents -- x ) syntonic-comma ratio-cents / ;
 
 ! --- exact triads and septimal sevenths ---
 
@@ -409,18 +410,27 @@ PRIVATE>
 
 PRIVATE>
 
+! The exact sonority patterns, by name: pitch-class ratios
+! from a candidate root. Public for the Space sync dump.
+CONSTANT: exact-patterns
+    H{ { "major-triad" { 1 5/4 3/2 } }
+       { "minor-triad" { 1 6/5 3/2 } }
+       { "septimal-seventh" { 1 5/4 3/2 7/4 } } }
+
 ! exact-triad?: exactly three pitch classes forming a just
-! major {1, 5/4, 3/2} or minor {1, 6/5, 3/2} triad under
-! some rotation (inversions count).
-: exact-triad? ( sonority -- ? )
-    [ { 1 5/4 3/2 } (matches-pattern?) ]
-    [ { 1 6/5 3/2 } (matches-pattern?) ] bi or ;
+! major or minor triad under some rotation (inversions
+! count).
+:: exact-triad? ( sonority -- ? )
+    sonority "major-triad" exact-patterns at (matches-pattern?)
+    sonority "minor-triad" exact-patterns at (matches-pattern?)
+    or ;
 
 ! exact-septimal-seventh?: exactly four pitch classes
-! forming the harmonic seventh chord {1, 5/4, 3/2, 7/4}
-! (4:5:6:7) under some rotation.
-: exact-septimal-seventh? ( sonority -- ? )
-    { 1 5/4 3/2 7/4 } (matches-pattern?) ;
+! forming the harmonic seventh chord (4:5:6:7) under some
+! rotation.
+:: exact-septimal-seventh? ( sonority -- ? )
+    sonority "septimal-seventh" exact-patterns at
+    (matches-pattern?) ;
 
 ! --- per-table analysis ---
 

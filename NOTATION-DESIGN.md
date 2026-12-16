@@ -79,6 +79,16 @@ c4 e. tenuto ,
   なく MIDI 演奏層の仕事で（§10）、発音射影自体は記譜どおりの
   音高と拍だけを決定的に返す。
 
+- 作曲エディタ Space（`composition-editor/`）は本体の移植版だが、
+  共有データ（調律表・純正音程表・正確な和音パターン・展開の
+  罰点係数・和声 finding の種別と重大度・音価・綴り定数）は
+  手写ししない。本体側に公開定数として置き、
+  `tools/sync-space-data.py` が Factor を実行してダンプし、
+  `composition-editor/client/src/generated/musicData.ts` を生成する
+  一方向同期である。`run-tests.sh` が `--check` でドリフトを検出する。
+  アルゴリズム自体（パーサ・チェック・展開の手口）は移植のままで、
+  同期対象はデータに限る。
+
 検証済みの例（タイとテヌートの射影差）：
 
 ```text

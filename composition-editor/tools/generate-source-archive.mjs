@@ -35,6 +35,7 @@ const FILE_PATHS = [
   "client/src/globals.d.ts",
   "client/src/main.tsx",
   "client/src/music.ts",
+  "client/src/generated/musicData.ts",
   "client/src/nightPiece.ts",
   "client/src/notation.ts",
   "client/src/sourceExport.ts",

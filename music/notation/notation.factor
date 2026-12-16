@@ -48,17 +48,34 @@ IN: music.notation
 
 PRIVATE>
 
-! Durations are fractions of a whole note.
-: w ( event -- event' ) 1 (set-duration) ;
-: h ( event -- event' ) 1/2 (set-duration) ;
-: q ( event -- event' ) 1/4 (set-duration) ;
-: e ( event -- event' ) 1/8 (set-duration) ;
-: s ( event -- event' ) 1/16 (set-duration) ;
-: w. ( event -- event' ) 3/2 (set-duration) ;
-: h. ( event -- event' ) 3/4 (set-duration) ;
-: q. ( event -- event' ) 3/8 (set-duration) ;
-: e. ( event -- event' ) 3/16 (set-duration) ;
-: s. ( event -- event' ) 3/32 (set-duration) ;
+! Durations are fractions of a whole note. The letter
+! values are named here so the Space sync dump
+! (tools/sync-space-data.py) reads one definition; dotted
+! words are 3/2 of the plain value.
+CONSTANT: duration-values
+    H{ { "w" 1 } { "h" 1/2 } { "q" 1/4 }
+       { "e" 1/8 } { "s" 1/16 } }
+
+<PRIVATE
+
+:: (duration-word) ( event name -- event' )
+    event name duration-values at (set-duration) ;
+
+:: (dotted-duration-word) ( event name -- event' )
+    event name duration-values at 3/2 * (set-duration) ;
+
+PRIVATE>
+
+: w ( event -- event' ) "w" (duration-word) ;
+: h ( event -- event' ) "h" (duration-word) ;
+: q ( event -- event' ) "q" (duration-word) ;
+: e ( event -- event' ) "e" (duration-word) ;
+: s ( event -- event' ) "s" (duration-word) ;
+: w. ( event -- event' ) "w" (dotted-duration-word) ;
+: h. ( event -- event' ) "h" (dotted-duration-word) ;
+: q. ( event -- event' ) "q" (dotted-duration-word) ;
+: e. ( event -- event' ) "e" (dotted-duration-word) ;
+: s. ( event -- event' ) "s" (dotted-duration-word) ;
 
 ! dur sets an arbitrary duration (fraction of a whole note)
 ! for values the letter words do not cover, e.g. a 32nd:

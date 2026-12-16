@@ -261,11 +261,17 @@ PRIVATE>
     ] with-tonic :> ratio
     dstep dsemi ratio interval boa ;
 
+! The syntonic comma: the gap between the fifth-chain and
+! triadic placements of a degree (9/8 against 10/9). Named
+! here so other vocabularies (and the Space sync dump,
+! tools/sync-space-data.py) read one definition.
+CONSTANT: syntonic-comma 81/80
+
 ! Comma adjustments change only the ratio, not the spelling.
 :: comma-up ( p -- pitch' )
-    p step>> p semi>> p ratio>> 81/80 * pitch boa ;
+    p step>> p semi>> p ratio>> syntonic-comma * pitch boa ;
 :: comma-down ( p -- pitch' )
-    p step>> p semi>> p ratio>> 80/81 * pitch boa ;
+    p step>> p semi>> p ratio>> syntonic-comma / pitch boa ;
 
 ! The septimal comma 64/63 (27.26 cents) is the gap between
 ! the harmonic seventh 7/4 and the Pythagorean minor

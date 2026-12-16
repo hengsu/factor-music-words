@@ -111,3 +111,10 @@ unit-test
 { t }
 [ [ [ r q , ] voice motive-candidates ]
   [ drop t ] recover ] unit-test
+
+! Penalty weights are named constants (Space sync reads them).
+{ 2 10 4 -5 }
+[ "range-excess" develop-penalty-coefficients at
+  "contour" develop-penalty-coefficients at
+  "length" develop-penalty-coefficients at
+  "exact-fraction" develop-penalty-coefficients at ] unit-test

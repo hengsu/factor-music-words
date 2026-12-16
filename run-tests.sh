@@ -113,6 +113,16 @@ if command -v python3 >/dev/null 2>&1 && [ -f tools/correspondence.py ]; then
     fi
 fi
 
+# The composition-editor Space's shared music data must match
+# the Factor vocabularies it is generated from.
+if command -v python3 >/dev/null 2>&1 && [ -f tools/sync-space-data.py ]; then
+    if python3 tools/sync-space-data.py --check; then
+        :
+    else
+        failed=$((failed + 1))
+    fi
+fi
+
 # Lean proofs: each file must check with no sorryAx and at least
 # one audited theorem (zero "depends on axioms" lines means the
 # axiom audit silently did not run).  TuningTable imports
