@@ -15,6 +15,7 @@ MIDI・ABC・Markdownノートなどへ投影します。
 - 詳細版README（従来の長い版）: [README-full.md](README-full.md)
 - CHANGELOG.md             release history
 - .github/workflows/tests.yml  CI: run-tests.sh on Factor 0.100
+- 音楽理論の背景: [Open Music Theory Version 2 (OMT2)](https://viva.pressbooks.pub/openmusictheorycopy/about/) — ローマ数字分析・形式・和声の用語の参照先
 - 実例: [examples/](examples/)
 
 ## 最小の例
