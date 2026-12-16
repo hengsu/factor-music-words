@@ -1,0 +1,102 @@
+{
+ "commit": "ae0288771561cc1803fd78624dd94974b62b37f7",
+ "pages": [
+  {
+   "id": "ov-what",
+   "part": "概要",
+   "path": "vault/00-ov-what.md",
+   "title": "これは何か"
+  },
+  {
+   "id": "ov-arch",
+   "part": "概要",
+   "path": "vault/01-ov-arch.md",
+   "title": "構造：モデルと射影"
+  },
+  {
+   "id": "ov-ji",
+   "part": "概要",
+   "path": "vault/02-ov-ji.md",
+   "title": "純正律の模型"
+  },
+  {
+   "id": "ov-compose",
+   "part": "概要",
+   "path": "vault/03-ov-compose.md",
+   "title": "作曲支援"
+  },
+  {
+   "id": "ov-space",
+   "part": "概要",
+   "path": "vault/04-ov-space.md",
+   "title": "Space と外部実行版"
+  },
+  {
+   "id": "ov-verify",
+   "part": "概要",
+   "path": "vault/05-ov-verify.md",
+   "title": "検証の作法"
+  },
+  {
+   "id": "in-first",
+   "part": "入門",
+   "path": "vault/06-in-first.md",
+   "title": "最初の音"
+  },
+  {
+   "id": "in-chord",
+   "part": "入門",
+   "path": "vault/07-in-chord.md",
+   "title": "和音と声部"
+  },
+  {
+   "id": "in-tuning",
+   "part": "入門",
+   "path": "vault/08-in-tuning.md",
+   "title": "調律を聞き分ける"
+  },
+  {
+   "id": "in-accomp",
+   "part": "入門",
+   "path": "vault/09-in-accomp.md",
+   "title": "ローマ数字から伴奏へ"
+  },
+  {
+   "id": "in-form",
+   "part": "入門",
+   "path": "vault/10-in-form.md",
+   "title": "形式に流し込む"
+  },
+  {
+   "id": "in-check",
+   "part": "入門",
+   "path": "vault/11-in-check.md",
+   "title": "展開とチェック"
+  },
+  {
+   "id": "in-export",
+   "part": "入門",
+   "path": "vault/12-in-export.md",
+   "title": "書き出しとノート"
+  },
+  {
+   "id": "in-space",
+   "part": "入門",
+   "path": "vault/13-in-space.md",
+   "title": "Space で作る"
+  },
+  {
+   "id": "deep-graph",
+   "part": "深部",
+   "path": "vault/14-deep-graph.md",
+   "title": "この本のグラフ"
+  }
+ ],
+ "stats": {
+  "edges": 50,
+  "lean": 55,
+  "tests": 847,
+  "units": 984
+ },
+ "title": "factor-music-words グラフブック"
+}
