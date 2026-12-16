@@ -5,6 +5,7 @@
 Factorで音楽を記述し、純正律で鳴らし、楽譜にするための語彙群です。
 引用（quotation）を実行すると楽譜モデルができ、そこから LilyPond・MusicXML・
 MIDI・ABC・Markdownノートなどへ投影します。
+開発には Muse（MetaのパーソナルAIエージェント）を使っています。
 
 ## まず読む
 
