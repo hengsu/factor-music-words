@@ -1,0 +1,45 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# The test suite is developed and verified against Factor 0.100;
+# pin CI to the same release so a Factor upgrade is a deliberate,
+# separately verified step rather than a surprise.
+env:
+  FACTOR_VERSION: "0.100"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Factor ${{ env.FACTOR_VERSION }}
+        id: cache-factor
+        uses: actions/cache@v4
+        with:
+          path: ~/factor
+          key: factor-${{ env.FACTOR_VERSION }}-linux-x86-64
+
+      - name: Download Factor ${{ env.FACTOR_VERSION }}
+        if: steps.cache-factor.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/factor
+          curl -fsSL \
+            "https://downloads.factorcode.org/releases/${FACTOR_VERSION}/factor-linux-x86-64-${FACTOR_VERSION}.tar.gz" \
+            -o /tmp/factor.tar.gz
+          tar -xzf /tmp/factor.tar.gz -C ~/factor --strip-components=1
+
+      - name: Show Factor version
+        run: ~/factor/factor --version
+
+      # run-tests.sh loads each vocabulary before testing it (Factor's
+      # tools.test silently runs nothing for unloaded vocabularies),
+      # counts the tests, and fails if a suite runs zero. The Lean
+      # proof check is skipped when no lean executable is present.
+      - name: Run test suites
+        run: FACTOR_BIN="$HOME/factor/factor" ./run-tests.sh
