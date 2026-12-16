@@ -86,6 +86,7 @@ music/notation/parts/        part extraction (IN: music.notation.parts)
 music/notation/develop/      motive development candidates (IN: music.notation.develop)
 music/notation/harmony/      voice-leading / JI checking (IN: music.notation.harmony)
 music/notation/accompaniment/ accompaniment/texture generation (IN: music.notation.accompaniment)
+music/notation/form-plan/   form skeleton generation (IN: music.notation.form-plan)
 TUNING-ANALYSIS.md       tuning tables and comma analysis of the four pieces
 NOTATION-DESIGN.md       design notes for the notation DSL
 CORRESPONDENCE.md        projection correspondence/loss table (generated)
@@ -136,6 +137,7 @@ examples/composition-notebook.md revision loop: motive variants compared
 examples/motive-development.md generated development candidates compared
 examples/harmony-check.md    flawed progression vs corrected, check tables
 examples/accompaniment.md    one harmonic skeleton in eight textures, compared
+examples/form-plan.md        one motive as ternary, rondo and sonata, compared
 js/factor.js                (branch factor-js) subset interpreter in JavaScript
 js/index.html               (branch factor-js) self-contained browser demo page
 js/README.md                (branch factor-js) plan and status of the JS experiment
@@ -1177,7 +1179,24 @@ comma placement unless the anchored? option re-anchors each
 chord at its root. `examples/accompaniment.md` compares eight
 textures over one F-major skeleton with score, audio, harmony
 check and tuning analysis; `examples/accompaniment-demo.factor`
-prints the same verdicts for all ten textures. The source
+prints the same verdicts for all ten textures. Form skeleton
+generation (`music.notation.form-plan`) sits one level above:
+a plan is sections with roles, bar allocations, key relations
+to the home key (I/V/vi/IV, parallel, relative, neapolitan),
+cadence types (perfect, half, deceptive, plagal) and phrase
+labels, built by constructors for binary, rounded binary,
+ternary, rondo, sonata, minuet-trio/scherzo, variations,
+sentence and period forms, from section bar counts or a total.
+Each section carries a harmonic skeleton (one chord per bar,
+the cadence pair last) that feeds the accompaniment textures,
+and sections fill with a home-key motive transposed strictly
+or diatonically to the section key; `plan-realize` returns a
+grand-staff score with key changes, rehearsal marks and tempo,
+resolved under the home tonic anchor in the plan's tuning.
+`examples/form-plan.md` realizes one motive as ternary, rondo
+and sonata with score, audio, harmony check and tuning
+analysis; `examples/form-plan-demo.factor` prints the section
+listings and verdicts. The source
 stays Markdown, the music stays the canonical model, and the
 projections ride along (method C: DSL source, image, audio and
 ABC out). A failing block shows its error with

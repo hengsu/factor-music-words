@@ -129,7 +129,7 @@ USING: accessors arrays assocs hashtables io kernel make
        music.notation music.notation.abc
        music.notation.analysis music.notation.lilypond
        music.notation.accompaniment music.notation.develop
-       music.notation.forms
+       music.notation.form-plan music.notation.forms
        music.notation.harmony
        music.notation.midi
        music.notation.model
