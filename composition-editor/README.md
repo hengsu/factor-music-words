@@ -41,13 +41,48 @@ README・アイコンで、保存済みプロジェクト等の個人データ (
 bun tools/generate-source-archive.mjs   # node でも可
 ```
 
-## 開発・再現について
+## Muse の外で動かす (standalone)
 
-このコードは Muse の Web アーティファクト基盤 (`@hatch/space-sdk`) の上で
-動く前提です。`package.json` の `@hatch/space-sdk` は基盤側のローカル配布物
-(`file:/opt/hatch/...`) を指しているため、Muse の外でそのまま
-`bun install` しても解決できません。Muse 上で Space として開くか、
-SDK 部分を差し替えてください。その他の依存は React / TanStack Query /
+`standalone/` に、Space 基盤 (`@hatch/space-sdk`) なしで動く外部実行版が
+あります。Space 版のソース (`client/`、`server/`) は無変更で再利用し、
+SDK 依存だけをビルド時の互換層で差し替えます。
+
+```sh
+cd composition-editor/standalone
+bun install     # 公開パッケージのみ。/opt 配下の配布物は不要
+bun run build   # dist/ に main.js / theme.css / index.html を生成
+bun run start   # http://localhost:3000
+```
+
+- ポートは環境変数 `PORT`、データファイルは `DATA_FILE` で変更できます。
+  既定の保存先は `standalone/data/composition-editor.db` (SQLite) です。
+- サーバーは `Bun.serve` + `bun:sqlite` で、Space 版と同じアクション
+  (`listProjects` / `getProject` / `createProject` / `saveProject` /
+  `deleteProject` / `seedNightPiece` / `exportSource`) を
+  `POST /actions` の `{action, args}` 形式で受けます。初回は「夜の窓辺」が
+  自動で読み込まれます。
+- 互換層は `standalone/src/shims/` (SafeAreaTopScrim、createActionClient、
+  QueryClient、actionFields) と `standalone/build.mjs` のモジュール解決
+  差し替えです。音楽エンジン (`music.ts` / `abc.ts` / `notation.ts` /
+  `audio.ts`) はもともと SDK 非依存です。
+
+Space 版との差・制限:
+
+- 認証はありません。ローカルまたは信頼できるネットワーク内での利用を
+  前提とし、公開サーバーにそのまま置かないでください。
+- `actionFields` の入力属性ヒント (maxLength 等) は付きません。検証は
+  サーバー側で同じ上限を強制します。
+- SafeArea のスクリム表示はありません (通常のブラウザでは不要なため)。
+- Space 版のプロジェクトデータとは共有されません。移行は DSL / ABC /
+  HTML 出力経由で行ってください。
+
+## 開発・再現について (Space 版)
+
+Space 版は Muse の Web アーティファクト基盤 (`@hatch/space-sdk`) の上で
+動く前提です。ルートの `package.json` の `@hatch/space-sdk` は基盤側の
+ローカル配布物 (`file:/opt/hatch/...`) を指しているため、Muse の外で
+そのまま `bun install` しても解決できません。外部で動かす場合は上記の
+`standalone/` を使ってください。その他の依存は React / TanStack Query /
 Drizzle / Zod / Tailwind CSS です。
 
 ## ライセンス
