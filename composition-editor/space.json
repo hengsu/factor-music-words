@@ -1,0 +1,8 @@
+{
+  "description": "フレーズ提案・手入力・展開支援・視聴・楽譜PDFとHTML出力を備えた作曲エディタ。Factor DSLとABC記譜法の両方で作成・修正でき、「夜の窓辺」を初期データとして読み込める。ソースコード一式の書き出しにも対応。",
+  "entry": "client/dist/index.html",
+  "name": "作曲エディタ",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "zuo-qu-edeita"
+}
