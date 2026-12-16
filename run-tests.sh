@@ -61,7 +61,7 @@ for vocab in $VOCABS; do
     if [ "$status" -ne 0 ] || [ "$count" -eq 0 ] ||
        printf '%s\n' "$out" | grep -q 'test failed\|=== Expected'; then
         echo "FAIL $vocab ($count tests, exit $status)"
-        printf '%s\n' "$out" | tail -30
+        printf '%s\n' "$out" | tail -100
         failed=$((failed + 1))
     else
         echo "ok   $vocab ($count tests)"
@@ -80,7 +80,7 @@ if [ $# -eq 0 ] && command -v python3 >/dev/null 2>&1 &&
     total=$((total + ${count:-0}))
     if [ "$status" -ne 0 ] || [ "${count:-0}" -eq 0 ]; then
         echo "FAIL tools (python, ${count:-0} tests, exit $status)"
-        printf '%s\n' "$out" | tail -30
+        printf '%s\n' "$out" | tail -100
         failed=$((failed + 1))
     else
         echo "ok   tools (python, $count tests)"
@@ -150,7 +150,7 @@ if [ -n "$LEAN_BIN" ]; then
         if [ "$status" -ne 0 ] || [ "$axioms" -eq 0 ] ||
            printf '%s\n' "$out" | grep -q 'sorryAx'; then
             echo "FAIL $lean_file (exit $status, $axioms theorems)"
-            printf '%s\n' "$out" | tail -30
+            printf '%s\n' "$out" | tail -100
             failed=$((failed + 1))
         else
             echo "ok   $lean_file ($axioms theorems, no sorryAx)"
