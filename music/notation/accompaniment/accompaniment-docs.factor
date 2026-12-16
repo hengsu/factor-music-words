@@ -1,0 +1,78 @@
+USING: help.markup help.syntax kernel
+       music.notation.accompaniment sequences ;
+IN: music.notation.accompaniment
+
+HELP: harmony-chord
+{ $class-description "One harmony of an accompaniment skeleton: root pitch (its register is the register the textures work in), quality name from chord-qualities, beats the length in quarter-note beats, and pitches f or, for quality \"explicit\", the chord tones themselves." } ;
+
+HELP: accompaniment-options
+{ $class-description "Generation options: meter a { beats beat-type } time signature for barring, unit the pattern step duration as a whole-note fraction, register an octave shift, voicing \"close\" or \"open\" (drop-2), dynamic f or a dynamic mark kind placed on the first event, anchored? to re-anchor the tuning table at each chord root, melody a voice-part the countermelody answers in contrary motion, pedal the held pitch for pedal-voice, pattern the tone-index pattern for ostinato-voice." } ;
+
+HELP: <accompaniment-options>
+{ $values { "options" "default accompaniment-options" } }
+{ $description "Defaults: 4/4, eighth-note steps, no register shift, close voicing, no dynamic, unanchored tuning resolution, no melody or pedal pitch, ostinato pattern { 0 2 1 2 }. Adjust with accompaniment-meter, accompaniment-unit, accompaniment-register, accompaniment-voicing, accompaniment-dynamic, accompaniment-anchored and accompaniment-melody, each returning a clone." } ;
+
+HELP: chord-qualities
+{ $values { "seq" "quality names" } }
+{ $description "The chord qualities a skeleton can name: major, minor, dominant7, minor7, major7, diminished, augmented, sus4, sus2, half-diminished, diminished7, minor-major7 and explicit. Tones are spelled from the root by diatonic/chromatic offsets and resolved through the current tonic/tuning context, so a septimal dominant seventh on the tonic closes as 4:5:6:7." } ;
+
+HELP: <harmony-chord>
+{ $values { "root" "a pitch" } { "quality" "a quality name" }
+    { "chord" "a harmony-chord of 4 beats" } }
+{ $description "Builds a skeleton chord; set its length with chord-beats. The one-word forms major-chord, minor-chord, dominant7-chord, minor7-chord, major7-chord, diminished-chord, augmented-chord, sus4-chord, sus2-chord, half-diminished-chord and diminished7-chord take just the root." } ;
+
+HELP: chord-beats
+{ $values { "chord" "a harmony-chord" }
+    { "beats" "length in quarter-note beats" }
+    { "chord'" "the chord with that length" } }
+{ $description "Sets a skeleton chord's length. Beats need not align with the meter; generated events tie-split at barlines." } ;
+
+HELP: explicit-chord
+{ $values { "pitches" "the chord tones" }
+    { "beats" "length in quarter-note beats" }
+    { "chord" "a harmony-chord" } }
+{ $description "A skeleton chord whose tones are given rather than derived from a quality; the first pitch is recorded as the root for bass textures." } ;
+
+HELP: progression
+{ $values { "quot" "authoring quotation" }
+    { "skeleton" "a sequence of harmony-chord values" } }
+{ $description "Collects harmony-chord values authored with commas, like cmn collects events: [ f2 major-chord 3 chord-beats , c3 dominant7-chord 3 chord-beats , ] progression." } ;
+
+HELP: chord-tones
+{ $values { "chord" "a harmony-chord" }
+    { "pitches" "root-position chord tones" } }
+{ $description "The chord's tones spelled and resolved under the current tonic/tuning context (unanchored). Under an F tonic in the septimal table a C dominant seventh is 1, 5/4, 40/27, 16/9 above its root -- the fifth a syntonic comma low, the seventh not yet harmonic -- while the same quality on the tonic closes as 4:5:6:7. The anchored? option makes every chord close locally instead." } ;
+
+HELP: accompaniment-textures
+{ $values { "seq" "texture names" } }
+{ $description "The texture names accompaniment-voice accepts: oom-pah, alberti, arpeggio-up, arpeggio-down, arpeggio-up-down, block-chords, walking-bass, countermelody, pedal and ostinato." } ;
+
+HELP: accompaniment-voice
+{ $values { "skeleton" "a sequence of harmony-chord values" }
+    { "texture" "a texture name" }
+    { "options" "accompaniment-options" }
+    { "voice" "a voice-part" } }
+{ $description "Generates one accompaniment voice over the skeleton. Voicing inversions are chosen to minimize semitone movement from the previous chord, so common tones stay put. Bars follow the options meter via rebar-events/time; a skeleton total that is not a whole number of bars leaves a short final bar. The named one-texture words oom-pah-voice, alberti-voice, arpeggio-up-voice, arpeggio-down-voice, arpeggio-up-down-voice, block-chord-voice, walking-bass-voice, countermelody-voice and ostinato-voice fix the texture. Oom-pah is one beat of bass root then upper-tone chord stabs in unit steps; alberti cycles root-fifth-third-fifth (root-seventh-third-fifth for seventh chords); arpeggios wrap through the tones with octave carry; block-chords repeats the full voicing each step; walking-bass walks quarter notes root-fifth-third with an approach note below the next root; countermelody picks stepwise chord tones, in contrary motion to the options melody when one is given; ostinato cycles the options pattern of tone indices." } ;
+
+HELP: pattern-voice
+{ $values { "skeleton" "a sequence of harmony-chord values" }
+    { "pattern" "tone indices" }
+    { "options" "accompaniment-options" }
+    { "voice" "a voice-part" } }
+{ $description "Ostinato with the tone-index pattern stated at the call site. Indices wrap through the tones with octave carry, so { 0 2 4 } over a triad climbs root-fifth-root-octave." } ;
+
+HELP: pedal-voice
+{ $values { "skeleton" "a sequence of harmony-chord values" }
+    { "pitch" "the held pitch" }
+    { "options" "accompaniment-options" }
+    { "voice" "a voice-part" } }
+{ $description "One held pitch under the whole skeleton, one note per chord segment; barlines tie-split it, so it sounds as a pedal point while the harmony moves." } ;
+
+ARTICLE: "music.notation.accompaniment"
+"Factor Music Words: accompaniment generation"
+"The " { $vocab-link "music.notation.accompaniment" }
+" vocabulary turns a harmonic skeleton -- root, quality and beats per chord -- into an accompaniment voice in the notation model: oom-pah bass and chord stabs, Alberti figures, arpeggios, block chords, walking bass, countermelody, pedal point and ostinato patterns. Chord tones resolve through the tuning table in the current tonic context, voicing inversions minimize movement from the previous chord, and barring is delegated to rebar-events/time so the result drops into a staff beside a melody. See examples/accompaniment.md for one progression in every texture, with score, audio, harmony check and tuning analysis."
+{ $subsections progression accompaniment-voice
+    pattern-voice pedal-voice chord-tones } ;
+
+ABOUT: "music.notation.accompaniment"

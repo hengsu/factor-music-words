@@ -495,6 +495,7 @@ music.notation.analysis  調律分析・アンカー移動つき再解決
 music.notation.parts     パート譜抽出（名前・移調・宣言の統合）
 music.notation.develop   動機展開の候補生成・順位付け
 music.notation.harmony   声部進行・純正律チェック
+music.notation.accompaniment 伴奏・テクスチャ生成
 ```
 
 依存は model ← tuning ← pitches ← notation。射影は原則 model
@@ -1210,6 +1211,23 @@ Markdown 埋め込みの音声合成はこれを使うため、奏法の
   `factor-music-check` が指摘表・調律表要約・判定文を埋め込む。
   実例は `examples/harmony-check.md`（欠陥進行：誤り3件、
   修正案：誤り0件・コンマ情報1件）。
+  伴奏・テクスチャ生成（2026-12-16）：
+  `music.notation.accompaniment` が和声骨格（根音＋性質＋
+  拍数、または明示ピッチ集合）から伴奏1声部を生成する。
+  oom-pah（「夜の窓辺」左手の形）・アルベルティ・分散和音
+  （上／下／上下）・ブロック和音・ウォーキング・バス・
+  対旋律・ペダル・オスティナート。構成音は現在の主音・
+  調律文脈で解決し（主音上の属七は septimal で 4:5:6:7、
+  属度上ではホームアンカーのコンマ配置を保つ。anchored?
+  で和音ごとに根音へ再アンカーも可）、転回形は前和音から
+  の移動量最小で選び共通音を残す。小節分割は
+  rebar-events/time の再利用。実例は
+  `examples/accompaniment.md`（同じ骨格の8テクスチャ比較、
+  チェックと調律分析つき）と
+  `examples/accompaniment-demo.factor`（全10テクスチャの
+  判定出力）。生成物が和声チェックを通る保証はない
+  （アルベルティ等では旋律との平行が出る）。候補を速く
+  並べ、耳とチェックで選ぶための道具である。
   最小実証は
   `examples/arietta.md`：ベートーヴェン Op.111 アリエッタ
   冒頭（9/16、付点八分弱起、大譜表・右手2声部。

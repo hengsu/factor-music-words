@@ -85,6 +85,7 @@ music/notation/analysis/     sonority/comma analysis (IN: music.notation.analysi
 music/notation/parts/        part extraction (IN: music.notation.parts)
 music/notation/develop/      motive development candidates (IN: music.notation.develop)
 music/notation/harmony/      voice-leading / JI checking (IN: music.notation.harmony)
+music/notation/accompaniment/ accompaniment/texture generation (IN: music.notation.accompaniment)
 TUNING-ANALYSIS.md       tuning tables and comma analysis of the four pieces
 NOTATION-DESIGN.md       design notes for the notation DSL
 CORRESPONDENCE.md        projection correspondence/loss table (generated)
@@ -134,6 +135,7 @@ examples/tuning-listening.md  five pieces x four tuning tables, listening compar
 examples/composition-notebook.md revision loop: motive variants compared
 examples/motive-development.md generated development candidates compared
 examples/harmony-check.md    flawed progression vs corrected, check tables
+examples/accompaniment.md    one harmonic skeleton in eight textures, compared
 js/factor.js                (branch factor-js) subset interpreter in JavaScript
 js/index.html               (branch factor-js) self-contained browser demo page
 js/README.md                (branch factor-js) plan and status of the JS experiment
@@ -1155,7 +1157,27 @@ and a verdict sentence in a notebook;
 `examples/tuning-listening.md`
 uses this to let the five validation pieces be heard under all
 four tables, excerpt by excerpt, with the analysis numbers
-regenerated beside each set of players. The source
+regenerated beside each set of players. Accompaniment generation
+(`music.notation.accompaniment`) turns a harmonic skeleton --
+root, quality and beats per chord, authored as
+`[ f2 major-chord 3 chord-beats , c3 dominant7-chord 3
+chord-beats , ] progression` -- into one accompaniment voice:
+oom-pah bass and chord stabs (the night piece's left hand),
+Alberti figures, arpeggios up/down/up-down, block chords,
+walking bass with approach notes, countermelody (stepwise
+chord tones, contrary to a given melody), pedal point and
+ostinato patterns. Options set meter, pattern unit, register,
+close/open (drop-2) voicing, dynamic and tuning anchoring;
+inversions minimize movement from the previous chord so common
+tones stay put, and barring reuses rebar-events/time. Chord
+tones resolve through the tuning table in the current tonic
+context -- a septimal dominant seventh on the tonic closes as
+4:5:6:7, on the dominant degree it keeps the home anchor's
+comma placement unless the anchored? option re-anchors each
+chord at its root. `examples/accompaniment.md` compares eight
+textures over one F-major skeleton with score, audio, harmony
+check and tuning analysis; `examples/accompaniment-demo.factor`
+prints the same verdicts for all ten textures. The source
 stays Markdown, the music stays the canonical model, and the
 projections ride along (method C: DSL source, image, audio and
 ABC out). A failing block shows its error with
