@@ -5,12 +5,24 @@
 ! four-part style, and where does its comma placement keep
 ! a chord from closing justly? harmony-check returns a
 ! deterministic sequence of harmony-finding tuples
-! { kind severity bar beat voices pitches message }:
-! bar is the 1-based bar-container number, beat the offset
-! in quarter-note beats inside that bar, voices the
-! 0-based score-voices indices involved, pitches the
-! written pitches at fault, severity "error", "warning"
-! or "info".
+! { kind severity bar beat voices pitches message
+! fusion }: bar is the 1-based bar-container number, beat
+! the offset in quarter-note beats inside that bar,
+! voices the 0-based score-voices indices involved,
+! pitches the written pitches at fault, severity "error",
+! "warning" or "info", and fusion the ratio-derived
+! fusion strength of the interval at fault where that is
+! the ground of the rule (parallels and direct perfects;
+! f elsewhere). Severity there is re-derived, not read
+! from the fixed table: a spelled perfect fifth whose
+! written ratio is a comma-off wolf fifth fuses weakly
+! and grades warning, not error, and a septimal
+! fifth-like interval weaker still -- the prohibition
+! tracks the fusion of the just interval, so in this
+! ratio model its strength is a function of the
+! numerator and denominator, after Open Music Theory v2
+! part-writing (doubling, tendency tones) read through
+! just intonation.
 !
 ! Style dependence is explicit: the rules are the
 ! common-practice four-part conventions (parallel and
@@ -63,8 +75,42 @@
 ! flagged. On the validation pieces (BWV 244, the
 ! night piece, Heidenroeslein) these conditions report
 ! nothing: every accented 4th there is a chord tone of
-! a second inversion or an arpeggiated bass. The
-! JI side
+! a second inversion or an arpeggiated bass.
+!
+! Doubling and the tendency-tone catalog are the static
+! half of the same conventions. tendency-tone-catalog
+! names every tendency tone (leading and applied leading
+! tones, chordal seventh and ninth, the augmented-sixth
+! flat-6 and sharp-4, the Neapolitan flat-2, borrowed
+! flat-6/flat-3/flat-7, raised 4 and 6, diminished and
+! augmented fifths, suspensions, subtonic, Picardy
+! third) with its resolution expectation, the ratio of
+! the resolving step, and whether it may be doubled
+! ("never", "avoid", "free"); tendency-strength derives
+! the pull from that ratio's fusion. The doubling check
+! itself is gated to exactly four voices sounding one
+! pitch each on a beat, in a slice whose spelled pitch
+! classes exactly match a triad, seventh or special
+! (augmented-sixth, Neapolitan) template, complete or
+! with the fifth or third omitted: piano textures,
+! orchestral doubling and non-chord slices get no
+! verdict, which is what keeps the validation pieces'
+! counts honest. doubling-assessments reports every such
+! chord (doubled tone, its role, completeness, verdict
+! preferred/acceptable/avoid/never/incomplete);
+! findings are raised only for never/avoid doublings and
+! a missing third. The bass-doubling principle is
+! inversion-aware: root in root position, bass in second
+! inversion and in N6 (the flat-2 never, flat-6 avoid),
+! tonic in It+6, third of a diminished triad; a major
+! third doubled is info, a minor third acceptable, the
+! fifth acceptable, root-doubled fifth-omitted seventh
+! the standard incomplete chord. v7-resolutions
+! classifies each V7-I in that gated texture as the
+! standard, incomplete-V7 or leading-tone-drop solution
+! (or other), and an augmented-sixth flat-6/sharp-4 that
+! does not open to 5 is an unresolved-tendency finding.
+! The JI side
 ! reports sonorities that would close exactly if one
 ! pitch moved by a syntonic comma, naming the pitch and
 ! the comma-up/comma-down (or anchored retune) remedy;
@@ -78,11 +124,14 @@ USING: accessors arrays assocs combinators formatting
 IN: music.notation.harmony
 
 TUPLE: harmony-finding kind severity bar beat voices
-       pitches message ;
+       pitches message fusion ;
 
-! Every finding kind and its severity, named here so the
-! checkers below and the Space sync dump
-! (tools/sync-space-data.py) read one definition.
+! Every finding kind and its base severity, named here so
+! the checkers below and the Space sync dump
+! (tools/sync-space-data.py) read one definition. The
+! parallel/direct grades are re-derived from the written
+! ratio's fusion strength (see the header), so the table
+! value is the grade at full just fusion.
 CONSTANT: harmony-finding-severities
     H{ { "parallel-fifth" "error" }
        { "parallel-octave" "error" }
@@ -95,8 +144,97 @@ CONSTANT: harmony-finding-severities
        { "unresolved-seventh" "warning" }
        { "unresolved-suspension" "warning" }
        { "unresolved-appoggiatura" "warning" }
+       { "unresolved-tendency" "warning" }
+       { "doubled-leading-tone" "warning" }
+       { "doubled-tendency" "warning" }
+       { "doubled-third" "info" }
+       { "incomplete-chord" "info" }
        { "augmented-melodic" "warning" }
        { "comma-placement" "info" } }
+
+! One tendency tone: kind its catalog name, degree the
+! scale degree or chord role it sits on, resolution the
+! expected motion, ratio the resolving step as a ratio
+! over 1 (16/15 a just semitone, 9/8 a whole step, 1/1
+! no pull), doubling "never", "avoid" or "free".
+TUPLE: tendency-tone kind degree resolution ratio
+       doubling ;
+
+CONSTANT: (tendency-catalog)
+    { { "leading-tone" "^7" "^1, up semitone"
+        16/15 "never" }
+      { "applied-leading-tone"
+        "raised tone, third of V/x"
+        "target root, up semitone" 16/15 "never" }
+      { "chordal-seventh" "7th above chord root"
+        "down step to the next chord's third"
+        9/8 "never" }
+      { "chordal-ninth" "9th above chord root"
+        "down step to the root or octave" 9/8 "avoid" }
+      { "augmented-sixth-flat6" "flat-6"
+        "^5, down semitone (outward)" 16/15 "never" }
+      { "augmented-sixth-sharp4" "sharp-4"
+        "^5, up semitone (outward)" 16/15 "never" }
+      { "neapolitan-flat2" "flat-2"
+        "^1 down semitone, or the leading tone to V"
+        16/15 "never" }
+      { "borrowed-flat6" "flat-6 in major"
+        "^5 down semitone (root of flat-VI may double)"
+        16/15 "avoid" }
+      { "borrowed-flat3" "flat-3 in major"
+        "^2 down step, held through a cadential 6/4"
+        9/8 "avoid" }
+      { "borrowed-flat7" "flat-7 in major"
+        "^6 down step, weakly (root of flat-VII may double)"
+        9/8 "avoid" }
+      { "raised-fourth" "sharp-4"
+        "^5, up semitone" 16/15 "never" }
+      { "diminished-fifth" "flat-5 above chord root"
+        "inward, down step" 9/8 "never" }
+      { "augmented-fifth" "sharp-5 above chord root"
+        "up semitone to the next chord's third"
+        16/15 "never" }
+      { "suspension-fourth" "4 above the bass"
+        "3 above the bass, down step" 16/15 "avoid" }
+      { "suspension-ninth" "9 above the bass"
+        "8 above the bass, down step" 9/8 "avoid" }
+      { "minor-raised-sixth" "raised ^6 in minor"
+        "^7, up step" 9/8 "avoid" }
+      { "minor-subtonic" "flat-7 in minor"
+        "^1, up whole step, weakly" 9/8 "free" }
+      { "picardy-third" "raised ^3 in minor"
+        "final tonic colour, no resolution" 1 "avoid" } }
+
+! tendency-tone-catalog: every tendency tone with its
+! resolution expectation and doubling rule.
+: tendency-tone-catalog ( -- tones )
+    (tendency-catalog) [| entry |
+        0 entry nth 1 entry nth 2 entry nth
+        3 entry nth 4 entry nth tendency-tone boa
+    ] map ;
+
+! tendency-tone-named: one catalog entry by kind, or f.
+:: tendency-tone-named ( kind -- tone/f )
+    tendency-tone-catalog [ kind>> kind = ] find nip ;
+
+! One gated four-voice chord's doubling verdict (see the
+! header): root and doubled are written pitches (doubled
+! f when nothing doubles), quality the template name,
+! completeness "complete", "incomplete-fifth-omitted" or
+! "incomplete-third-omitted", role the doubled tone's
+! chord role, verdict "preferred", "acceptable",
+! "avoid", "never" or "incomplete", kind the finding
+! kind it raises or f, message one line.
+TUPLE: doubling-assessment bar beat root quality
+       completeness doubled role verdict kind message ;
+
+! One V7-I resolution in the gated texture: solution
+! "standard" (complete V7, tonic fifth omitted, root
+! tripled), "incomplete-v7" (V7 fifth omitted and root
+! doubled, complete tonic), "leading-tone-drop"
+! (complete V7, leading tone falls to ^5, complete
+! tonic) or "other".
+TUPLE: v7-resolution bar beat solution message ;
 
 <PRIVATE
 
@@ -246,6 +384,49 @@ CONSTANT: letter-semis { 0 2 4 5 7 9 11 }
 :: (motion) ( p p' -- sign )
     p' semi>> p semi>> - (sign) ;
 
+DEFER: (octave-reduce)
+
+! Fusion strength of an interval ratio, re-derived from
+! the ratio itself: 1 / (1 + Tenney height), the height
+! log2(numerator * denominator) of the octave-reduced
+! ratio. Octave 1, fifth 3/2 about 0.279, fourth 4/3
+! 0.218, major third 5/4 0.188, septimal seventh 7/4
+! 0.172, a comma-off wolf fifth 40/27 0.088. A tempered
+! (float) ratio takes the nearest simple ratio's height,
+! discounted by its cents distance, so meantone's fifth
+! fuses almost as strongly as 3/2 and a septimal
+! fifth-like 7/5 (0.163) plainly less than a just fifth:
+! parallels of the latter are the lesser fault, which is
+! the grading the fixed severity table cannot state.
+:: (fusion-of-ratio) ( ratio -- fusion )
+    ratio dup 1 < [ 1 swap / ] when
+    (octave-reduce) :> r
+    r 1 = [ 1 ] [
+    r ratio? [
+        r numerator>> r denominator>> *
+        >float log 2 log / :> height
+        1 1 height + /
+    ] [
+        { 1 16/15 9/8 6/5 5/4 4/3 7/5 3/2 8/5 5/3 7/4
+          15/8 }
+        [ r swap / >float log abs ] sort-by first :> near
+        near (fusion-of-ratio)
+        r near / >float log abs 1200 2 log / *
+        neg 100 / 2.718281828459045 swap ^ *
+    ] if ] if ;
+
+:: (pitch-fusion) ( p q -- fusion )
+    q ratio>> p ratio>> / (fusion-of-ratio) ;
+
+! Severity re-derived from fusion: parallels keep error
+! only at just-fifth fusion or stronger, direct perfects
+! keep warning down to a septimal fifth-like interval.
+: (parallel-severity) ( fusion -- severity )
+    1/4 >= "error" "warning" ? ;
+
+: (direct-severity) ( fusion -- severity )
+    3/25 >= "warning" "info" ? ;
+
 ! --- slices ---
 
 ! One time slice: onset, end, and per voice the segments
@@ -290,10 +471,15 @@ TUPLE: slice onset end by-voice ;
     (voice-segments-at) [ pitch>> ] map
     [ semi>> ] sort-by ;
 
+:: (finding/fusion) ( kind severity segment voices
+                      pitches message fusion -- finding )
+    kind severity segment bar>> segment beat>>
+    voices pitches message fusion harmony-finding boa ;
+
 :: (finding) ( kind severity segment voices pitches
                message -- finding )
-    kind severity segment bar>> segment beat>>
-    voices pitches message harmony-finding boa ;
+    kind severity segment voices pitches message f
+    (finding/fusion) ;
 
 ! The segment of a voice in a slice (first when chorded),
 ! for bar/beat reporting.
@@ -381,17 +567,19 @@ TUPLE: slice onset end by-voice ;
     q q' (motion) :> mq
     before same? and
     mp 0 = not and mq 0 = not and mp mq = and [
-        "parallel-" after append dup (severity-of)
+        p' q' (pitch-fusion) :> fusion
+        "parallel-" after append
+        fusion (parallel-severity)
         curr j (slice-segment)
         i j 2array p' q' 2array
         after { p q } (pitch-names)
-        { p' q' } (pitch-names)
-        "parallel %s: %s -> %s" sprintf
+        { p' q' } (pitch-names) fusion
+        "parallel %s: %s -> %s (fusion %.3f)" sprintf
         after "fifth" = tuple tonic (ger6-parallel?) and [
             " (Ger+6 -> V direct: flat-6/flat-3 fifth parallels into 5/2; insert a cadential 6/4, roman Ger+6 I64 V, or move flat-3 to the tonic)"
             append
         ] when
-        (finding)
+        fusion (finding/fusion)
     ] [ f ] if ;
 
 :: (direct-finding) ( tuple outer -- finding/f )
@@ -408,13 +596,15 @@ TUPLE: slice onset end by-voice ;
         after changed? and
         mp 0 = not and mq 0 = not and mp mq = and
         p' semi>> p semi>> - abs 2 > and [
-            "direct-" after append dup (severity-of)
+            p' q' (pitch-fusion) :> fusion
+            "direct-" after append
+            fusion (direct-severity)
             curr j (slice-segment)
             i j 2array p' q' 2array
             after { p q } (pitch-names)
-            { p' q' } (pitch-names)
-            "direct %s in outer voices: %s -> %s" sprintf
-            (finding)
+            { p' q' } (pitch-names) fusion
+            "direct %s in outer voices: %s -> %s (fusion %.3f)"
+            sprintf fusion (finding/fusion)
         ] [ f ] if
     ] [ f ] if ;
 
@@ -758,8 +948,8 @@ TUPLE: slice onset end by-voice ;
         [ onset>> slice onset>> = ] filter :> starters
         slice (slice-bass) :> bass
         starters empty? not bass and
-        starters first beat>> score time>> accented-beat?
-        and [
+        [ starters first beat>> score time>>
+          accented-beat? ] [ f ] if [
             slice by-voice>> concat [| segment |
                 score pairs slices index slice segment bass
                 (suspension-finding)
@@ -772,9 +962,429 @@ TUPLE: slice onset end by-voice ;
         ] [ { } ] if
     ] map-index concat sift ;
 
-! --- JI: comma placement ---
+! --- doubling, tendency tones, V7 solutions ---
 
-DEFER: (octave-reduce)
+! Quality templates { dstep dsemi } from the root,
+! mirroring accompaniment's quality offsets and roman's
+! templates (harmony cannot use roman, which uses it).
+CONSTANT: (doubling-templates)
+    H{ { "major" { { 0 0 } { 2 4 } { 4 7 } } }
+       { "minor" { { 0 0 } { 2 3 } { 4 7 } } }
+       { "diminished" { { 0 0 } { 2 3 } { 4 6 } } }
+       { "augmented" { { 0 0 } { 2 4 } { 4 8 } } }
+       { "sus4" { { 0 0 } { 3 5 } { 4 7 } } }
+       { "sus2" { { 0 0 } { 1 2 } { 4 7 } } }
+       { "dominant7" { { 0 0 } { 2 4 } { 4 7 } { 6 10 } } }
+       { "major7" { { 0 0 } { 2 4 } { 4 7 } { 6 11 } } }
+       { "minor7" { { 0 0 } { 2 3 } { 4 7 } { 6 10 } } }
+       { "half-diminished"
+         { { 0 0 } { 2 3 } { 4 6 } { 6 10 } } }
+       { "diminished7"
+         { { 0 0 } { 2 3 } { 4 6 } { 6 9 } } }
+       { "minor-major7"
+         { { 0 0 } { 2 3 } { 4 7 } { 6 11 } } }
+       { "augmented7"
+         { { 0 0 } { 2 4 } { 4 8 } { 6 10 } } }
+       { "italian-sixth" { { 0 0 } { 2 4 } { 5 10 } } }
+       { "french-sixth"
+         { { 0 0 } { 2 4 } { 3 6 } { 5 10 } } }
+       { "german-sixth"
+         { { 0 0 } { 2 4 } { 4 7 } { 5 10 } } } }
+
+! One gated four-voice chord slice (see the header):
+! segments in voice order, root-pc a spelled pitch class
+! { step semi }, quality and completeness the template
+! match, offsets the template offsets present.
+TUPLE: chord-slice slice segments root-pc quality
+       completeness offsets ;
+
+:: (pc-of) ( pitch -- pc )
+    pitch step>> 7 floored-mod
+    pitch semi>> 12 floored-mod 2array ;
+
+:: (pc-add) ( pc offset -- pc' )
+    pc first offset first + 7 floored-mod
+    pc second offset second + 12 floored-mod 2array ;
+
+:: (pc-sub) ( pc pc' -- offset )
+    pc first pc' first - 7 floored-mod
+    pc second pc' second - 12 floored-mod 2array ;
+
+: (unique-sorted) ( seq -- seq' )
+    sort { } [| kept elt |
+        kept empty? [ t ] [ elt kept last = not ] if
+        [ kept elt suffix ] [ kept ] if
+    ] reduce ;
+
+:: (quality-rank) ( quality -- n )
+    {
+        { [ quality { "major" "minor" } member? ] [ 0 ] }
+        { [ quality "dominant7" = ] [ 1 ] }
+        { [ quality { "diminished" "augmented" "sus4"
+                       "sus2" } member? ] [ 2 ] }
+        [ 3 ]
+    } cond ;
+
+! Candidate matches { score root-pc quality completeness
+! offsets } for a pitch-class set: complete templates,
+! and the standard omissions (fifth, third). Special
+! augmented-sixth qualities are excluded here; they are
+! recognised against the tonic below, since their
+! identity is the outward resolution, not the set.
+:: (chord-candidates) ( pcs bass-pc -- candidates )
+    pcs [| root-pc |
+        (doubling-templates) >alist
+        [ first { "italian-sixth" "french-sixth"
+                  "german-sixth" } member? not ] filter
+        [| pair |
+            pair first :> quality
+            pair second :> offsets
+            "complete" offsets 0 3array
+            "incomplete-fifth-omitted"
+            2 offsets remove-nth 2 3array
+            "incomplete-third-omitted"
+            1 offsets remove-nth 4 3array 3array
+            [| variant |
+                variant second
+                [ root-pc swap (pc-add) ] map
+                (unique-sorted) pcs = [
+                    variant third
+                    root-pc bass-pc = [ 1 - ] when
+                    quality (quality-rank) +
+                    root-pc quality variant first
+                    variant second 5 narray
+                ] [ f ] if
+            ] map
+        ] map concat
+    ] map concat sift [ first ] sort-by ;
+
+! The augmented-sixth reading of a pitch-class set
+! against the tonic: flat-6/1/sharp-4 (italian), adding
+! degree 2 (french) or flat-3 (german), as relative
+! spelled pitch classes.
+CONSTANT: (aug6-patterns)
+    { { "italian-sixth" { { 5 8 } { 0 0 } { 3 6 } } }
+      { "french-sixth"
+        { { 5 8 } { 0 0 } { 1 2 } { 3 6 } } }
+      { "german-sixth"
+        { { 5 8 } { 0 0 } { 2 3 } { 3 6 } } } }
+
+:: (aug6-candidate) ( pcs tonic -- candidate/f )
+    tonic pitch? [
+        (aug6-patterns) [| pattern |
+            pattern second
+            [ tonic (pc-of) swap (pc-add) ] map
+            (unique-sorted) pcs =
+        ] find nip :> pattern
+        pattern [
+            -2 tonic (pc-of) { 5 8 } (pc-add)
+            pattern first "complete"
+            pattern first (doubling-templates) at 5 narray
+        ] [ f ] if
+    ] [ f ] if ;
+
+:: (slice-chord) ( score slice -- chord-slice/f )
+    slice by-voice>> [ length 1 = ] all?
+    slice end>> slice onset>> - 1/2 >= and [
+        slice by-voice>> [ first ] map :> segments
+        segments [ pitch>> (pc-of) ] map :> pcs
+        pcs (unique-sorted) :> distinct
+        segments [ pitch>> semi>> ] sort-by first
+        pitch>> (pc-of) :> bass-pc
+        distinct bass-pc (chord-candidates)
+        distinct score tonic>> (aug6-candidate)
+        [ prefix ] [ ] if* :> candidates
+        candidates empty? [ f ] [
+            candidates [ first ] sort-by first :> best
+            slice segments 1 best nth 2 best nth
+            3 best nth 4 best nth chord-slice boa
+        ] if
+    ] [ f ] if ;
+
+:: (chord-key) ( chord -- key )
+    chord segments>> [ pitch>> (pc-of) ] map sort
+    chord segments>> [ pitch>> semi>> ] sort-by first
+    pitch>> (pc-of) 2array ;
+
+! Gated chord slices in order, consecutive restatements
+! of the same pitch-class multiset over the same bass
+! counted once. A slice must start on a beat (some voice
+! begins there, on the meter's beat) so passing slices
+! between beats get no doubling verdict.
+:: (chord-slices) ( score pairs slices -- chords )
+    pairs length 4 = [
+        slices [| slice |
+            slice by-voice>> concat
+            [ onset>> slice onset>> = ] filter :> starters
+            starters empty? not
+            [ starters first beat>> score time>>
+              accented-beat? ] [ f ] if
+            [ score slice (slice-chord) ] [ f ] if
+        ] map sift
+        { } [| kept chord |
+            kept empty? [ t ]
+            [ chord (chord-key)
+              kept last (chord-key) = not ] if
+            [ kept chord suffix ] [ kept ] if
+        ] reduce
+    ] [ { } ] if ;
+
+:: (relative-pc-of) ( pc tonic -- rel/f )
+    tonic pitch? [ pc tonic (pc-of) (pc-sub) ] [ f ] if ;
+
+:: (mode-scale) ( score -- pcs )
+    score mode>> { "major" "ionian" "lydian"
+                    "mixolydian" } member?
+    { { 0 0 } { 1 2 } { 2 4 } { 3 5 } { 4 7 } { 5 9 }
+      { 6 11 } }
+    { { 0 0 } { 1 2 } { 2 3 } { 3 5 } { 4 7 } { 5 8 }
+      { 6 11 } } ? ;
+
+:: (role-name) ( chord offset -- role )
+    chord quality>>
+    { "italian-sixth" "french-sixth" "german-sixth" }
+    member? [
+        offset {
+            { { 0 0 } "flat-6" }
+            { { 2 4 } "tonic" }
+            { { 4 7 } "flat-3" }
+            { { 3 6 } "degree-2" }
+            { { 5 10 } "sharp-4" }
+        } at [ "chord tone" ] unless*
+    ] [
+        offset first {
+            { 0 "root" } { 1 "second" } { 2 "third" }
+            { 3 "fourth" } { 4 "fifth" } { 5 "sixth" }
+            { 6 "seventh" }
+        } at [ "chord tone" ] unless*
+    ] if ;
+
+! Verdict for one doubled pitch class:
+! { rank verdict kind } with rank never 3, avoid 2,
+! acceptable 1, preferred 0; kind f raises no finding.
+:: (doubled-verdict) ( score chord pc -- verdict )
+    chord quality>> :> quality
+    pc chord root-pc>> (pc-sub) :> offset
+    chord offset (role-name) :> role
+    pc score tonic>> (relative-pc-of) :> rel
+    chord root-pc>> score tonic>> (relative-pc-of)
+    :> root-rel
+    chord segments>> [ pitch>> semi>> ] sort-by first
+    pitch>> (pc-of) :> bass-pc
+    {
+        { [ quality { "italian-sixth" "french-sixth"
+                        "german-sixth" } member? ]
+          [ role
+            H{ { "flat-6" { 3 "never" "doubled-tendency" } }
+               { "sharp-4"
+                 { 3 "never" "doubled-tendency" } }
+               { "tonic" { 0 "preferred" f } }
+               { "flat-3" { 2 "avoid" "doubled-tendency" } }
+               { "degree-2" { 1 "acceptable" f } } } at
+            dup [ ] [ drop { 1 "acceptable" f } ] if ] }
+        { [ quality "major" = root-rel { 1 1 } = and
+            bass-pc score tonic>> (relative-pc-of)
+            { 3 5 } = and ]
+          [ ! Neapolitan: double the bass (degree 4)
+            offset first 0 = [
+                { 3 "never" "doubled-tendency" }
+            ] [
+                pc bass-pc = [ { 0 "preferred" f } ]
+                [ { 2 "avoid" "doubled-tendency" } ] if
+            ] if ] }
+        { [ rel { 6 11 } =
+            role { "root" "third" } member? and
+            quality { "major" "dominant7" "diminished"
+                      "diminished7" "half-diminished" }
+            member? and ]
+          [ { 3 "never" "doubled-leading-tone" } ] }
+        { [ role "seventh" = ]
+          [ { 3 "never" "doubled-tendency" } ] }
+        { [ offset { { 4 6 } { 4 8 } } member? ]
+          [ { 3 "never" "doubled-tendency" } ] }
+        { [ role "third" = ]
+          [ {
+              { [ quality { "diminished" "diminished7"
+                            "half-diminished" }
+                  member? ]
+                [ { 0 "preferred" f } ] }
+              { [ quality { "minor" "minor7"
+                            "minor-major7" } member? ]
+                [ { 1 "acceptable" f } ] }
+              { [ rel score (mode-scale) member? not
+                  root-rel { 0 0 } = not and ]
+                [ ! chromatic third: applied leading tone
+                  { 3 "never" "doubled-tendency" } ] }
+              [ { 2 "avoid" "doubled-third" } ]
+            } cond ] }
+        { [ role { "second" "fourth" "sixth" } member? ]
+          [ { 2 "avoid" "doubled-tendency" } ] }
+        { [ role "root" = ]
+          [ quality { "diminished" "diminished7"
+                      "half-diminished" } member? [
+                { 2 "avoid" "doubled-tendency" }
+            ] [
+                bass-pc chord root-pc>> (pc-sub)
+                { 4 7 } = [
+                    ! second inversion / cadential 6/4:
+                    ! the bass, not the root, doubles;
+                    ! reported, not a finding
+                    { 2 "avoid" f }
+                ] [ { 0 "preferred" f } ] if
+            ] if ] }
+        { [ role "fifth" = ]
+          [ pc bass-pc = [ { 0 "preferred" f } ]
+            [ { 1 "acceptable" f } ] if ] }
+        [ { 1 "acceptable" f } ]
+    } cond ;
+
+:: (chord-assessment) ( score chord -- assessment )
+    chord segments>> :> segments
+    segments [ pitch>> (pc-of) ] map :> pcs
+    pcs (unique-sorted) [| pc |
+        pcs [ pc = ] count 1 >
+    ] filter :> doubled-pcs
+    segments [ pitch>> (pc-of) chord root-pc>> = ]
+    filter [ pitch>> semi>> ] sort-by
+    dup empty? [ drop segments first pitch>> ]
+    [ first pitch>> ] if :> root
+    doubled-pcs [| pc |
+        score chord pc (doubled-verdict) pc suffix
+    ] map [ first ] sort-by reverse :> verdicts
+    verdicts empty? [
+        f "none" "preferred" f 0
+    ] [
+        verdicts first :> worst
+        segments
+        [ pitch>> (pc-of) 3 worst nth = ] filter
+        [ pitch>> semi>> ] sort-by first pitch>>
+        chord 3 worst nth chord root-pc>> (pc-sub)
+        (role-name)
+        1 worst nth 2 worst nth 0 worst nth
+    ] if :> rank :> kind! :> verdict! :> role :> doubled
+    chord completeness>>
+    "incomplete-third-omitted" = rank 3 < and [
+        "incomplete" verdict!
+        "incomplete-chord" kind!
+    ] when
+    segments first bar>> segments first beat>>
+    root chord quality>> chord completeness>>
+    doubled role verdict kind
+    root (pitch-name) chord quality>>
+    doubled [ (pitch-name) ] [ "nothing" ] if*
+    role chord completeness>> verdict
+    "%s %s: doubled %s (%s), %s, verdict %s" sprintf
+    doubling-assessment boa ;
+
+:: (doubling-findings) ( score pairs slices -- findings )
+    score pairs slices (chord-slices) [| chord |
+        score chord (chord-assessment) :> assessment
+        assessment kind>> [
+            chord segments>> :> segments
+            assessment kind>> dup (severity-of)
+            segments first
+            assessment kind>> "incomplete-chord" = [
+                segments [ voice>> ] map
+                segments [ pitch>> ] map
+            ] [
+                segments [ pitch>> (pc-of)
+                    assessment doubled>> (pc-of) = ]
+                filter dup [ voice>> ] map
+                swap [ pitch>> ] map
+            ] if
+            assessment message>> (finding)
+        ] [ f ] if
+    ] map sift ;
+
+! Augmented-sixth tones must open outward to degree 5
+! in the next gated chord; anything else (a held
+! sharp-4 into V, a flat-6 falling to flat-5) is an
+! unresolved tendency tone. The cadential 6/4 satisfies
+! the same motion, so it needs no special case.
+:: (aug6-findings) ( score pairs slices -- findings )
+    score pairs slices (chord-slices) :> chords
+    chords length 2 < [ { } ] [
+        chords but-last chords rest zip [| pair |
+            pair first2 :> next :> chord
+            chord quality>>
+            { "italian-sixth" "french-sixth"
+              "german-sixth" } member? [
+                chord segments>> [| segment |
+                    segment pitch>> (pc-of)
+                    score tonic>> (relative-pc-of) :> rel
+                    rel { 5 8 } = rel { 3 6 } = or [
+                        rel { 5 8 } = -1 1 ? :> step-dir
+                        segment voice>> next segments>>
+                        nth :> following
+                        following pitch>> semi>>
+                        segment pitch>> semi>> step-dir + =
+                        following pitch>> step>>
+                        segment pitch>> step>> step-dir + =
+                        and [
+                            f
+                        ] [
+                            "unresolved-tendency"
+                            dup (severity-of) segment
+                            segment voice>> 1array
+                            segment pitch>> 1array
+                            segment pitch>> (pitch-name)
+                            rel { 5 8 } = "flat-6" "sharp-4" ?
+                            "augmented-sixth %s %s does not open to degree 5"
+                            sprintf (finding)
+                        ] if
+                    ] [ f ] if
+                ] map
+            ] [ { } ] if
+        ] map concat sift
+    ] if ;
+
+:: (v7-classify) ( score chord next -- resolution/f )
+    chord quality>> "dominant7" =
+    chord root-pc>> score tonic>> (relative-pc-of)
+    { 4 7 } = and
+    next root-pc>> score tonic>> (relative-pc-of)
+    { 0 0 } = and
+    next quality>> { "major" "minor" } member? and [
+        chord segments>> [| segment |
+            segment pitch>> (pc-of)
+            score tonic>> (relative-pc-of) { 6 11 } =
+        ] find nip :> leading
+        f :> landing!
+        leading [
+            leading voice>> next segments>> nth
+            pitch>> (pc-of) score tonic>>
+            (relative-pc-of) landing!
+        ] when
+        chord completeness>>
+        "incomplete-fifth-omitted" =
+        next completeness>> "complete" = and [
+            "incomplete-v7"
+            "incomplete V7 (fifth omitted, root doubled) to a complete tonic"
+        ] [
+            chord completeness>> "complete" =
+            next completeness>>
+            "incomplete-fifth-omitted" = and [
+                "standard"
+                "complete V7, all tendency tones resolve, tonic fifth omitted and root tripled"
+            ] [
+                chord completeness>> "complete" =
+                next completeness>> "complete" = and
+                landing { 4 7 } = and [
+                    "leading-tone-drop"
+                    "complete V7, leading tone drops to degree 5 for a complete tonic"
+                ] [
+                    "other"
+                    "V7 to tonic by another disposition"
+                ] if
+            ] if
+        ] if :> message :> solution
+        next segments>> first bar>>
+        next segments>> first beat>>
+        solution message v7-resolution boa
+    ] [ f ] if ;
+
+
+! --- JI: comma placement ---
 
 :: (octave-reduce) ( ratio -- ratio' )
     {
@@ -843,7 +1453,46 @@ PRIVATE>
     slices voices score tonic>> (pair-findings)
     slices voices (adjacent-findings) append
     score pairs (melodic-findings) append
-    score pairs slices (nonchord-findings) append ;
+    score pairs slices (nonchord-findings) append
+    score pairs slices (doubling-findings) append
+    score pairs slices (aug6-findings) append ;
+
+
+! fusion-strength: the fusion of an interval ratio,
+! 1 / (1 + Tenney height) of the octave-reduced ratio
+! (see the header). Public because the severity
+! re-derivation and the tendency pull are stated in it.
+: fusion-strength ( ratio -- fusion )
+    (fusion-of-ratio) ;
+
+! tendency-strength: the pull of a catalog tendency
+! tone, derived from its resolving step's ratio: a
+! semitone step (16/15) pulls harder than a whole step
+! (9/8), and the Picardy third, with no resolution,
+! pulls not at all.
+:: tendency-strength ( tone -- strength )
+    1 tone ratio>> (fusion-of-ratio) - ;
+
+! doubling-assessments: every gated four-voice chord's
+! doubling verdict, preferred and acceptable included,
+! so which tones may and must not double and whether
+! the chord is complete is readable without findings.
+:: doubling-assessments ( score -- assessments )
+    score (score-segments) :> pairs
+    score pairs pairs (slices) (chord-slices)
+    [ score swap (chord-assessment) ] map ;
+
+! v7-resolutions: each V7-I in the gated texture
+! classified standard / incomplete-v7 /
+! leading-tone-drop / other.
+:: v7-resolutions ( score -- resolutions )
+    score (score-segments) :> pairs
+    score pairs pairs (slices) (chord-slices) :> chords
+    chords length 2 < [ { } ] [
+        chords but-last chords rest zip
+        [| pair | score pair first pair second
+          (v7-classify) ] map sift
+    ] if ;
 
 ! ji-check: comma-placement findings only.
 :: ji-check ( score -- findings )

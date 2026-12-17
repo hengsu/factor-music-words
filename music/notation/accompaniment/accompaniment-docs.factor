@@ -52,7 +52,13 @@ HELP: accompaniment-voice
     { "texture" "a texture name" }
     { "options" "accompaniment-options" }
     { "voice" "a voice-part" } }
-{ $description "Generates one accompaniment voice over the skeleton. Voicing inversions are chosen to minimize semitone movement from the previous chord, so common tones stay put. Bars follow the options meter via rebar-events/time; a skeleton total that is not a whole number of bars leaves a short final bar. The named one-texture words oom-pah-voice, alberti-voice, arpeggio-up-voice, arpeggio-down-voice, arpeggio-up-down-voice, block-chord-voice, walking-bass-voice, countermelody-voice and ostinato-voice fix the texture. Oom-pah is one beat of bass root then upper-tone chord stabs in unit steps; alberti cycles root-fifth-third-fifth (root-seventh-third-fifth for seventh chords); arpeggios wrap through the tones with octave carry; block-chords repeats the full voicing each step; walking-bass walks quarter notes root-fifth-third with an approach note below the next root; countermelody picks stepwise chord tones, in contrary motion to the options melody when one is given; ostinato cycles the options pattern of tone indices." } ;
+{ $description "Generates one accompaniment voice over the skeleton. Voicing inversions are chosen to minimize semitone movement from the previous chord plus a doubling penalty (voicing-doubling-penalty), so common tones stay put and tendency-tone basses are avoided; the first chord keeps its authored shape. Bars follow the options meter via rebar-events/time; a skeleton total that is not a whole number of bars leaves a short final bar. The named one-texture words oom-pah-voice, alberti-voice, arpeggio-up-voice, arpeggio-down-voice, arpeggio-up-down-voice, block-chord-voice, walking-bass-voice, countermelody-voice and ostinato-voice fix the texture. Oom-pah is one beat of bass root then upper-tone chord stabs in unit steps; alberti cycles root-fifth-third-fifth (root-seventh-third-fifth for seventh chords); arpeggios wrap through the tones with octave carry; block-chords repeats the full voicing each step; walking-bass walks quarter notes root-fifth-third with an approach note below the next root; countermelody picks stepwise chord tones, in contrary motion to the options melody when one is given; ostinato cycles the options pattern of tone indices." } ;
+
+HELP: voicing-doubling-penalty
+{ $values { "root" "the chord root pitch" }
+    { "voicing" "the candidate voicing pitches" }
+    { "penalty" "a non-negative number" } }
+{ $description "The doubling/inversion penalty added to movement when an inversion is chosen, after Open Music Theory v2 part-writing: each doubled pitch class costs by role (chordal seventh 8, diminished/augmented fifth 6, major third 2, minor third 1/2, fifth 1/4, root 0 -- tendency tones never double), plus a quarter of the bass tone's role penalty, so a tendency-tone bass costs more than a whole step of movement while root/fifth/third basses only break ties toward the plainer inversion. Generated candidates never double a tone, so the doubled part bites on explicit chords; the bass part steers generated inversions. The harmony vocabulary's doubling-assessments is the checking side of the same rules." } ;
 
 HELP: pattern-voice
 { $values { "skeleton" "a sequence of harmony-chord values" }
@@ -73,6 +79,7 @@ ARTICLE: "music.notation.accompaniment"
 "The " { $vocab-link "music.notation.accompaniment" }
 " vocabulary turns a harmonic skeleton -- root, quality and beats per chord -- into an accompaniment voice in the notation model: oom-pah bass and chord stabs, Alberti figures, arpeggios, block chords, walking bass, countermelody, pedal point and ostinato patterns. Chord tones resolve through the tuning table in the current tonic context, voicing inversions minimize movement from the previous chord, and barring is delegated to rebar-events/time so the result drops into a staff beside a melody. See examples/accompaniment.md for one progression in every texture, with score, audio, harmony check and tuning analysis."
 { $subsections progression accompaniment-voice
-    pattern-voice pedal-voice chord-tones } ;
+    pattern-voice pedal-voice chord-tones
+    voicing-doubling-penalty } ;
 
 ABOUT: "music.notation.accompaniment"

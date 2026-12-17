@@ -3,7 +3,7 @@ USING: help.markup help.syntax kernel
 IN: music.notation.form-plan
 
 HELP: form-section
-{ $class-description "One section of a form plan: role, bars, relation (key relation to the home key, canonicalised to I/V/vi/IV and friends), mode (the section key's mode), cadence (perfect, half, deceptive, plagal or none) and phrase (phrase-structure label)." } ;
+{ $class-description "One section of a form plan: role, bars, relation (key relation to the home key, canonicalised to I/V/vi/IV and friends), mode (the section key's mode), cadence (perfect, half, deceptive, plagal or none), phrase (phrase-structure label), and the hypermeter fields: hyper-period (2, 3 or 4 bars, default 4), hyper-phase (0-based hyperbeat offset of the first bar), overlap (1 when the first bar is elided with the previous section's last), expansion (none, elision or repetition) and repeat-bars (a repetition's repeated tail length)." } ;
 
 HELP: form-plan
 { $class-description "A form skeleton: form name, home tonic pitch and mode, meter, tempo (quarter-note bpm or f), tuning table name, and sections. Adjust meter, tempo and tuning with plan-meter, plan-tempo and plan-tuning, each returning a clone." } ;
@@ -64,7 +64,14 @@ HELP: plan-realize
 HELP: form-plan-issues
 { $values { "plan" "a form-plan" }
     { "issues" "finding strings, empty when sound" } }
-{ $description "Musical sanity checks beyond the constructors' throws: a final section not closing perfect or plagal, a rondo refrain leaving home, a sonata recapitulation secondary not home. valid-form-plan? is the boolean form." } ;
+{ $description "Musical sanity checks beyond the constructors' throws: a final section not closing perfect or plagal, a rondo refrain leaving home, a sonata recapitulation secondary not home, and the hypermeter checks -- a phrase-length section's cadence on the final hyperbeat, core bars filling whole cycles, an elision that is a true final-becoming-first overlap with an agreed shared chord. Shorter sections are subphrases inside a cycle and skip cadence placement. valid-form-plan? is the boolean form." } ;
+
+
+HELP: plan-extend/elision
+{ $values { "plan" "a form-plan" }
+    { "index" "0-based section index" }
+    { "plan'" "the expanded plan" } }
+{ $description "Phrase expansion by elision (Open Music Theory v2 hypermeter): overlap section index+1's first bar with section index's last, 4=1 in a four-bar cycle. The shared bar sounds once, keeping the earlier section's cadence chord and motive or schema bar; the later section begins on hyperbeat 1 there, and phases after it are unchanged. plan-allocated-bars counts the shared bar in both sections, plan-total-bars once. Both sections need at least two bars and a section elides only once; form-plan-issues flags an elision whose shared chord disagrees between the sections (a half cadence's V against the next opening I, say). plan-extend/repeat repeats a section's final bars instead (hyperbeats 3-4 in a four-bar cycle), the tail keeping its original hyperbeats in skeleton, motive and schema fills; plan-extend/repeat-tail repeats the cycle's final half. plan-hypermeter sets every section's period (2, 3 or 4), plan-hyper-phase the first section's phase; section-hyperbeats, plan-hyperbeats, plan-hypermeter-map and hypermeter-summary read the cycle back, hyperbeat-roles names what each hyperbeat does (beginning, middle, drive, ending), and hypermeter-estimate ranks period/phase readings of cadence target bars such as roman-cadences reports." } ;
 
 HELP: fill-section-schema
 { $values { "plan" "a form-plan" }
@@ -75,9 +82,9 @@ HELP: fill-section-schema
 ARTICLE: "music.notation.form-plan"
 "Factor Music Words: form skeleton generation"
 "The " { $vocab-link "music.notation.form-plan" }
-" vocabulary builds form skeletons -- binary, ternary, rondo, sonata, minuet-trio, variations, sentence, period -- as sections with roles, bar allocations, key relations to the home key, cadence types and phrase labels. Each section carries a harmonic skeleton closing with its cadence, so a plan feeds music.notation.accompaniment directly, and sections fill with a home-key motive transposed strictly or diatonically to the section key, or with a galant schema chain in the section key (fill-section-schema, plan-realize/schema). plan-realize returns a grand-staff score with key changes, rehearsal marks and tempo. See examples/form-plan.md for one motive realized as ternary, rondo and sonata, with score, audio, harmony check and tuning analysis."
+" vocabulary builds form skeletons -- binary, ternary, rondo, sonata, minuet-trio, variations, sentence, period -- as sections with roles, bar allocations, key relations to the home key, cadence types and phrase labels. Each section carries a harmonic skeleton closing with its cadence, so a plan feeds music.notation.accompaniment directly, and sections fill with a home-key motive transposed strictly or diatonically to the section key, or with a galant schema chain in the section key (fill-section-schema, plan-realize/schema). Sections also carry a hypermeter cycle (2, 3 or 4 bars) with phase, and phrases expand by elision (plan-extend/elision, the 4=1 overlap) or repetition (plan-extend/repeat, the final hyperbeats restated), checked by form-plan-issues and read back by plan-hypermeter-map or hypermeter-estimate. plan-realize returns a grand-staff score with key changes, rehearsal marks and tempo. See examples/form-plan.md for one motive realized as ternary, rondo and sonata, and examples/hypermeter.md for elision and repetition, with score, audio, harmony check and tuning analysis."
 { $subsections binary-plan form-plan-of plan>sections
     section-skeleton fill-section-motive fill-section-schema
-    plan-realize } ;
+    plan-extend/elision plan-realize } ;
 
 ABOUT: "music.notation.form-plan"

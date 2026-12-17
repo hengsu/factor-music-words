@@ -1,4 +1,4 @@
-USING: accessors arrays assocs combinators kernel locals
+USING: accessors arrays assocs combinators kernel locals math
        make music.notation music.notation.harmony
        music.notation.model music.notation.pitches
        sequences sorting tools.test ;
@@ -233,7 +233,7 @@ unit-test
 
 ! The severity table is the single definition the checkers
 ! and the Space sync dump read.
-{ "error" "warning" "info" 13 }
+{ "error" "warning" "info" 18 }
 [ "parallel-fifth" harmony-finding-severities at
   "direct-octave" harmony-finding-severities at
   "comma-placement" harmony-finding-severities at
@@ -271,3 +271,170 @@ unit-test
 
 { 0 } [ ger6-cadential-score "parallel-fifth" kind-count ]
 unit-test
+! --- doubling, tendency catalog, fusion, V7 solutions ---
+
+! The catalog covers leading, chordal seventh,
+! augmented-sixth and borrowed tones, with doubling
+! rules; pull is derived from the resolving ratio.
+{ 18 "never" "never" "avoid" "free" }
+[ tendency-tone-catalog length
+  "leading-tone" tendency-tone-named doubling>>
+  "augmented-sixth-sharp4" tendency-tone-named
+  doubling>>
+  "borrowed-flat6" tendency-tone-named doubling>>
+  "minor-subtonic" tendency-tone-named doubling>> ]
+unit-test
+
+{ t 0 }
+[ "leading-tone" tendency-tone-named tendency-strength
+  "chordal-seventh" tendency-tone-named
+  tendency-strength >
+  "chordal-seventh" tendency-tone-named
+  tendency-strength 0 >
+  and
+  "picardy-third" tendency-tone-named
+  tendency-strength ] unit-test
+
+! Fusion is re-derived from the ratio: octave strongest,
+! just fifth over septimal fifth-like over wolf fifth.
+{ 1 t }
+[ 2 fusion-strength
+  3/2 fusion-strength 7/5 fusion-strength >
+  7/5 fusion-strength 40/27 fusion-strength >
+  1.495 fusion-strength 7/5 fusion-strength >
+  and and ] unit-test
+
+! Doubled leading tone in V, doubled seventh in an
+! incomplete V7, doubled major third, missing third.
+: doubled-leading-score ( -- score )
+    [ b4 w , ] voice [ d4 w , ] voice
+    [ b3 w , ] voice [ g2 w , ] voice satb ;
+
+{ 1 "never" }
+[ doubled-leading-score "doubled-leading-tone"
+  kind-count
+  doubled-leading-score doubling-assessments first
+  verdict>> ] unit-test
+
+: doubled-seventh-score ( -- score )
+    [ f5 w , ] voice [ b4 w , ] voice
+    [ f4 w , ] voice [ g2 w , ] voice satb ;
+
+{ 1 }
+[ doubled-seventh-score "doubled-tendency" kind-count ]
+unit-test
+
+: doubled-third-score ( -- score )
+    [ e5 w , ] voice [ e4 w , ] voice
+    [ c4 w , ] voice [ c3 w , ] voice satb ;
+
+{ 1 "incomplete-fifth-omitted" }
+[ doubled-third-score "doubled-third" kind-count
+  doubled-third-score doubling-assessments first
+  completeness>> ] unit-test
+
+: missing-third-score ( -- score )
+    [ g4 w , ] voice [ g3 w , ] voice
+    [ c4 w , ] voice [ c3 w , ] voice satb ;
+
+{ 1 "incomplete" }
+[ missing-third-score "incomplete-chord" kind-count
+  missing-third-score doubling-assessments first
+  verdict>> ] unit-test
+
+! Clean cadence chords all double the root, preferred.
+{ { "preferred" "preferred" "preferred" } }
+[ clean-score doubling-assessments
+  [ verdict>> ] map >array ] unit-test
+
+! Neapolitan: the bass (degree 4) doubles, flat-2 never.
+: n6-good-score ( -- score )
+    [ aes4 w , ] voice [ f4 w , ] voice
+    [ des4 w , ] voice [ f2 w , ] voice satb ;
+
+{ 0 "preferred" }
+[ n6-good-score "doubled-tendency" kind-count
+  n6-good-score doubling-assessments first verdict>> ]
+unit-test
+
+: n6-bad-score ( -- score )
+    [ des5 w , ] voice [ aes4 w , ] voice
+    [ des4 w , ] voice [ f2 w , ] voice satb ;
+
+{ 1 }
+[ n6-bad-score "doubled-tendency" kind-count ]
+unit-test
+
+! Italian sixth doubles the tonic; doubling flat-6 is a
+! doubled tendency, and a sharp-4 held into the next
+! chord does not open to degree 5.
+: it6-good-score ( -- score )
+    [ c5 w , ] voice [ c4 w , ] voice
+    [ fis3 w , ] voice [ aes2 w , ] voice satb ;
+
+{ "italian-sixth" "preferred" 0 }
+[ it6-good-score doubling-assessments first
+  dup quality>> swap verdict>>
+  it6-good-score "doubled-tendency" kind-count ]
+unit-test
+
+: it6-bad-score ( -- score )
+    [ aes4 w , ] voice [ c4 w , ] voice
+    [ fis3 w , ] voice [ aes2 w , ] voice satb ;
+
+{ 1 }
+[ it6-bad-score "doubled-tendency" kind-count ]
+unit-test
+
+: aug6-held-score ( -- score )
+    [ c5 h , d5 h , ] voice
+    [ c4 h , b4 h , ] voice
+    [ fis3 h , fis3 h , ] voice
+    [ aes2 h , g2 h , ] voice satb ;
+
+{ 1 }
+[ aug6-held-score "unresolved-tendency" kind-count ]
+unit-test
+
+! The three V7-I solutions, classified.
+: v7-standard-score ( -- score )
+    [ f4 h , e4 h , ] voice
+    [ d4 h , c4 h , ] voice
+    [ b3 h , c4 h , ] voice
+    [ g2 h , c3 h , ] voice satb ;
+
+: v7-incomplete-score ( -- score )
+    [ f4 h , e4 h , ] voice
+    [ b3 h , c4 h , ] voice
+    [ g3 h , g3 h , ] voice
+    [ g2 h , c3 h , ] voice satb ;
+
+: v7-drop-score ( -- score )
+    [ b4 h , g4 h , ] voice
+    [ f4 h , e4 h , ] voice
+    [ d4 h , c4 h , ] voice
+    [ g2 h , c3 h , ] voice satb ;
+
+{ { "standard" } { "incomplete-v7" }
+  { "leading-tone-drop" } }
+[ v7-standard-score v7-resolutions [ solution>> ] map
+  >array
+  v7-incomplete-score v7-resolutions [ solution>> ] map
+  >array
+  v7-drop-score v7-resolutions [ solution>> ] map
+  >array ] unit-test
+
+! A parallel fifth whose written ratio is the wolf
+! fifth 40/27 fuses weakly and grades warning, where
+! the just fifth grades error (parallel-score above).
+: wolf-parallel-score ( -- score )
+    [ a4 h , d5 h , ] voice
+    [ f4 h , f4 h , ] voice
+    [ d4 h , b3 h , ] voice
+    [ d3 h , g3 h , ] voice satb ;
+
+{ "warning" t }
+[ wolf-parallel-score harmony-check
+  [ kind>> "parallel-fifth" = ] filter first
+  dup severity>> swap fusion>> 1/4 < ] unit-test
+

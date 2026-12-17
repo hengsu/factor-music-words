@@ -253,3 +253,11 @@ unit-test
 [ "german-sixth" chord-qualities member?
   "common-tone-augmented-sixth" chord-qualities member?
   and ] unit-test
+
+! doubling penalty: root position free, first inversion
+! a tie-breaking fraction, doubled chordal seventh dear
+{ 0 1/2 10 }
+[ c4 [ c4 , e4 , g4 , ] cmn-raw voicing-doubling-penalty
+  c4 [ e4 , g4 , c5 , ] cmn-raw voicing-doubling-penalty
+  g2 [ f4 , b4 , f5 , ] cmn-raw voicing-doubling-penalty ]
+unit-test

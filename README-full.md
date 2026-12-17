@@ -87,9 +87,10 @@ music/notation/develop/      motive development candidates (IN: music.notation.d
 music/notation/nonchord/     non-chord-tone motion classes (IN: music.notation.nonchord)
 music/notation/harmony/      voice-leading / JI checking (IN: music.notation.harmony)
 music/notation/accompaniment/ accompaniment/texture generation (IN: music.notation.accompaniment)
-music/notation/form-plan/   form skeleton generation (IN: music.notation.form-plan)
+music/notation/form-plan/   form skeletons, hypermeter, phrase expansion (IN: music.notation.form-plan)
 music/notation/roman/       Roman-numeral analysis (IN: music.notation.roman)
 music/notation/schema/      galant schemata (IN: music.notation.schema)
+music/notation/modulation/  enharmonic modulation cost (IN: music.notation.modulation)
 TUNING-ANALYSIS.md       tuning tables and comma analysis of the four pieces
 NOTATION-DESIGN.md       design notes for the notation DSL
 CORRESPONDENCE.md        projection correspondence/loss table (generated)
@@ -147,6 +148,9 @@ examples/roman.md            night piece, chorale and I-V-vi-IV read as numerals
 examples/nonchord.md         non-chord-tone motion classes, roman residue, findings
 examples/augmented-sixth.md  augmented-sixth / common-tone chords, JI cents vs V7
 examples/galant-schema.md    galant schema chains, form fill, JI deviation by tuning
+examples/modulation.md       enharmonic reinterpretation roads, comma cost by tuning
+examples/hypermeter.md       hypermeter, elision 4=1 and repetition in form-plan
+examples/doubling-tendency.md doubling rules, tendency catalog, fusion severity
 js/factor.js                (branch factor-js) subset interpreter in JavaScript
 js/index.html               (branch factor-js) self-contained browser demo page
 js/README.md                (branch factor-js) plan and status of the JS experiment
@@ -1175,12 +1179,30 @@ plus just-intonation comma placement: sonorities that
 close exactly after moving one pitch by a syntonic comma,
 with the pitch and remedy named. Findings are
 deterministic tuples {kind severity bar beat voices
-pitches message}; the conventions are style-dependent, so
-counts by severity are the usable output. On the BWV 244
-chorale the check finds no parallel or direct perfects
-(0 errors; 20 warnings, mostly alto/tenor crossing and
-overlap Bach's hymn style permits, and 7 comma-placement
-infos). A third Markdown fence, ```` ```factor-music-check ````,
+pitches message fusion}; the conventions are style-dependent,
+so counts by severity are the usable output. Parallel and
+direct-perfect severity is re-derived from the written
+ratio's fusion strength (1/(1+Tenney height)): a spelled
+fifth whose ratio is the wolf fifth 40/27 grades warning,
+not error, and a septimal fifth-like 7/5 plainer still.
+Doubling rules and the tendency-tone catalog (18 tones with
+resolution expectations and never/avoid/free doubling) are
+checked in gated four-voice chords -- exactly four voices,
+one pitch each, on a beat, matching a triad/seventh/
+augmented-sixth template -- with doubling-assessments
+reporting every verdict and v7-resolutions classifying the
+standard, incomplete-V7 and leading-tone-drop solutions;
+accompaniment inversion choice adds the same rules as a
+doubling penalty. On the BWV 244 chorale the check finds no
+parallel or direct perfects (0 errors; 21 warnings, mostly
+alto/tenor crossing and overlap Bach's hymn style permits
+plus one doubled diminished fifth, and 13 infos: 7 comma
+placement, 6 doubled major thirds). The other validation
+pieces' counts are unchanged (the doubling gate opens only
+for four-voice textures; Dvorak's divisi makes five voices).
+examples/doubling-tendency.md works the flawed/corrected
+pair, the three V7 solutions, the fusion table and the
+measured counts. A third Markdown fence, ```` ```factor-music-check ````,
 renders the findings table, the per-table tuning summary
 and a verdict sentence in a notebook;
 `examples/harmony-check.md` compares a flawed progression
@@ -1314,7 +1336,61 @@ common-tone-diminished7, spelled from the bass tone with an
 augmented sixth { 5 10 } where dominant7 carries { 6 10 }.
 examples/augmented-sixth.md works the SATB cadence, the
 direct-connection parallel, a skeleton realization compared
-across tuning tables, and the common-tone pair. Cadences (perfect, imperfect, half, Phrygian half,
+across tuning tables, and the common-tone pair. Enharmonic reinterpretation modulation
+(`music.notation.modulation`, after Open Music Theory v2)
+enumerates the roads between two keys -- pivot chord,
+common tone, Ger+6 = V7 both ways, diminished seventh --
+and prices each road: tones resolved under the old and
+new tonic anchors with the pivot tone held, each tone's
+quotient exact, in cents, and as a syntonic-comma power
+plus residual, ranked by total movement with the net
+quotient kept separate so cancellation cannot hide the
+price. Ger+6 = V7 from C to D-flat costs 19.6 cents of
+movement in fifth-chain (the respelt tone only), 41.1
+triadic (two tones a comma in opposite directions, net
+-2.0) and meantone (the diesis only), 54.5 septimal
+(two septimal commas 64/63: the dominant seventh closes
+4:5:6:7 only under a root anchor, not the tonic-anchored
+table). The Widmung common tone A-flat to G-sharp costs
+128/125 in every table; pivot chords charge only
+re-anchoring, so where a table places its comma decides
+which pivot is free. Generation sounds the reinterpreted
+sonority under a disposition -- hold, comma (nearest
+comma power, absorbing all but 2.0 cents except
+septimal's 11.5), retune, anchored -- and appends it
+with the new tonic triad to a skeleton (modulate-via) or
+builds a key-changing score (modulation-score).
+examples/modulation.md works the tuning comparison, the
+disposition residuals, diminished-seventh, Widmung and
+pivot roads. Hypermeter and phrase expansion
+(after Open Music Theory v2) live in form-plan: each
+section carries a 2-, 3- or 4-bar cycle (default 4) and
+a phase, propagated in hyperbeat-count space so an
+expansion does not shift what follows. plan-extend/elision
+overlaps the next section's first bar with this section's
+last (4=1, allocated bars counted in both, sounding bars
+once, the earlier cadence chord and fill kept);
+plan-extend/repeat restates a section's final bars
+(hyperbeats 3-4 of four), the cadence pair and the fill
+tail sounding twice. form-plan-issues checks cadence
+placement on the final hyperbeat, core bars filling whole
+cycles, and an elided bar's chord agreeing between
+sections -- a period's half-cadence V against the
+consequent's opening I, or a ternary close against the
+vi episode's opening, is flagged, so standard boundaries
+elide only where the cadence target is the next opening.
+Measured: two home perfect sections elide 8 allocated
+bars into 7 sounding, skeleton reading I-vi-V-I-vi-V-I,
+validate and harmony clean; a repeated ternary A sounds
+14 bars with hyperbeats 1 2 3 4 3 4; an unexpanded 6+4
+period draws three findings and none read as repetition.
+hypermeter-estimate ranks period/phase readings of cadence
+bars (ties prefer 4, then 2, then 3); the night piece's
+cadences at bars 5 and 21 read as a four-bar cycle ending
+there, the same bars beginning phrases under elision.
+examples/hypermeter.md works elision and repetition with
+motive and schema fills, the findings and the estimate
+table. Cadences (perfect, imperfect, half, Phrygian half,
 deceptive, plagal) are read at bar level at phrase boundaries,
 and the analysis follows declared key changes or explicit key
 segments for a modulation the key signature does not state.

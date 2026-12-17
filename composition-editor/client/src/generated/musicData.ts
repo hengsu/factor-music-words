@@ -196,6 +196,10 @@ export const HARMONY_FINDING_SEVERITIES: Record<string, "error" | "warning" | "i
   "comma-placement": "info",
   "direct-fifth": "warning",
   "direct-octave": "warning",
+  "doubled-leading-tone": "warning",
+  "doubled-tendency": "warning",
+  "doubled-third": "info",
+  "incomplete-chord": "info",
   "parallel-fifth": "error",
   "parallel-octave": "error",
   "spacing-gap": "info",
@@ -203,6 +207,7 @@ export const HARMONY_FINDING_SEVERITIES: Record<string, "error" | "warning" | "i
   "unresolved-leading-tone": "warning",
   "unresolved-seventh": "warning",
   "unresolved-suspension": "warning",
+  "unresolved-tendency": "warning",
   "voice-crossing": "warning",
   "voice-overlap": "warning",
 };

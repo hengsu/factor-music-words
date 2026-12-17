@@ -45,7 +45,19 @@
 ! Either way the inversion actually used is the rotation
 ! (successive tones raised an octave) minimizing total
 ! semitone movement from the previous chord's voicing, so
-! common tones stay put where the spelling allows.
+! common tones stay put where the spelling allows, plus a
+! doubling penalty (voicing-doubling-penalty, after Open
+! Music Theory v2 part-writing): a doubled tendency tone
+! (chordal seventh, diminished or augmented fifth) costs
+! most, a doubled major third less, root and fifth least,
+! and putting a tendency tone in the bass (third
+! inversion, diminished fifth in the bass) costs more
+! than a whole step of extra movement, while the
+! root/fifth/third bass penalties are fractions that only
+! break movement ties toward the plainer inversion. The
+! generated candidates never double a tone themselves, so
+! the doubled-tone part bites on explicit chords; the
+! bass part is what steers generated inversions.
 USING: accessors arrays assocs combinators kernel locals
        make math math.functions math.order
        music.notation.forms music.notation.model
@@ -243,9 +255,55 @@ TUPLE: accompaniment-options meter unit register voicing
         ] map sum
     ] if ;
 
+! Doubling penalty of one tone by its offset from the
+! root: tendency tones (seventh, diminished/augmented
+! fifth) never double, major third avoids, root free.
+:: (tone-doubling-penalty) ( offset -- penalty )
+    {
+        { [ offset { 0 0 } = ] [ 0 ] }
+        { [ offset first 6 = ] [ 8 ] }
+        { [ offset { { 4 6 } { 4 8 } } member? ] [ 6 ] }
+        { [ offset { 2 4 } = ] [ 2 ] }
+        { [ offset { 2 3 } = ] [ 1/2 ] }
+        { [ offset { 4 7 } = ] [ 1/4 ] }
+        [ 2 ]
+    } cond ;
+
+:: (pc-of) ( pitch -- pc )
+    pitch step>> 7 floored-mod
+    pitch semi>> 12 floored-mod 2array ;
+
+:: (offset-of) ( root pitch -- offset )
+    pitch step>> root step>> - 7 floored-mod
+    pitch semi>> root semi>> - 12 floored-mod 2array ;
+
+! Penalty of a voicing against its root: each doubled
+! pitch class beyond the first occurrence, plus the bass
+! tone's inversion penalty (fractions for root/fifth/
+! third, whole steps for a tendency-tone bass).
+:: (voicing-doubling-penalty) ( root voicing -- penalty )
+    voicing [ (pc-of) ] map :> pcs
+    voicing [| pitch index |
+        pitch (pc-of) pcs index head member? [
+            root pitch (offset-of)
+            (tone-doubling-penalty)
+        ] [ 0 ] if
+    ] map-index sum
+    voicing [ semi>> ] sort-by first :> bass
+    root bass (offset-of) :> bass-offset
+    bass-offset (tone-doubling-penalty) 4 / + ;
+
+! The first chord keeps its authored shape (root position
+! or drop-2): the penalty steers inversions in context,
+! it does not re-voice the opening.
 :: (choose-voicing) ( tones previous options -- voicing )
     tones options (voicing-candidates)
-    [ dup previous swap (movement) 2array ] map
+    [ dup previous swap (movement)
+      previous empty? [ 0 ] [
+          over tones first swap
+          (voicing-doubling-penalty)
+      ] if +
+      2array ] map
     [ second ] sort-by first first ;
 
 ! --- event builders ---
@@ -478,6 +536,11 @@ PRIVATE>
 ! unanchored resolution; see the header on anchored?).
 :: chord-tones ( chord -- pitches )
     chord <accompaniment-options> (tones) ;
+
+! voicing-doubling-penalty: the doubling/inversion
+! penalty choose-voicing adds to movement (see header).
+: voicing-doubling-penalty ( root voicing -- penalty )
+    (voicing-doubling-penalty) ;
 
 ! accompaniment-voice: generate one voice of the named
 ! texture over the skeleton. Bars follow the options

@@ -2,7 +2,8 @@ USING: accessors arrays continuations kernel locals math
        music.notation music.notation.accompaniment
        music.notation.form-plan music.notation.forms
        music.notation.harmony music.notation.model
-       music.notation.pitches music.notation.sounding
+       music.notation.pitches music.notation.roman
+       music.notation.sounding
        music.notation.tuning sequences sequences.generalizations tools.test ;
 IN: music.notation.form-plan.tests
 
@@ -295,3 +296,166 @@ unit-test
 { { 4 4 } }
 [ ternary dup sections>> first fill-section-schema
   [ bars>> length ] map ] unit-test
+
+! hypermeter roles: 1 begins, last ends, 3 of 4 drives
+{ { "beginning" "ending" } } [ 2 hyperbeat-roles ]
+unit-test
+{ { "beginning" "middle" "ending" } }
+[ 3 hyperbeat-roles ] unit-test
+{ { "beginning" "middle" "drive" "ending" } }
+[ 4 hyperbeat-roles ] unit-test
+{ 4 } [ 4 4 0 hyperbeat-of-bar ] unit-test
+{ 1 } [ 5 4 0 hyperbeat-of-bar ] unit-test
+{ 4 } [ 5 4 3 hyperbeat-of-bar ] unit-test
+
+! default four-bar cycle: phases propagate through
+! subphrase sections (sentence 2+2+2+2 is one cycle
+! twice, no cadence-placement findings)
+{ { { 1 2 3 4 } { 1 2 3 4 } { 1 2 3 4 } } }
+[ ternary plan-hyperbeats ] unit-test
+{ { { 1 2 } { 3 4 } { 1 2 } { 3 4 } } }
+[ c4 "major" { 2 2 2 2 } sentence-plan plan-hyperbeats ]
+unit-test
+{ { } }
+[ c4 "major" { 2 2 2 2 } sentence-plan form-plan-issues ]
+unit-test
+{ { } }
+[ c4 "major" { 8 8 8 8 8 } rondo-plan form-plan-issues ]
+unit-test
+{ { } }
+[ c4 "major" { 8 8 8 8 8 } sonata-plan form-plan-issues ]
+unit-test
+
+! two- and three-bar cycles
+{ { { 1 2 1 2 } { 1 2 1 2 } } }
+[ c4 "major" { 4 4 } period-plan 2 plan-hypermeter
+  plan-hyperbeats ] unit-test
+{ { } }
+[ c4 "major" { 3 3 } period-plan 3 plan-hypermeter
+  form-plan-issues ] unit-test
+
+! a phase-3 entry puts both cadences on hyperbeat 3
+{ 2 }
+[ c4 "major" { 4 4 } period-plan 3 plan-hyper-phase
+  form-plan-issues length ] unit-test
+
+! elision 4=1 between two home perfect sections:
+! 8 allocated bars sound as 7, the shared bar is
+! hyperbeat 4 ending A and hyperbeat 1 beginning A2
+:: elided ( -- plan )
+    c4 "major" "custom"
+    { { "A" 4 "I" "perfect" "theme" }
+      { "A2" 4 "I" "perfect" "theme" } }
+    form-plan-of 0 plan-extend/elision ;
+
+{ { 8 7 { 1 4 } } }
+[ elided dup plan-allocated-bars
+  over plan-total-bars rot plan-section-starts 3array ]
+unit-test
+{ { { 1 2 3 4 } { 1 2 3 4 } } }
+[ elided plan-hyperbeats ] unit-test
+{ { } } [ elided form-plan-issues ] unit-test
+{ { { 4 "ending" } { 1 "beginning" } } }
+[ elided plan-hypermeter-map [ first 4 = ] filter
+  [ dup fourth swap 4 swap nth 2array ] map ] unit-test
+{ { "I" "vi" "V" "I" "vi" "V" "I" } }
+[ elided plan-skeleton c4 "major" skeleton>roman-labels ]
+unit-test
+{ { 7 0 } }
+[ elided plan-realize/schema
+  dup staves>> first staves>> first voices>> first
+  bars>> length
+  swap harmony-check [ severity>> "error" = ] count
+  2array ] unit-test
+{ { 7 0 0 } }
+[ [ f4 "major" "custom"
+    { { "A" 4 "I" "perfect" "theme" }
+      { "A2" 4 "I" "perfect" "theme" } }
+    form-plan-of { 3 4 } plan-meter 56 plan-tempo
+    "septimal" plan-tuning 0 plan-extend/elision
+    motive "oom-pah" plan-realize
+    dup staves>> first staves>> first voices>> first
+    bars>> length
+    over validate-score [ severity>> "error" = ] count
+    rot harmony-check [ severity>> "error" = ] count
+    3array ] in-f-septimal ] unit-test
+
+! elision where the shared chord disagrees is flagged:
+! a half cadence's V is not the consequent's opening I,
+! and a ternary A close is not the vi episode's opening
+{ 1 }
+[ c4 "major" { 4 4 } period-plan 0 plan-extend/elision
+  form-plan-issues length ] unit-test
+{ 1 }
+[ ternary 0 plan-extend/elision form-plan-issues length ]
+unit-test
+
+! repetition: hyperbeats 3-4 restated, cadence pair
+! sounds twice, what follows keeps its phase
+:: repeated ( -- plan )
+    c4 "major" { 4 4 } period-plan
+    1 plan-extend/repeat-tail ;
+
+{ { 10 { { 1 2 3 4 } { 1 2 3 4 3 4 } } } }
+[ repeated dup plan-total-bars
+  swap plan-hyperbeats 2array ] unit-test
+{ { } } [ repeated form-plan-issues ] unit-test
+{ { "I" "vi" "I" "V" "I" "vi" "V" "I" "V" "I" } }
+[ repeated plan-skeleton c4 "major"
+  skeleton>roman-labels ] unit-test
+{ { "prinner" "cadenza-semplice" "repeat-tail" } }
+[ repeated dup sections>> second section-schema-names ]
+unit-test
+{ { 10 0 } }
+[ repeated plan-realize/schema
+  dup staves>> first staves>> first voices>> first
+  bars>> length
+  swap harmony-check [ severity>> "error" = ] count
+  2array ] unit-test
+
+! an unexpanded 6+4 period misplaces both cadences;
+! reading the 6 as a repetition expansion repairs it
+{ 3 }
+[ c4 "major" { 6 4 } period-plan form-plan-issues
+  length ] unit-test
+{ { } }
+[ c4 "major" { 4 4 } period-plan 0 plan-extend/repeat-tail
+  form-plan-issues ] unit-test
+{ { { 1 2 3 4 3 4 } { 1 2 3 4 } } }
+[ c4 "major" { 4 4 } period-plan 0 plan-extend/repeat-tail
+  plan-hyperbeats ] unit-test
+
+! repetition in a motive realization: ternary A grows
+! to 6 bars, the whole sounds 14, checks clean
+{ { 14 0 0 } }
+[ [ ternary 0 plan-extend/repeat-tail
+    motive "oom-pah" plan-realize
+    dup staves>> first staves>> first voices>> first
+    bars>> length
+    over validate-score [ severity>> "error" = ] count
+    rot harmony-check [ severity>> "error" = ] count
+    3array ] in-f-septimal ] unit-test
+
+! estimate from cadence bars: ties prefer 4 over 2;
+! the night piece's cadence bars 5 and 21 read as a
+! four-bar cycle ending there (phase 3), the elision
+! reading the same bars begin phrases
+{ { { 4 0 3 3 } { 2 0 3 3 } } }
+[ { 4 8 12 } hypermeter-estimate 2 head ] unit-test
+{ { 3 0 3 3 } }
+[ { 3 6 9 } hypermeter-estimate first ] unit-test
+{ { 4 3 2 2 } }
+[ { 5 21 } hypermeter-estimate first ] unit-test
+
+! invalid periods, phases and expansions throw
+{ t t t t t t }
+[ [ [ c4 "major" { 4 4 } period-plan 5 plan-hypermeter ]
+    [ drop t ] recover
+    [ c4 "major" { 4 4 } period-plan 4 plan-hyper-phase ]
+    [ drop t ] recover
+    [ elided 1 plan-extend/elision ] [ drop t ] recover
+    [ elided 0 plan-extend/elision ] [ drop t ] recover
+    [ repeated 1 plan-extend/repeat-tail ]
+    [ drop t ] recover
+    [ c4 "major" { 4 4 } period-plan 0 3 plan-extend/repeat ]
+    [ drop t ] recover ] in-f-septimal ] unit-test

@@ -49,22 +49,51 @@
 ! accompaniment texture. Schema degrees are spelled in
 ! the section key and respelled under the home anchor,
 ! keeping pitch identity across sections as elsewhere.
+!
+! Hypermeter (Open Music Theory v2, phrase expansion):
+! each section carries a hypermeter period (2, 3 or 4
+! bars, default 4), the phase of its first bar, an
+! overlap count and an expansion label. Hyperbeat 1
+! begins, the last hyperbeat ends (a cadence lands
+! there), the middle hyperbeats continue, and in a
+! four-bar cycle hyperbeat 3 drives toward the close.
+! Two operations expand a phrase: plan-extend/elision
+! overlaps the next section's first bar with this
+! section's last (4=1, one sounding bar with both
+! identities), and plan-extend/repeat repeats a
+! section's final bars (hyperbeats 3-4 of a four-bar
+! cycle), the repeated tail keeping its original
+! hyperbeats. Phases propagate in hyperbeat-count
+! space, so an elided section still begins on
+! hyperbeat 1 and a repetition does not shift what
+! follows. form-plan-issues checks cadence placement
+! and period/bar-count agreement; hypermeter-estimate
+! reads a period and phase back from cadence bars
+! (for example roman-cadences bar numbers).
 USING: accessors arrays assocs combinators kernel locals
        make math math.functions math.order math.parser
        math.statistics music.notation
        music.notation.accompaniment music.notation.forms
        music.notation.model music.notation.schema
        music.notation.tuning
-       sequences sequences.generalizations strings ;
+       sequences sequences.generalizations sorting
+       strings ;
 IN: music.notation.form-plan
 
 ! One section of a form plan. relation is a key relation
 ! name read against the home mode (see header); mode is
 ! the section key's mode, derived from the relation at
 ! construction; cadence one of cadence-types; phrase a
-! phrase-structure label.
+! phrase-structure label. hyper-period is the
+! hypermeter cycle in bars (2, 3 or 4), hyper-phase
+! the 0-based hyperbeat offset of the first bar,
+! overlap 1 when the first bar is elided with the
+! previous section's last, expansion "none", "elision"
+! or "repetition", repeat-bars the repeated tail
+! length of a repetition expansion (0 otherwise).
 TUPLE: form-section role bars relation mode cadence
-       phrase ;
+       phrase hyper-period hyper-phase overlap expansion
+       repeat-bars ;
 
 ! A whole form skeleton. tonic/mode are the home key,
 ! meter a time signature, tempo quarter-note bpm or f,
@@ -136,6 +165,28 @@ CONSTANT: relation-specs
     [ "section bars must be a positive integer" throw ]
     unless bars ;
 
+:: (check-period) ( period -- period )
+    period { 2 3 4 } member?
+    [ "hypermeter period must be 2, 3 or 4 bars" throw ]
+    unless period ;
+
+! Hyperbeat-count advance of a section: its core bars.
+! A repeated tail restates hyperbeats already counted,
+! and an elided first bar is counted in both sections,
+! so neither shifts the phase of what follows.
+:: (section-advance) ( section -- n )
+    section bars>> section repeat-bars>> - ;
+
+! Recompute every section's phase from the first
+! section's, propagating in hyperbeat-count space.
+:: (recompute-phases) ( sections -- sections' )
+    sections first hyper-phase>> :> phase!
+    sections [| section |
+        section clone
+        phase section hyper-period>> mod >>hyper-phase
+        phase section (section-advance) + phase!
+    ] map ;
+
 :: (canonical-relation) ( relation home-mode -- relation' )
     {
         { [ relation "tonic" = ]
@@ -165,14 +216,15 @@ CONSTANT: relation-specs
     role bars (check-bars)
     relation home-mode (canonical-relation)
     relation home-mode (relation-spec) third
-    cadence phrase form-section boa ;
+    cadence phrase 4 0 0 "none" 0 form-section boa ;
 
 :: (make-plan) ( form tonic mode specs -- plan )
     mode (check-mode) drop
     specs empty?
     [ "form plan needs at least one section" throw ] when
     form tonic mode { 4 4 } f "triadic"
-    specs [ mode (spec>section) ] map form-plan boa ;
+    specs [ mode (spec>section) ] map (recompute-phases)
+    form-plan boa ;
 
 :: (check-count) ( bars n form -- bars )
     bars length n =
@@ -223,6 +275,166 @@ PRIVATE>
 :: plan-tuning ( plan tuning -- plan' )
     tuning tuning-by-name drop
     plan clone tuning >>tuning ;
+
+! --- hypermeter and phrase expansion ---
+
+: hypermeter-periods ( -- seq ) { 2 3 4 } ;
+
+! hyperbeat-role: what a hyperbeat does in its cycle.
+! 1 begins, the last ends, a four-bar cycle's 3 drives
+! toward the close, the rest continue.
+:: hyperbeat-role ( period beat -- role )
+    period (check-period) drop
+    beat 1 period between?
+    [ "hyperbeat outside its period" throw ] unless
+    {
+        { [ beat 1 = ] [ "beginning" ] }
+        { [ beat period = ] [ "ending" ] }
+        { [ period 4 = beat 3 = and ] [ "drive" ] }
+        [ "middle" ]
+    } cond ;
+
+:: hyperbeat-roles ( period -- roles )
+    period <iota> [ 1 + period swap hyperbeat-role ] map ;
+
+! section-hyperbeats: the hyperbeat of each allocated
+! bar. A repetition's tail restates the core's final
+! hyperbeats (3-4 again in a four-bar cycle), it does
+! not continue 1-2.
+:: section-hyperbeats ( section -- beats )
+    section bars>> section repeat-bars>> - :> core
+    core 1 >= section repeat-bars>> core <= and
+    [ "repeated tail longer than the section core"
+      throw ] unless
+    core <iota> [| i |
+        section hyper-phase>> i +
+        section hyper-period>> mod 1 +
+    ] map :> core-beats
+    section repeat-bars>> zero? [ core-beats ] [
+        core-beats core-beats section repeat-bars>> tail
+        append
+    ] if ;
+
+:: section-cadence-hyperbeat ( section -- beat )
+    section section-hyperbeats last ;
+
+:: plan-hyperbeats ( plan -- beats )
+    plan sections>> [ section-hyperbeats ] map ;
+
+<PRIVATE
+
+:: (with-sections) ( plan sections -- plan' )
+    plan clone sections (recompute-phases) >>sections ;
+
+:: (check-index) ( plan index -- index )
+    index 0 plan sections>> length 1 - between?
+    [ "section index out of range" throw ] unless index ;
+
+:: (replace-section) ( plan index section -- plan' )
+    plan sections>> clone :> sections
+    section index sections set-nth
+    plan sections (with-sections) ;
+
+PRIVATE>
+
+! plan-hypermeter: set every section's period (2, 3
+! or 4 bars) and recompute phases; the first section's
+! phase is kept, reduced into the new period.
+:: plan-hypermeter ( plan period -- plan' )
+    period (check-period) drop
+    plan plan sections>>
+    [ clone period >>hyper-period ] map (with-sections) ;
+
+! plan-hyper-phase: set the first section's phase
+! (0-based hyperbeat offset of bar 1; a pickup phrase
+! entering on hyperbeat 4 of 4 has phase 3) and
+! recompute the rest.
+:: plan-hyper-phase ( plan phase -- plan' )
+    phase 0 plan sections>> first hyper-period>> 1 -
+    between?
+    [ "hypermeter phase outside the first period"
+      throw ] unless
+    plan 0 plan sections>> first clone
+    phase >>hyper-phase (replace-section) ;
+
+! plan-extend/elision: overlap section index+1's first
+! bar with section index's last (4=1). The shared bar
+! sounds once, keeping the earlier section's cadence
+! chord and motive/schema bar; the later section
+! begins there, on hyperbeat 1 when the earlier
+! cadence lands on the final hyperbeat. Both need at
+! least two bars, and a section elides only once.
+:: plan-extend/elision ( plan index -- plan' )
+    plan index (check-index) drop
+    index plan sections>> length 1 - <
+    [ "elision needs a following section" throw ] unless
+    index plan sections>> nth :> before
+    index 1 + plan sections>> nth :> after
+    before bars>> 2 >= after bars>> 2 >= and
+    [ "elision needs two bars on each side" throw ]
+    unless
+    after overlap>> zero?
+    [ "section already elided" throw ] unless
+    plan index 1 + after clone
+    1 >>overlap "elision" >>expansion
+    (replace-section) ;
+
+! plan-extend/repeat: repeat section index's final
+! count bars (hyperbeats 3-4 when count is 2 in a
+! four-bar cycle). The section grows by count bars;
+! its skeleton, motive and schema fills restate the
+! tail, and what follows keeps its phase. A section
+! repeats only once, and the tail must fit the core.
+:: plan-extend/repeat ( plan index count -- plan' )
+    plan index (check-index) drop
+    index plan sections>> nth :> section
+    section repeat-bars>> zero?
+    [ "section already repetition-expanded" throw ]
+    unless
+    count 1 >= count section bars>> count - <= and
+    [ "repeated tail must fit the section core" throw ]
+    unless
+    plan index section clone
+    section bars>> count + >>bars
+    count >>repeat-bars "repetition" >>expansion
+    (replace-section) ;
+
+! plan-extend/repeat-tail: repeat the final half of
+! the cycle (2 bars of 4, 2 of 3, 1 of 2).
+:: plan-extend/repeat-tail ( plan index -- plan' )
+    plan index (check-index) drop
+    index plan sections>> nth hyper-period>> 2 / ceiling
+    >integer :> count
+    plan index count plan-extend/repeat ;
+
+! hyperbeat-of-bar: hyperbeat of a 1-based bar under a
+! period and the phase of bar 1.
+:: hyperbeat-of-bar ( bar period phase -- beat )
+    period (check-period) drop
+    bar 1 - phase + period mod 1 + ;
+
+! hypermeter-estimate: rank { period phase hits total }
+! readings of cadence target bars (1-based, as
+! roman-cadences reports them) by how many land on the
+! final hyperbeat; ties prefer the commoner cycle
+! (4, then 2, then 3). An elided cadence bar is both
+! an ending and a beginning, which a single phase
+! cannot state; the estimate reads the ending side.
+:: hypermeter-estimate ( cadence-bars -- estimates )
+    cadence-bars [ dup integer? [ 0 > ] [ drop f ] if ]
+    all?
+    [ "cadence bars must be positive integers" throw ]
+    unless
+    { 4 2 3 } [| period |
+        period <iota> [| phase |
+            period phase
+            cadence-bars [ period phase hyperbeat-of-bar
+                           period = ] count
+            cadence-bars length 4 narray
+        ] map
+    ] map concat
+    [ dup third neg swap first { 4 2 3 } index 2array ]
+    sort-by ;
 
 ! --- standard forms ---
 ! Each takes the home tonic, mode and the section bar
@@ -404,15 +616,51 @@ PRIVATE>
 
 ! --- reading a plan ---
 
-:: plan-total-bars ( plan -- n )
+! plan-allocated-bars: section bars as allocated,
+! counting an elided bar in both sections.
+:: plan-allocated-bars ( plan -- n )
     plan sections>> [ bars>> ] map sum ;
 
-! Section start bars, 1-based, in section order.
+! plan-total-bars: sounding bars; an elided bar sounds
+! once, so overlaps come off the allocated total.
+:: plan-total-bars ( plan -- n )
+    plan plan-allocated-bars
+    plan sections>> [ overlap>> ] map sum - ;
+
+! Section start bars, 1-based sounding bars, in
+! section order; an elided section starts on the
+! previous section's last bar.
 :: plan-section-starts ( plan -- starts )
     plan sections>> { } 1 2array [| acc section |
         acc first2 :> start :> done
-        done start suffix start section bars>> + 2array
+        start section overlap>> - :> here
+        done here suffix here section bars>> + 2array
     ] reduce first ;
+
+! plan-hypermeter-map: one { bar section-index role
+! hyperbeat hyperbeat-role } row per allocated bar, in
+! section order. An elided bar appears twice at the
+! same sounding bar: ending the old section, beginning
+! the new (4=1).
+:: plan-hypermeter-map ( plan -- rows )
+    plan sections>> plan plan-section-starts zip
+    [| pair index |
+        pair first2 :> start :> section
+        section section-hyperbeats [| beat i |
+            start i + index section role>> beat
+            section hyper-period>> beat hyperbeat-role
+            5 narray
+        ] map-index
+    ] map-index concat ;
+
+:: hypermeter-summary ( plan -- string )
+    plan plan-hypermeter-map [| row |
+        "bar " row first number>string append
+        ": " append row third append
+        " hyperbeat " append
+        row fourth number>string append
+        " (" append row 4 swap nth append ")" append
+    ] map "\n" join ;
 
 <PRIVATE
 
@@ -463,47 +711,19 @@ PRIVATE>
     plan mode>> append ", " append
     plan plan-total-bars number>string append
     " bars" append
-    plan plan>sections [| row |
+    plan plan>sections plan sections>>
+    [| row section |
         "\n  bar " row 6 swap nth number>string append
         ": " append row first append
         " (" append row second number>string append
         " bars, " append row third append " = " append
         row fourth append ", " append row 4 swap nth append
         " cadence, " append row 5 swap nth append
+        section expansion>> "none" = [
+            ", " append section expansion>> append
+        ] unless
         ")" append
-    ] map concat append ;
-
-! form-plan-issues: sanity findings as strings; empty is
-! a sound plan. Constructors already throw on unknown
-! relations, cadences and non-positive bars, so these
-! are the musical checks: a final section that does not
-! close perfect or plagal, a refrain that leaves home,
-! a sonata recapitulation secondary not home.
-:: form-plan-issues ( plan -- issues )
-    { } :> issues!
-    plan sections>> last cadence>>
-    { "perfect" "plagal" } member? not [
-        issues "final section does not close with a perfect or plagal cadence"
-        suffix issues!
-    ] when
-    plan form>> "rondo" = [
-        plan sections>> [ role>> "refrain" = ] filter
-        [ relation>> { "tonic" "I" "i" } member? ] all? not [
-            issues "a rondo refrain leaves the home key"
-            suffix issues!
-        ] when
-    ] when
-    plan form>> "sonata" = [
-        plan sections>> 4 swap nth relation>>
-        { "tonic" "I" "i" } member? not [
-            issues "sonata recapitulation secondary is not in the home key"
-            suffix issues!
-        ] when
-    ] when
-    issues ;
-
-:: valid-form-plan? ( plan -- ? )
-    plan form-plan-issues empty? ;
+    ] 2map concat append ;
 
 ! --- harmonic skeleton per section ---
 
@@ -553,11 +773,10 @@ PRIVATE>
     mode "major" = { "I" "vi" "IV" "ii" }
     { "i" "VI" "iv" "III" } ? ;
 
-! Degree names filling the section: one per bar, the
-! cadence pair last (a one-bar section is the cadence's
-! final chord alone).
-:: (section-degrees) ( section -- names )
-    section bars>> :> n
+! Degree names filling the core section: one per bar,
+! the cadence pair last (a one-bar section is the
+! cadence's final chord alone).
+:: (core-degrees) ( section n -- names )
     section cadence>> section mode>> (cadence-pair)
     :> pair
     n 1 = [ pair second 1array ] [
@@ -567,6 +786,15 @@ PRIVATE>
             [ cycle length mod cycle nth ] map
             pair append
         ] if
+    ] if ;
+
+! A repetition restates the core's final degrees, so
+! the cadence pair sounds twice (V-I, V-I).
+:: (section-degrees) ( section -- names )
+    section section bars>> section repeat-bars>> -
+    (core-degrees) :> core
+    section repeat-bars>> zero? [ core ] [
+        core core section repeat-bars>> tail append
     ] if ;
 
 :: (bar-beats) ( plan -- beats )
@@ -597,9 +825,159 @@ PRIVATE>
 
 ! plan-skeleton: every section's skeleton concatenated,
 ! ready for accompaniment-voice over the whole form.
+! An elided section's first chord is the shared bar,
+! already stated as the previous cadence, so it drops.
 :: plan-skeleton ( plan -- skeleton )
-    plan sections>>
-    [ plan swap section-skeleton ] map concat ;
+    plan sections>> [| section |
+        plan section section-skeleton
+        section overlap>> tail
+    ] map concat ;
+
+<PRIVATE
+
+:: (issue) ( issues message -- issues' )
+    issues message suffix ;
+
+:: (chord-identity) ( chord -- identity )
+    chord root>> step>> chord root>> semi>>
+    chord quality>> 3array ;
+
+! Hypermeter findings for one section, appended.
+:: (section-hyper-issues) ( plan section index issues
+                            -- issues' )
+    issues :> found!
+    section hyper-period>> { 2 3 4 } member? not [
+        found "section " index number>string append
+        " (" append section role>> append
+        ") hypermeter period is not 2, 3 or 4" append
+        (issue) found!
+    ] when
+    section hyper-phase>> 0
+    section hyper-period>> 1 - between? not [
+        found "section " index number>string append
+        " (" append section role>> append
+        ") hypermeter phase is outside its period" append
+        (issue) found!
+    ] when
+    section overlap>> { 0 1 } member? not
+    index zero? section overlap>> zero? not and or [
+        found "section " index number>string append
+        " (" append section role>> append
+        ") has an impossible elision overlap" append
+        (issue) found!
+    ] when
+    section repeat-bars>> 0 section bars>> between?
+    section repeat-bars>> section bars>>
+    section repeat-bars>> - <= and not [
+        found "section " index number>string append
+        " (" append section role>> append
+        ") repeated tail is longer than its core" append
+        (issue) found!
+    ] when
+    ! Cadence placement and period agreement are checked
+    ! on phrase-length sections (at least one full
+    ! cycle); shorter sections are subphrases inside a
+    ! cycle, like a sentence's two-bar basic idea.
+    section hyper-period>> { 2 3 4 } member?
+    section repeat-bars>> section bars>>
+    section repeat-bars>> - <= and
+    section bars>> section hyper-period>> >= and
+    section cadence>> "none" = not and [
+        section section-cadence-hyperbeat
+        section hyper-period>> = not [
+            found "section " index number>string append
+            " (" append section role>> append
+            ") cadence lands on hyperbeat " append
+            section section-cadence-hyperbeat
+            number>string append " of " append
+            section hyper-period>> number>string append
+            ", not the final hyperbeat" append
+            (issue) found!
+        ] when
+        section bars>> section repeat-bars>> -
+        section hyper-period>> mod zero? not [
+            found "section " index number>string append
+            " (" append section role>> append
+            ") core bars do not fill whole hypermeter cycles"
+            append (issue) found!
+        ] when
+    ] when
+    found ;
+
+! Elision findings at the boundary before section
+! index: the shared bar must be a final hyperbeat
+! becoming a first (4=1), and the two sections must
+! agree on its chord.
+:: (elision-issues) ( plan section index issues
+                      -- issues' )
+    section overlap>> zero? index zero? or [ issues ] [
+        issues :> found!
+        index 1 - plan sections>> nth :> before
+        before section-cadence-hyperbeat
+        before hyper-period>> = not
+        section section-hyperbeats first 1 = not or [
+            found "elision before section "
+            index number>string append " (" append
+            section role>> append
+            ") is not a final hyperbeat becoming a first"
+            append (issue) found!
+        ] when
+        plan before section-skeleton last (chord-identity)
+        plan section section-skeleton first
+        (chord-identity) = not [
+            found "elision before section "
+            index number>string append " (" append
+            section role>> append
+            ") shared bar harmony differs between sections"
+            append (issue) found!
+        ] when
+        found
+    ] if ;
+
+PRIVATE>
+
+! form-plan-issues: sanity findings as strings; empty is
+! a sound plan. Constructors already throw on unknown
+! relations, cadences and non-positive bars, so these
+! are the musical checks: a final section that does not
+! close perfect or plagal, a refrain that leaves home,
+! a sonata recapitulation secondary not home, and the
+! hypermeter checks -- cadence on the final hyperbeat,
+! core bars filling whole cycles, elision as a true
+! 4=1 with an agreed shared chord. Phrase-length
+! sections only for cadence placement: a sentence's
+! two-bar parts are subphrases inside one cycle.
+:: form-plan-issues ( plan -- issues )
+    { } :> issues!
+    plan sections>> last cadence>>
+    { "perfect" "plagal" } member? not [
+        issues "final section does not close with a perfect or plagal cadence"
+        suffix issues!
+    ] when
+    plan form>> "rondo" = [
+        plan sections>> [ role>> "refrain" = ] filter
+        [ relation>> { "tonic" "I" "i" } member? ] all? not [
+            issues "a rondo refrain leaves the home key"
+            suffix issues!
+        ] when
+    ] when
+    plan form>> "sonata" = [
+        plan sections>> 4 swap nth relation>>
+        { "tonic" "I" "i" } member? not [
+            issues "sonata recapitulation secondary is not in the home key"
+            suffix issues!
+        ] when
+    ] when
+    plan sections>> [| section index |
+        plan section index issues (section-hyper-issues)
+        issues!
+        plan section index issues (elision-issues)
+        issues!
+    ] each-index
+    issues ;
+
+:: valid-form-plan? ( plan -- ? )
+    plan form-plan-issues empty? ;
 
 ! --- filling sections with a motive ---
 
@@ -615,6 +993,26 @@ PRIVATE>
     ] when
     bars motive-bars /i [ voice ] replicate seq-voices ;
 
+! Fill a section from a voice: repeat to the core bars,
+! then restate the core's final repeat-bars bars.
+:: (fill-to-section) ( voice section -- voice' )
+    voice section bars>> section repeat-bars>> -
+    (repeat-to-bars) :> core
+    section repeat-bars>> zero? [ core ] [
+        core
+        core bars>> section repeat-bars>> tail
+        core stem>> voice-part boa 2array seq-voices
+    ] if ;
+
+! Join section voices into one: an elided section's
+! first bar is the shared bar, already sounding as
+! the previous section's last, so it drops.
+:: (join-section-voices) ( plan voices -- voice )
+    voices plan sections>> [| voice section |
+        voice clone
+        voice bars>> section overlap>> tail >>bars
+    ] 2map seq-voices ;
+
 :: (section-interval) ( plan section -- interval )
     section relation>> plan mode>> (relation-spec)
     first2 :> dsemi :> dstep
@@ -628,11 +1026,12 @@ PRIVATE>
 ! key) transposed strictly by the section key interval
 ! -- spelling and ratio move together, so a refrain
 ! returning home is the motive itself -- and repeated to
-! fill the section. Section bars must be a multiple of
-! the motive's bar count.
+! fill the section. Core bars (allocated minus a
+! repetition tail, which restates the core's end) must
+! be a multiple of the motive's bar count.
 :: fill-section-motive ( plan section motive -- voice )
     motive plan section (section-interval) transpose-voice
-    section bars>> (repeat-to-bars) ;
+    section (fill-to-section) ;
 
 ! fill-section-motive/diatonic: tonal transposition by
 ! the section key's step distance instead; accidentals
@@ -644,7 +1043,7 @@ PRIVATE>
     :> dstep
     plan [ motive dstep diatonic-transpose-voice ]
     (in-plan-context)
-    section bars>> (repeat-to-bars) ;
+    section (fill-to-section) ;
 
 ! plan-fill-motive: the whole form's melody voice, each
 ! section filled with the motive, key changes at section
@@ -714,7 +1113,7 @@ PRIVATE>
 :: plan-fill-motive ( plan motive -- voice )
     plan sections>>
     [ plan swap motive fill-section-motive ] map
-    seq-voices
+    plan swap (join-section-voices)
     plan swap (with-section-keys)
     plan swap (with-rehearsal-marks)
     plan tempo>> [
@@ -725,7 +1124,7 @@ PRIVATE>
 :: plan-fill-motive/diatonic ( plan motive -- voice )
     plan sections>>
     [ plan swap motive fill-section-motive/diatonic ] map
-    seq-voices
+    plan swap (join-section-voices)
     plan swap (with-section-keys)
     plan swap (with-rehearsal-marks)
     plan tempo>> [
@@ -742,13 +1141,12 @@ PRIVATE>
     quots length plan sections>> length 1 - =
     [ "variations fill needs one quot per variation"
       throw ] unless
-    motive plan sections>> first bars>>
-    (repeat-to-bars) 1array
+    motive plan sections>> first (fill-to-section) 1array
     quots plan sections>> rest
     [| quot section |
         motive quot call( voice -- voice' )
-        section bars>> (repeat-to-bars)
-    ] 2map append seq-voices
+        section (fill-to-section)
+    ] 2map append plan swap (join-section-voices)
     plan swap (with-section-keys)
     plan swap (with-rehearsal-marks) ;
 
@@ -868,8 +1266,13 @@ PRIVATE>
 ! Indietro). The last head schema may be truncated to
 ! the section's stage grid.
 :: section-schema-names ( plan section -- names )
-    section (head-schemata) drop
-    section (final-schema) suffix ;
+    section clone
+    section bars>> section repeat-bars>> - >>bars
+    0 >>repeat-bars :> core
+    core (head-schemata) drop
+    core (final-schema) suffix
+    section repeat-bars>> zero?
+    [ "repeat-tail" suffix ] unless ;
 
 ! fill-section-schema: melody and bass voices filling
 ! the section with its schema chain in the section
@@ -879,8 +1282,18 @@ PRIVATE>
 ! ornaments it, accompaniment can fill its skeleton
 ! (schema>skeleton per name in section-schema-names).
 :: fill-section-schema ( plan section -- voices )
-    plan plan section (section-schema-stages)
-    (schema-voices) ;
+    section clone
+    section bars>> section repeat-bars>> - >>bars
+    0 >>repeat-bars :> core
+    plan plan core (section-schema-stages)
+    (schema-voices) :> voices
+    section repeat-bars>> zero? [ voices ] [
+        voices [| voice |
+            voice
+            voice bars>> section repeat-bars>> tail
+            voice stem>> voice-part boa 2array seq-voices
+        ] map
+    ] if ;
 
 ! plan-fill-schema: the whole form's { melody bass },
 ! key changes and rehearsal marks at section heads and
@@ -888,14 +1301,15 @@ PRIVATE>
 :: plan-fill-schema ( plan -- voices )
     plan sections>>
     [ plan swap fill-section-schema ] map :> filled
-    filled [ first ] map seq-voices
+    plan filled [ first ] map (join-section-voices)
     plan swap (with-section-keys)
     plan swap (with-rehearsal-marks)
     plan tempo>> [
         drop "metronome" { 1/4 } plan tempo>> suffix
         <mark-value> (mark-first)
     ] when*
-    filled [ second ] map seq-voices 2array ;
+    plan filled [ second ] map (join-section-voices)
+    2array ;
 
 ! --- realizing a score ---
 
