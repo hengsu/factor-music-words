@@ -84,10 +84,12 @@ music/notation/emit/         score back to Factor DSL program (IN: music.notatio
 music/notation/analysis/     sonority/comma analysis (IN: music.notation.analysis)
 music/notation/parts/        part extraction (IN: music.notation.parts)
 music/notation/develop/      motive development candidates (IN: music.notation.develop)
+music/notation/nonchord/     non-chord-tone motion classes (IN: music.notation.nonchord)
 music/notation/harmony/      voice-leading / JI checking (IN: music.notation.harmony)
 music/notation/accompaniment/ accompaniment/texture generation (IN: music.notation.accompaniment)
 music/notation/form-plan/   form skeleton generation (IN: music.notation.form-plan)
 music/notation/roman/       Roman-numeral analysis (IN: music.notation.roman)
+music/notation/schema/      galant schemata (IN: music.notation.schema)
 TUNING-ANALYSIS.md       tuning tables and comma analysis of the four pieces
 NOTATION-DESIGN.md       design notes for the notation DSL
 CORRESPONDENCE.md        projection correspondence/loss table (generated)
@@ -142,6 +144,9 @@ examples/accompaniment.md    one harmonic skeleton in eight textures, compared
 examples/form-plan.md        one motive as ternary, rondo and sonata, compared
 examples/roman-demo.factor   Roman-numeral readings and round trips
 examples/roman.md            night piece, chorale and I-V-vi-IV read as numerals
+examples/nonchord.md         non-chord-tone motion classes, roman residue, findings
+examples/augmented-sixth.md  augmented-sixth / common-tone chords, JI cents vs V7
+examples/galant-schema.md    galant schema chains, form fill, JI deviation by tuning
 js/factor.js                (branch factor-js) subset interpreter in JavaScript
 js/index.html               (branch factor-js) self-contained browser demo page
 js/README.md                (branch factor-js) plan and status of the JS experiment
@@ -1162,7 +1167,10 @@ voice-leading conventions to a written score -- parallel
 and direct perfect intervals (contrary motion into a
 perfect interval is not flagged), crossing, overlap,
 spacing, leading-tone resolution over a dominant bass,
-chordal-seventh resolution, augmented melodic intervals --
+chordal-seventh resolution, unresolved suspension and
+appoggiatura (narrowly conditioned on an accented figure
+over a bass established as chord root; nothing on the
+validation pieces), augmented melodic intervals --
 plus just-intonation comma placement: sonorities that
 close exactly after moving one pitch by a syntonic comma,
 with the pitch and remedy named. Findings are
@@ -1217,23 +1225,102 @@ resolved under the home tonic anchor in the plan's tuning.
 `examples/form-plan.md` realizes one motive as ternary, rondo
 and sonata with score, audio, harmony check and tuning
 analysis; `examples/form-plan-demo.factor` prints the section
-listings and verdicts. Roman-numeral analysis
+listings and verdicts. Galant schemata
+(`music.notation.schema`, after Open Music Theory v2) are the
+alternative section fill: 22 prototypes -- Romanesca, Do-Re-Mi,
+Sol-Fa-Mi, Meyer, Aprile, Jupiter, Pastorella, Prinner,
+Modulating Prinner, Fonte, Monte, Ponte, Fenaroli, Indugio,
+Passo Indietro, Comma, Converging Cadence, Cadenza Semplice /
+Composta / Doppia, the deceptive cadence and Quiescenza --
+held as melody and bass degree sequences with strong/weak
+placement, formal function and intended harmony per mode.
+Degree alterations distinguish diatonic degrees (minor flattens
+3 and 6, the leading tone stays natural) from absolute flat /
+sharp against the major scale (Monte's flat-7 and flat-6,
+Fonte's sharp-1, the sharp-4s). schema-realize gives two
+voices in 4/4 (weak starts pick up half a bar, odd stage
+counts lengthen the final stage), schema-chain sentences such
+as Romanesca-Prinner-Monte-Ponte-Cadenza, and schema>skeleton
+the harmonic skeleton accompaniment fills, which roman reads
+back as the intended progression (two voices alone
+underdetermine the harmony). Every schema in both modes
+validates and harmony-checks with no errors. Form-plan fills
+sections with a schema chain in the section key
+(fill-section-schema, plan-realize/schema) as an alternative
+to motive repetition: head schemata cycle Prinner, Monte,
+Fonte, Romanesca, Modulating Prinner -- Prinner leads so a
+tonic-octave close does not parallel Romanesca's opening
+octave -- and the section cadence selects the closing schema.
+The type is tuning-independent, its sound is not:
+schema-ji-report-of measures a realization's mean deviation
+under a tuning table, what re-anchoring at each stage's bass
+absorbs, and the meantone comparison. The textbook chain in C
+major averages 3.6 cents triadic, 7.1 fifth-chain, 3.1
+septimal, 3.6 meantone, anchored absorption taking triadic to
+1.4 while meantone absorbs nothing; in C minor meantone's max
+deviation is 5.4 cents, but in major Monte's flat-6 touches
+the wolf side for a 38.0-cent max. Romanesca and Prinner close
+exactly under triadic; Aprile sits a comma out on every stage
+and anchoring absorbs all of it. The prototype is undecorated
+by design -- develop ornaments it. examples/galant-schema.md
+works the chain across tuning tables, a skeleton
+accompaniment, ternary form by schema fill, and the deviation
+table. Roman-numeral analysis
 (`music.notation.roman`) reads a score's harmony as roles in
 its key: sonorities are sliced in written order and labelled
 by candidate matching (case, figured bass, seventh qualities,
 augmented and sus, borrowed iv/flat-VI/flat-III and the
 Neapolitan N6), with non-chord tones, missing chord tones and
 confidence reported beside every label, and an incomplete
-slice that belongs to a neighbouring chord read as part of it.
+slice that belongs to a neighbouring chord read as part of it
+(smoothing to a fixpoint, each slice moving at most once, so
+a row of rootless tonic slices reads as tonic throughout).
+Non-chord tones are classified by motion
+(`music.notation.nonchord`, after Open Music Theory v2:
+passing PT, neighbour NT, appoggiatura APP, escape ESC,
+suspension SUS, retardation RET, anticipation ANT, pedal PED,
+accented or not, with the exact resolution ratio): a
+classified decoration of a candidate chord costs 1 or 2 in
+scoring against 4 unexplained, and the winning residue is
+named by kind in the tuple's decorations slot and message.
 Secondary dominants are contextual: a chromatic major or
 diminished chord becomes V/x or vii/x only when the next chord
 is its resolution target, otherwise it keeps its chromatic
-numeral. Cadences (perfect, imperfect, half, Phrygian half,
+numeral. Rootless special chords ride the same context pass
+(after Open Music Theory v2): It+6, Fr+6 and Ger+6 are exact
+spelled degree-set patterns (flat-6/1/sharp-4, adding 2 or
+flat-3) awarded only when the next distinct chord is
+dominant-function or a cadential 6/4 moving to V, the german
+set between two tonic chords reads as common-tone CT+6, and a
+diminished-shaped set retaining the root of the tonic or
+dominant chord it stands between reads as CT°7; a special
+shape without its context keeps its ordinary numeral with the
+reason in the message, and spelling keeps a G-flat-spelled
+flat-VI7 from ever reading as Ger+6. In just intonation the
+two are different chords: the augmented sixth flat-6 to
+sharp-4 is 225/128 (977 cents) triadic, 7/4 (969) septimal,
+966 meantone, against the seventh reading's 16/9 (996),
+25/14 (1004) and 1007, where equal temperament makes both
+1000 cents; the message reports ratio and cents under the
+score tuning-name, and augmented-sixth-ratio /
+enharmonic-seventh-ratio are the measuring words. Harmony
+cross-references the one parallel fifth this creates: a
+Ger+6 moving straight to V has its flat-6/flat-3 fifth named
+with the cadential-6/4 remedy. The input tokens It+6, Fr+6,
+Ger+6, CT+6 and CT°7 (CTdim7, CT°7/V) become the
+accompaniment qualities italian-sixth, french-sixth,
+german-sixth, common-tone-augmented-sixth and
+common-tone-diminished7, spelled from the bass tone with an
+augmented sixth { 5 10 } where dominant7 carries { 6 10 }.
+examples/augmented-sixth.md works the SATB cadence, the
+direct-connection parallel, a skeleton realization compared
+across tuning tables, and the common-tone pair. Cadences (perfect, imperfect, half, Phrygian half,
 deceptive, plagal) are read at bar level at phrase boundaries,
 and the analysis follows declared key changes or explicit key
 segments for a modulation the key signature does not state.
 The input side parses a progression string ("I V vi IV",
-"ii7 V7 I", "N6 V i", "V/V V I", beats as "I:2 V:2") into an
+"ii7 V7 I", "N6 Ger+6 I64 V I", "I CT°7 I", beats as
+"I:2 V:2") into an
 accompaniment skeleton, and reading the skeleton back returns
 the numerals. The Markdown check fence shows the bar-level
 progression and cadences beside the harmony findings;

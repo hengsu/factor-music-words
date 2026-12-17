@@ -247,3 +247,51 @@ unit-test
     [ drop t ] recover
     [ c4 "major" 2 ternary-plan/total ]
     [ drop t ] recover ] in-f-septimal ] unit-test
+
+! schema fill: head schemata cycle before the cadential
+! schema the section cadence selects; one-bar sections
+! close with Comma / Passo Indietro
+{ { { "prinner" "cadenza-semplice" }
+    { "prinner" "prinner-modulating" }
+    { "prinner" "cadenza-semplice" } } }
+[ ternary dup sections>>
+  [ over swap section-schema-names ] map nip ] unit-test
+
+{ { { "comma" } { "prinner-modulating" }
+    { "prinner" "cadenza-semplice" } } }
+[ c4 "major" "custom"
+  { { "A" 1 "I" "perfect" "x" }
+    { "B" 2 "V" "half" "x" }
+    { "C" 3 "I" "perfect" "x" }
+    { "D" 4 "I" "deceptive" "x" } }
+  form-plan-of dup sections>> 3 head
+  [ over swap section-schema-names ] map nip ] unit-test
+
+! schema realization: ternary in F 3/4 septimal, rondo
+! and minor sonata in C -- bars, validate and harmony
+! error 0 (Prinner leads the head cycle so a tonic-octave
+! close does not parallel the next section's opening)
+{ { 12 0 0 } }
+[ [ ternary plan-realize/schema
+    dup staves>> first staves>> first voices>> first
+    bars>> length
+    over validate-score [ severity>> "error" = ] count
+    rot harmony-check [ severity>> "error" = ] count
+    3array ] in-f-septimal ] unit-test
+
+{ { 40 0 } }
+[ c4 "major" { 8 8 8 8 8 } rondo-plan plan-realize/schema
+  dup staves>> first staves>> first voices>> first
+  bars>> length
+  swap harmony-check [ severity>> "error" = ] count
+  2array ] unit-test
+
+{ 0 }
+[ c4 "minor" { 8 8 8 8 8 } sonata-plan plan-realize/schema
+  harmony-check [ severity>> "error" = ] count ]
+unit-test
+
+! section fill alone: melody and bass, section bars each
+{ { 4 4 } }
+[ ternary dup sections>> first fill-section-schema
+  [ bars>> length ] map ] unit-test

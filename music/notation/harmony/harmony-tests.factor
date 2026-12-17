@@ -1,7 +1,7 @@
 USING: accessors arrays assocs combinators kernel locals
-       music.notation music.notation.harmony
+       make music.notation music.notation.harmony
        music.notation.model music.notation.pitches
-       sequences tools.test ;
+       sequences sorting tools.test ;
 IN: music.notation.harmony.tests
 
 :: satb ( s a t b -- score )
@@ -189,10 +189,85 @@ unit-test
 { "parallel-fifth" 1 2 { 0 2 } }
 [ first-finding-check ] unit-test
 
+! Unresolved suspension: F prepared over an F bass,
+! held into an accented 4th over C, then leaping away.
+! Resolving down to E is clean; so is retardation up.
+: suspension-bad-score ( -- score )
+    [ f4 h , f4 q , c5 q , ] voice
+    [ a3 h , e4 h , ] voice
+    [ c4 h , g3 h , ] voice
+    [ f2 h , c3 h , ] voice satb ;
+
+{ 1 } [ suspension-bad-score "unresolved-suspension"
+        kind-count ] unit-test
+
+: suspension-good-score ( -- score )
+    [ f4 h , f4 q , e4 q , ] voice
+    [ a3 h , e4 h , ] voice
+    [ c4 h , g3 h , ] voice
+    [ f2 h , c3 h , ] voice satb ;
+
+{ 0 } [ suspension-good-score "unresolved-suspension"
+        kind-count ] unit-test
+
+! Unresolved appoggiatura: leap into an accented 4th
+! over the bass, leap out again. Stepping down to the
+! chord third resolves it.
+: appoggiatura-bad-score ( -- score )
+    [ a4 q , f5 q , c6 h , ] voice
+    [ e4 w , ] voice
+    [ g3 w , ] voice
+    [ c3 w , ] voice satb ;
+
+{ 1 } [ appoggiatura-bad-score
+        "unresolved-appoggiatura" kind-count ] unit-test
+
+: appoggiatura-good-score ( -- score )
+    [ a4 q , f5 q , e5 h , ] voice
+    [ e4 w , ] voice
+    [ g3 w , ] voice
+    [ c3 w , ] voice satb ;
+
+{ 0 } [ appoggiatura-good-score
+        "unresolved-appoggiatura" kind-count ] unit-test
+
 ! The severity table is the single definition the checkers
 ! and the Space sync dump read.
-{ "error" "warning" "info" 11 }
+{ "error" "warning" "info" 13 }
 [ "parallel-fifth" harmony-finding-severities at
   "direct-octave" harmony-finding-severities at
   "comma-placement" harmony-finding-severities at
   harmony-finding-severities assoc-size ] unit-test
+
+! Ger+6 -> V direct parallels the flat-6/flat-3 fifth
+! into 5/2 (tenor-bass here), and the finding names
+! the context and the cadential-6/4 remedy. Inserting
+! the cadential 6/4 (flat-3 held over the dominant
+! bass) removes the parallel.
+: ger6-direct-score ( -- score )
+    [ fis4 w , barline , g4 w , barline , e4 w , ] voice
+    [ c4 w , barline , b3 w , barline , c4 w , ] voice
+    [ ees3 w , barline , d3 w , barline , e3 w , ] voice
+    [ aes2 w , barline , g2 w , barline , c3 w , ] voice
+    satb ;
+
+{ 1 } [ ger6-direct-score "parallel-fifth" kind-count ]
+unit-test
+
+{ t }
+[ ger6-direct-score harmony-check
+  [ kind>> "parallel-fifth" = ] filter first message>>
+  "Ger+6" swap subseq? ] unit-test
+
+: ger6-cadential-score ( -- score )
+    [ fis4 w , barline , g4 w , barline , g4 w , barline ,
+      e4 w , ] voice
+    [ c4 w , barline , c4 w , barline , b3 w , barline ,
+      c4 w , ] voice
+    [ ees3 w , barline , ees3 w , barline , d3 w , barline ,
+      e3 w , ] voice
+    [ aes2 w , barline , g2 w , barline , g2 w , barline ,
+      c3 w , ] voice satb ;
+
+{ 0 } [ ger6-cadential-score "parallel-fifth" kind-count ]
+unit-test

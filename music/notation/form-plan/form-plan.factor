@@ -39,10 +39,22 @@
 ! changes and rehearsal marks at section heads, and the
 ! plan tempo, plan-realize returns a grand-staff score;
 ! plan-realize/single puts both voices on one staff.
+!
+! The alternative fill is galant schemata
+! (music.notation.schema): each section is a schema
+! chain in the section key -- opening/responding/
+! connecting schemata cycling, closed by a cadential
+! schema chosen by the section cadence -- giving melody
+! and bass together, so plan-realize/schema needs no
+! accompaniment texture. Schema degrees are spelled in
+! the section key and respelled under the home anchor,
+! keeping pitch identity across sections as elsewhere.
 USING: accessors arrays assocs combinators kernel locals
-       make math math.parser math.statistics music.notation
+       make math math.functions math.order math.parser
+       math.statistics music.notation
        music.notation.accompaniment music.notation.forms
-       music.notation.model music.notation.tuning
+       music.notation.model music.notation.schema
+       music.notation.tuning
        sequences sequences.generalizations strings ;
 IN: music.notation.form-plan
 
@@ -764,6 +776,127 @@ PRIVATE>
         accompaniment-voice
     ] (in-plan-context) ;
 
+! --- filling sections with galant schemata ---
+
+<PRIVATE
+
+! Head schemata cycled before the cadential schema.
+! Prinner leads, not Romanesca: a section closing on a
+! tonic octave into Romanesca's opening octave parallels
+! it, while Prinner's opening sixth does not.
+: (schema-cycle) ( -- names )
+    { "prinner" "monte" "fonte" "romanesca"
+      "prinner-modulating" } ;
+
+! The closing schema for a section cadence; a one-bar
+! section closes with the two-stage Comma (perfect or
+! plagal) or Passo Indietro (the rest).
+:: (final-schema) ( section -- name )
+    section bars>> 1 = [
+        section cadence>>
+        { "perfect" "plagal" } member?
+        "comma" "passo-indietro" ?
+    ] [
+        section cadence>> {
+            { "perfect" "cadenza-semplice" }
+            { "deceptive" "deceptive-cadence" }
+            { "plagal" "prinner" }
+            { "half" "prinner-modulating" }
+            { "none" "prinner-modulating" }
+        } at
+    ] if ;
+
+! Head stage count and the head schema names covering
+! it (the last may be truncated to the stage grid).
+:: (head-schemata) ( section -- names stage-count )
+    section bars>> 2 * 4 - 0 max :> count
+    count 4 / ceiling >integer :> units
+    units zero? [ { } ] [
+        units (schema-cycle) length / ceiling >integer
+        [ (schema-cycle) ] replicate concat units head
+    ] if count ;
+
+! Stage pitches for the section: head schemata stages
+! truncated to the head count, then the final schema
+! (a three-stage final schema's last stage doubled),
+! spelled in the section key and respelled under the
+! home anchor in the plan tuning.
+:: (section-schema-stages) ( plan section -- stages )
+    plan section section-tonic :> tonic
+    section mode>> :> mode
+    section (head-schemata) :> head-count :> head-names
+    head-names
+    [ schema-by-name tonic mode schema-stage-pitches ]
+    map concat head-count head
+    section (final-schema) schema-by-name
+    tonic mode schema-stage-pitches :> final
+    final length 3 = section bars>> 1 > and
+    [ final final last suffix ] [ final ] if append
+    [| stage |
+        stage first [| pitch |
+            plan [ pitch step>> pitch semi>> spelled ]
+            (in-plan-context)
+        ] map
+        plan [ stage second step>> stage second semi>>
+               spelled ] (in-plan-context) 2array
+    ] map ;
+
+! Events from stages at the plan meter: one stage is
+! half a bar, a two-note melody stage splits it.
+:: (schema-voices) ( plan stages -- voices )
+    plan meter>> time-signature-duration 2 / :> stage-dur
+    stages [| stage |
+        stage first [| pitch |
+            pitch stage-dur stage first length /
+            { } note-event boa
+        ] map
+        stage second stage-dur { } note-event boa
+        1array 2array
+    ] map
+    dup [ first ] map concat
+    swap [ second ] map concat
+    [ plan meter>> dup time-signature-duration
+      rebar-events/time f voice-part boa ] bi@ 2array ;
+
+PRIVATE>
+
+! section-schema-names: the schema chain filling the
+! section, head schemata plus the cadential schema the
+! section cadence selects (perfect Cadenza Semplice,
+! deceptive Deceptive Cadence, plagal Prinner, half or
+! none Modulating Prinner (closing on V6); one-bar sections Comma or Passo
+! Indietro). The last head schema may be truncated to
+! the section's stage grid.
+:: section-schema-names ( plan section -- names )
+    section (head-schemata) drop
+    section (final-schema) suffix ;
+
+! fill-section-schema: melody and bass voices filling
+! the section with its schema chain in the section
+! key, half a bar per stage at the plan meter. This
+! is the motive-repetition alternative: the material
+! is the prototype chain, undecorated -- develop
+! ornaments it, accompaniment can fill its skeleton
+! (schema>skeleton per name in section-schema-names).
+:: fill-section-schema ( plan section -- voices )
+    plan plan section (section-schema-stages)
+    (schema-voices) ;
+
+! plan-fill-schema: the whole form's { melody bass },
+! key changes and rehearsal marks at section heads and
+! the plan tempo on the melody, as plan-fill-motive.
+:: plan-fill-schema ( plan -- voices )
+    plan sections>>
+    [ plan swap fill-section-schema ] map :> filled
+    filled [ first ] map seq-voices
+    plan swap (with-section-keys)
+    plan swap (with-rehearsal-marks)
+    plan tempo>> [
+        drop "metronome" { 1/4 } plan tempo>> suffix
+        <mark-value> (mark-first)
+    ] when*
+    filled [ second ] map seq-voices 2array ;
+
 ! --- realizing a score ---
 
 <PRIVATE
@@ -800,3 +933,16 @@ PRIVATE>
     <accompaniment-options> 1 accompaniment-register
     plan-accompaniment-voice 2array treble-staff 1array
     plan swap (plan-score) ;
+
+! plan-realize/schema: grand-staff score from the
+! schema fill alone -- schema melody on the treble
+! staff, schema bass on the bass staff, no accompaniment
+! texture. The bass is the prototype's bass line, so
+! the harmony is stated by two voices; fill the
+! section skeletons with accompaniment instead when a
+! fuller texture is wanted.
+:: plan-realize/schema ( plan -- score )
+    plan plan-fill-schema :> voices
+    voices first 1array treble-staff
+    voices second 1array bass-staff 2array piano-staff
+    1array plan swap (plan-score) ;

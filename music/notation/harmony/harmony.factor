@@ -28,14 +28,43 @@
 ! cue notes do not sound and are skipped; ties merge.
 ! Parallel perfect intervals require both voices to move
 ! in similar motion into the same perfect class; contrary
-! motion into a perfect interval is not flagged. Direct
+! motion into a perfect interval is not flagged. One
+! parallel fifth is named in its harmonic context: a
+! german augmented sixth (flat-6/1/flat-3/sharp-4 over
+! the score tonic) moving straight to V parallels its
+! flat-6/flat-3 fifth into 5/2, and the finding says so
+! and points at the cadential-6/4 remedy (the roman
+! vocabulary's Ger+6 I64 V), instead of leaving a bare
+! parallel-fifth to be puzzled over. Direct
 ! (hidden) perfect intervals are checked in the outer
 ! voices only, similar motion with an upper-voice leap
 ! larger than a whole step. The leading tone is checked
 ! only over a dominant bass, and a chordal seventh only
 ! as a seventh above the bass (root position): both
 ! restrictions keep relative-major tonic contexts and
-! inversions from flooding the report. The JI side
+! inversions from flooding the report. Non-chord-tone
+! findings (music.notation.nonchord motion classes) are
+! likewise narrow, because a 4th above the bass is as
+! often a second-inversion chord tone as a suspension:
+! an unresolved suspension is a prepared pitch held or
+! rearticulated into an accented 4th or 9th above the
+! bass (the 7-6 figure is the chordal-seventh check's)
+! at an actual harmony change (the pitch-class set
+! changes, so bass arpeggiation inside one chord does
+! not count), over a bass established as a chord root
+! by its third and fifth sounding in the slice (a
+! second-inversion chord tone over the fifth of its
+! chord fails this), that does not leave by step; an
+! unresolved appoggiatura is the highest sounding
+! pitch leaping into an accented 2nd, 4th, 7th or 9th
+! above such a bass and not resolving by step against
+! the leap. A
+! phrase-final appoggiatura with no departure is not
+! flagged. On the validation pieces (BWV 244, the
+! night piece, Heidenroeslein) these conditions report
+! nothing: every accented 4th there is a chord tone of
+! a second inversion or an arpeggiated bass. The
+! JI side
 ! reports sonorities that would close exactly if one
 ! pitch moved by a syntonic comma, naming the pitch and
 ! the comma-up/comma-down (or anchored retune) remedy;
@@ -43,7 +72,8 @@
 USING: accessors arrays assocs combinators formatting
        hashtables kernel locals make math math.functions
        math.parser music.notation.analysis
-       music.notation.model music.notation.tuning sequences
+       music.notation.model music.notation.nonchord
+       music.notation.tuning sequences
        sequences.generalizations sorting strings vectors ;
 IN: music.notation.harmony
 
@@ -63,6 +93,8 @@ CONSTANT: harmony-finding-severities
        { "voice-overlap" "warning" }
        { "unresolved-leading-tone" "warning" }
        { "unresolved-seventh" "warning" }
+       { "unresolved-suspension" "warning" }
+       { "unresolved-appoggiatura" "warning" }
        { "augmented-melodic" "warning" }
        { "comma-placement" "info" } }
 
@@ -302,7 +334,42 @@ TUPLE: slice onset end by-voice ;
         ] map
     ] map concat ;
 
-:: (parallel-finding) ( tuple -- finding/f )
+! Spelled pitch classes of a slice relative to a tonic.
+:: (relative-pcs) ( slice tonic -- pcs )
+    slice by-voice>> concat [| segment |
+        segment pitch>> step>> tonic step>> -
+        7 floored-mod
+        segment pitch>> semi>> tonic semi>> -
+        12 floored-mod 2array
+    ] map sort
+    { } [| kept elt |
+        kept empty? [ t ] [ elt kept last = not ] if
+        [ kept elt suffix ] [ kept ] if
+    ] reduce ;
+
+:: (relative-pc) ( pitch tonic -- pc )
+    pitch step>> tonic step>> - 7 floored-mod
+    pitch semi>> tonic semi>> - 12 floored-mod 2array ;
+
+! Is this parallel fifth the german-sixth one: the
+! first slice is exactly flat-6/1/flat-3/sharp-4 over
+! the tonic, the moving pair is its flat-6/flat-3
+! fifth, and the second slice is dominant-function
+! pitch classes (5, 7, 2, flat-7) over the tonic?
+:: (ger6-parallel?) ( tuple tonic -- ? )
+    tonic pitch? [
+        2 tuple nth :> prev 3 tuple nth :> curr
+        4 tuple nth :> p 6 tuple nth :> q
+        prev tonic (relative-pcs)
+        { { 0 0 } { 2 3 } { 3 6 } { 5 8 } } =
+        p tonic (relative-pc) q tonic (relative-pc)
+        2array sort { { 2 3 } { 5 8 } } = and
+        curr tonic (relative-pcs)
+        [ { { 1 2 } { 3 5 } { 4 7 } { 6 11 } }
+          member? ] all? and
+    ] [ f ] if ;
+
+:: (parallel-finding) ( tuple tonic -- finding/f )
     0 tuple nth :> i 1 tuple nth :> j
     2 tuple nth :> prev 3 tuple nth :> curr
     4 tuple nth :> p 5 tuple nth :> p'
@@ -320,6 +387,10 @@ TUPLE: slice onset end by-voice ;
         after { p q } (pitch-names)
         { p' q' } (pitch-names)
         "parallel %s: %s -> %s" sprintf
+        after "fifth" = tuple tonic (ger6-parallel?) and [
+            " (Ger+6 -> V direct: flat-6/flat-3 fifth parallels into 5/2; insert a cadential 6/4, roman Ger+6 I64 V, or move flat-3 to the tonic)"
+            append
+        ] when
         (finding)
     ] [ f ] if ;
 
@@ -347,11 +418,11 @@ TUPLE: slice onset end by-voice ;
         ] [ f ] if
     ] [ f ] if ;
 
-:: (pair-findings) ( slices voices -- findings )
+:: (pair-findings) ( slices voices tonic -- findings )
     voices <iota> [| i |
         voices <iota> [ i > ] filter [| j |
             slices i j (step-pairs) [| tuple |
-                tuple (parallel-finding)
+                tuple tonic (parallel-finding)
                 tuple voices 1 - (direct-finding)
                 2array
             ] map concat
@@ -522,6 +593,185 @@ TUPLE: slice onset end by-voice ;
         ] map concat
     ] map concat sift ;
 
+! --- non-chord tones: unresolved SUS / APP ---
+
+! Figure of a pitch above the bass: { dstep dsemi }
+! reduced by octave, spelling counted.
+:: (figure) ( segment bass -- figure )
+    segment pitch>> step>> bass pitch>> step>> -
+    7 floored-mod
+    segment pitch>> semi>> bass pitch>> semi>> -
+    12 floored-mod 2array ;
+
+! Segments of one voice contiguous before (prev?) or
+! after a segment.
+:: (neighbours) ( pairs segment prev? -- segments )
+    pairs [ first segment voice>> = ] filter first second
+    [| other |
+        prev? [ other end>> segment onset>> = ]
+        [ other onset>> segment end>> = ] if
+    ] filter ;
+
+:: (same-pitch?) ( pitch pitch' -- ? )
+    pitch step>> pitch' step>> =
+    pitch semi>> pitch' semi>> = and ;
+
+! Prepared: held over the slice onset, or the same
+! pitch immediately before in the voice.
+:: (prepared?) ( pairs segment onset -- ? )
+    segment onset>> onset <
+    pairs segment t (neighbours)
+    [ pitch>> segment pitch>> (same-pitch?) ] any?
+    or ;
+
+! Leaves by step (either direction: down is SUS
+! resolution, up is retardation).
+:: (leaves-by-step?) ( pairs segment -- ? )
+    pairs segment f (neighbours) [| next |
+        next pitch>> step>> segment pitch>> step>> -
+        abs 1 =
+    ] any? ;
+
+! The bass segment of a slice: lowest sounding pitch.
+:: (slice-bass) ( slice -- segment/f )
+    slice by-voice>> concat
+    dup empty? [ drop f ]
+    [ [ pitch>> semi>> ] sort-by first ] if ;
+
+! Was this segment already sounding against this bass
+! pitch in the previous slice (so the dissonance is
+! not new here)?
+:: (already-dissonant?) ( slices index segment bass -- ? )
+    index 0 > [
+        index 1 - slices nth :> prev-slice
+        prev-slice (slice-bass) :> prev-bass
+        prev-bass [
+            prev-bass pitch>> bass pitch>> (same-pitch?)
+            prev-slice by-voice>> concat
+            [ segment = ] any? and
+        ] [ f ] if
+    ] [ f ] if ;
+
+! Spelled pitch-class set of a slice.
+:: (slice-pcs) ( slice -- pcs )
+    slice by-voice>> concat [| segment |
+        segment pitch>> step>> 7 floored-mod
+        segment pitch>> semi>> 12 floored-mod 2array
+    ] map sort
+    { } [| kept elt |
+        kept empty? [ t ] [ elt kept last = not ] if
+        [ kept elt suffix ] [ kept ] if
+    ] reduce ;
+
+! Did the harmony change into this slice, or is the
+! bass merely arpeggiating inside one chord?
+:: (harmony-changed?) ( slices index slice -- ? )
+    index 0 > [
+        index 1 - slices nth (slice-pcs)
+        slice (slice-pcs) = not
+    ] [ t ] if ;
+
+! Is the bass established as a chord root, its third
+! and fifth both sounding in the slice? Without that,
+! an accented 4th above the bass is as likely the root
+! of a second-inversion chord (the validation pieces'
+! every case) as a suspension over a root-position
+! chord, and the narrow reading wins.
+:: (bass-root?) ( slice bass -- ? )
+    slice by-voice>> concat [ pitch>> ] map :> pitches
+    pitches [| pitch |
+        pitch step>> bass pitch>> step>> - 7 floored-mod
+        2 = pitch semi>> bass pitch>> semi>> -
+        12 floored-mod { 3 4 } member? and
+    ] any?
+    pitches [| pitch |
+        pitch step>> bass pitch>> step>> - 7 floored-mod
+        4 = pitch semi>> bass pitch>> semi>> -
+        12 floored-mod 7 = and
+    ] any? and ;
+
+:: (highest?) ( slice segment -- ? )
+    slice by-voice>> concat [ pitch>> semi>> ] map
+    supremum segment pitch>> semi>> = ;
+
+:: (suspension-finding) ( score pairs slices index slice
+                          segment bass -- finding/f )
+    segment bass (figure) { { 3 5 } { 1 2 } } member?
+    segment bass = not and
+    segment pitch>> semi>> bass pitch>> semi>> > and
+    pairs segment slice onset>> (prepared?) and
+    slices index segment bass (already-dissonant?) not
+    and
+    slices index slice (harmony-changed?) and
+    slice bass (bass-root?) and
+    pairs segment (leaves-by-step?) not and [
+        "unresolved-suspension" dup (severity-of)
+        bass onset>> slice onset>> =
+        [ bass ] [ segment ] if
+        segment voice>> 1array
+        segment pitch>> 1array
+        segment pitch>> (pitch-name)
+        bass pitch>> (pitch-name)
+        "unresolved suspension: %s over %s does not resolve by step"
+        sprintf (finding)
+    ] [ f ] if ;
+
+! Leap approach from a single contiguous predecessor,
+! and no step departure against the leap.
+:: (appoggiatura-finding) ( pairs slice segment bass
+                            -- finding/f )
+    segment bass (figure)
+    { { 1 1 } { 1 2 } { 3 5 } { 6 10 } } member?
+    segment bass = not and
+    slice segment (highest?) and
+    slice bass (bass-root?) and
+    segment pitch>> semi>> bass pitch>> semi>> > and [
+        pairs segment t (neighbours) :> prevs
+        prevs length 1 = [
+            prevs first pitch>> :> prev
+            segment pitch>> step>> prev step>> - abs 2 >=
+            pairs segment f (neighbours) :> nexts
+            nexts empty? not and
+            nexts [| next |
+                next pitch>> step>> segment pitch>> step>>
+                - :> dstep
+                dstep abs 1 =
+                dstep segment pitch>> semi>>
+                prev semi>> - (sign) * 0 < and
+            ] any? not and [
+                "unresolved-appoggiatura" dup (severity-of)
+                segment segment voice>> 1array
+                segment pitch>> 1array
+                segment pitch>> (pitch-name)
+                bass pitch>> (pitch-name)
+                "unresolved appoggiatura: %s over %s leaps in on an accented beat and does not resolve by step"
+                sprintf (finding)
+            ] [ f ] if
+        ] [ f ] if
+    ] [ f ] if ;
+
+! Accented slices only: some segment starts at the
+! slice onset on a beat of the score's time signature.
+:: (nonchord-findings) ( score pairs slices -- findings )
+    slices [| slice index |
+        pairs (all-segments)
+        [ onset>> slice onset>> = ] filter :> starters
+        slice (slice-bass) :> bass
+        starters empty? not bass and
+        starters first beat>> score time>> accented-beat?
+        and [
+            slice by-voice>> concat [| segment |
+                score pairs slices index slice segment bass
+                (suspension-finding)
+                segment onset>> slice onset>> = [
+                    pairs slice segment bass
+                    (appoggiatura-finding)
+                ] [ f ] if
+                2array
+            ] map concat
+        ] [ { } ] if
+    ] map-index concat sift ;
+
 ! --- JI: comma placement ---
 
 DEFER: (octave-reduce)
@@ -590,9 +840,10 @@ PRIVATE>
     score (score-segments) :> pairs
     pairs (slices) :> slices
     pairs length :> voices
-    slices voices (pair-findings)
+    slices voices score tonic>> (pair-findings)
     slices voices (adjacent-findings) append
-    score pairs (melodic-findings) append ;
+    score pairs (melodic-findings) append
+    score pairs slices (nonchord-findings) append ;
 
 ! ji-check: comma-placement findings only.
 :: ji-check ( score -- findings )

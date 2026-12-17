@@ -221,3 +221,35 @@ unit-test
 [ [ roundtrip-score validate-score
     [ severity>> "error" = ] count ] in-f-septimal ]
 unit-test
+
+! special qualities spell from the bass tone: german
+! sixth on A-flat is A-flat C E-flat F-sharp (steps and
+! semis), the augmented sixth above the bass exactly
+! 225/128 in the triadic table, where dominant7 on the
+! same root would spell G-flat and 16/9
+:: german-tones ( -- steps semis ratio )
+    aes2 german-sixth-chord chord-tones :> tones
+    tones [ step>> ] map tones [ semi>> ] map
+    tones last ratio>> tones first ratio>> / ;
+
+{ { 19 21 23 24 } { -16 -12 -9 -6 } 225/128 }
+[ german-tones ] unit-test
+
+{ { 19 21 24 } }
+[ aes2 italian-sixth-chord chord-tones [ step>> ] map ]
+unit-test
+
+{ { 19 21 22 24 } }
+[ aes2 french-sixth-chord chord-tones [ step>> ] map ]
+unit-test
+
+! common-tone diminished seventh on C is C E-flat
+! G-flat A: the 6 above the root, not B-double-flat
+{ { 28 30 32 33 } }
+[ c4 common-tone-diminished7-chord chord-tones
+  [ step>> ] map ] unit-test
+
+{ t }
+[ "german-sixth" chord-qualities member?
+  "common-tone-augmented-sixth" chord-qualities member?
+  and ] unit-test

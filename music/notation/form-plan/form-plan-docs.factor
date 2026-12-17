@@ -66,11 +66,18 @@ HELP: form-plan-issues
     { "issues" "finding strings, empty when sound" } }
 { $description "Musical sanity checks beyond the constructors' throws: a final section not closing perfect or plagal, a rondo refrain leaving home, a sonata recapitulation secondary not home. valid-form-plan? is the boolean form." } ;
 
+HELP: fill-section-schema
+{ $values { "plan" "a form-plan" }
+    { "section" "a form-section" }
+    { "voices" "{ melody bass } voice-parts" } }
+{ $description "Fill the section with a galant schema chain (music.notation.schema) in the section key, half a bar per stage at the plan meter: head schemata cycle Prinner, Monte, Fonte, Romanesca, Modulating Prinner (Prinner leads so a tonic-octave close does not parallel the next opening), closed by the cadential schema the section cadence selects -- perfect Cadenza Semplice, deceptive Deceptive Cadence, plagal Prinner, half or none Modulating Prinner closing on V6; a one-bar section is Comma or Passo Indietro. section-schema-names lists the chain (the last head schema may be truncated to the stage grid). Degrees are spelled in the section key and respelled under the home anchor. The prototype is undecorated: develop ornaments it. plan-fill-schema fills the whole form with key changes, rehearsal marks and tempo on the melody; plan-realize/schema is the grand-staff score from the schema fill alone, no accompaniment texture." } ;
+
 ARTICLE: "music.notation.form-plan"
 "Factor Music Words: form skeleton generation"
 "The " { $vocab-link "music.notation.form-plan" }
-" vocabulary builds form skeletons -- binary, ternary, rondo, sonata, minuet-trio, variations, sentence, period -- as sections with roles, bar allocations, key relations to the home key, cadence types and phrase labels. Each section carries a harmonic skeleton closing with its cadence, so a plan feeds music.notation.accompaniment directly, and sections fill with a home-key motive transposed strictly or diatonically to the section key. plan-realize returns a grand-staff score with key changes, rehearsal marks and tempo. See examples/form-plan.md for one motive realized as ternary, rondo and sonata, with score, audio, harmony check and tuning analysis."
+" vocabulary builds form skeletons -- binary, ternary, rondo, sonata, minuet-trio, variations, sentence, period -- as sections with roles, bar allocations, key relations to the home key, cadence types and phrase labels. Each section carries a harmonic skeleton closing with its cadence, so a plan feeds music.notation.accompaniment directly, and sections fill with a home-key motive transposed strictly or diatonically to the section key, or with a galant schema chain in the section key (fill-section-schema, plan-realize/schema). plan-realize returns a grand-staff score with key changes, rehearsal marks and tempo. See examples/form-plan.md for one motive realized as ternary, rondo and sonata, with score, audio, harmony check and tuning analysis."
 { $subsections binary-plan form-plan-of plan>sections
-    section-skeleton fill-section-motive plan-realize } ;
+    section-skeleton fill-section-motive fill-section-schema
+    plan-realize } ;
 
 ABOUT: "music.notation.form-plan"

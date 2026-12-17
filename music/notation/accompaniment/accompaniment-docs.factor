@@ -14,12 +14,12 @@ HELP: <accompaniment-options>
 
 HELP: chord-qualities
 { $values { "seq" "quality names" } }
-{ $description "The chord qualities a skeleton can name: major, minor, dominant7, minor7, major7, diminished, augmented, sus4, sus2, half-diminished, diminished7, minor-major7 and explicit. Tones are spelled from the root by diatonic/chromatic offsets and resolved through the current tonic/tuning context, so a septimal dominant seventh on the tonic closes as 4:5:6:7." } ;
+{ $description "The chord qualities a skeleton can name: major, minor, dominant7, minor7, major7, diminished, augmented, sus4, sus2, half-diminished, diminished7, minor-major7, the rootless special qualities italian-sixth, french-sixth, german-sixth, common-tone-augmented-sixth and common-tone-diminished7 (spelled from the bass tone: an augmented sixth { 5 10 } where dominant7 carries a minor seventh { 6 10 }, so Ger+6 and the enharmonic V7 stay distinct), and explicit. Tones are spelled from the root by diatonic/chromatic offsets and resolved through the current tonic/tuning context, so a septimal dominant seventh on the tonic closes as 4:5:6:7." } ;
 
 HELP: <harmony-chord>
 { $values { "root" "a pitch" } { "quality" "a quality name" }
     { "chord" "a harmony-chord of 4 beats" } }
-{ $description "Builds a skeleton chord; set its length with chord-beats. The one-word forms major-chord, minor-chord, dominant7-chord, minor7-chord, major7-chord, diminished-chord, augmented-chord, sus4-chord, sus2-chord, half-diminished-chord and diminished7-chord take just the root." } ;
+{ $description "Builds a skeleton chord; set its length with chord-beats. The one-word forms major-chord, minor-chord, dominant7-chord, minor7-chord, major7-chord, diminished-chord, augmented-chord, sus4-chord, sus2-chord, half-diminished-chord, diminished7-chord, italian-sixth-chord, french-sixth-chord, german-sixth-chord, common-tone-augmented-sixth-chord and common-tone-diminished7-chord take just the root (for the special qualities, the bass tone)." } ;
 
 HELP: chord-beats
 { $values { "chord" "a harmony-chord" }

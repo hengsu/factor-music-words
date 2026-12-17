@@ -26,6 +26,20 @@
 ! comma between chords. The default keeps pitch identity
 ! consistent across the progression.
 !
+! Rootless special chords ride the same mechanism with
+! the bass tone as root: italian-sixth (flat-6, 1,
+! sharp-4 of the key, spelled from the flat-6), french-
+! sixth (adding 2), german-sixth (adding flat-3) and
+! common-tone-augmented-sixth (the german pitch set,
+! function decorating the tonic) carry an augmented
+! sixth { 5 10 } where dominant7 carries a minor
+! seventh { 6 10 }, so spelling alone separates Ger+6
+! from the enharmonic dominant seventh; common-tone-
+! diminished7 (root, flat-3, flat-5, 6 above the
+! decorated chord's root) likewise separates CTdim7
+! from a diminished seventh proper. Roman tokens for
+! these live in music.notation.roman.
+!
 ! Voicing: "close" keeps the tones stacked from the root,
 ! "open" drops the second-highest tone an octave (drop-2).
 ! Either way the inversion actually used is the rotation
@@ -89,6 +103,9 @@ TUPLE: accompaniment-options meter unit register voicing
     { "major" "minor" "dominant7" "minor7" "major7"
       "diminished" "augmented" "sus4" "sus2"
       "half-diminished" "diminished7" "minor-major7"
+      "italian-sixth" "french-sixth" "german-sixth"
+      "common-tone-augmented-sixth"
+      "common-tone-diminished7"
       "explicit" } ;
 
 :: <harmony-chord> ( root quality -- chord )
@@ -112,6 +129,16 @@ TUPLE: accompaniment-options meter unit register voicing
     "half-diminished" <harmony-chord> ;
 : diminished7-chord ( root -- chord )
     "diminished7" <harmony-chord> ;
+: italian-sixth-chord ( root -- chord )
+    "italian-sixth" <harmony-chord> ;
+: french-sixth-chord ( root -- chord )
+    "french-sixth" <harmony-chord> ;
+: german-sixth-chord ( root -- chord )
+    "german-sixth" <harmony-chord> ;
+: common-tone-augmented-sixth-chord ( root -- chord )
+    "common-tone-augmented-sixth" <harmony-chord> ;
+: common-tone-diminished7-chord ( root -- chord )
+    "common-tone-diminished7" <harmony-chord> ;
 
 :: chord-beats ( chord beats -- chord' )
     beats dup number? [ 0 > ] [ drop f ] if
@@ -151,6 +178,16 @@ TUPLE: accompaniment-options meter unit register voicing
           { { 0 0 } { 2 3 } { 4 6 } { 6 9 } } }
         { "minor-major7"
           { { 0 0 } { 2 3 } { 4 7 } { 6 11 } } }
+        { "italian-sixth"
+          { { 0 0 } { 2 4 } { 5 10 } } }
+        { "french-sixth"
+          { { 0 0 } { 2 4 } { 3 6 } { 5 10 } } }
+        { "german-sixth"
+          { { 0 0 } { 2 4 } { 4 7 } { 5 10 } } }
+        { "common-tone-augmented-sixth"
+          { { 0 0 } { 2 4 } { 4 7 } { 5 10 } } }
+        { "common-tone-diminished7"
+          { { 0 0 } { 2 3 } { 4 6 } { 5 9 } } }
     } at ;
 
 :: (shift-octaves) ( p octaves -- pitch' )

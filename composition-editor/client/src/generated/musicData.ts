@@ -199,8 +199,10 @@ export const HARMONY_FINDING_SEVERITIES: Record<string, "error" | "warning" | "i
   "parallel-fifth": "error",
   "parallel-octave": "error",
   "spacing-gap": "info",
+  "unresolved-appoggiatura": "warning",
   "unresolved-leading-tone": "warning",
   "unresolved-seventh": "warning",
+  "unresolved-suspension": "warning",
   "voice-crossing": "warning",
   "voice-overlap": "warning",
 };
