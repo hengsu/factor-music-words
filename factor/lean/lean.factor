@@ -10,15 +10,146 @@
 ! silently mistranslated. Stack-effect declarations are required:
 ! they give the input and output slots, and a type environment (an
 ! assoc from slot names to Lean types) gives the types.
+!
+! Stage 7a (design §13.2 items 1-3) widens the pure-computation
+! subset: map-index/any?/all?/count/zip/head/tail/take-while/
+! drop-while/group/sort/inv-sort/sort-by/find, association lists
+! (type-environment pseudo-type "Assoc K V", modelled as
+! List (K × V); at gives an Option, at* gives a defaulted value
+! plus a presence flag), and numeric ceiling/floor/round/abs/
+! signum/numerator/denominator/>integer/integer?/rational?//i/mod
+! with measured Factor semantics (round half away from zero, mod
+! truncated).  Helpers core Lean lacks live in the canonical
+! prelude asset factor/lean/prelude/bridge-prelude.lean, which the
+! bridge embeds verbatim at the top of generated Lean (with a
+! content-hash comment), keeping generated files self-contained.
+! set-nth is deliberately not translated: it mutates in place and
+! leaves no value, which a value translation cannot model.
 USING: accessors arrays ascii assocs combinators compiler.units
-continuations effects hashtables io io.encodings.utf8 io.files io.files.temp
-io.launcher io.pipes kernel locals math math.functions math.parser
-namespaces parser quotations regexp sequences
-sequences.generalizations splitting strings vectors vocabs
-vocabs.parser words ;
+continuations effects hashtables io io.encodings.utf8 io.files
+io.files.info io.files.temp io.launcher io.pipes kernel locals math
+math.bitwise math.functions math.order math.parser namespaces parser quotations
+regexp sequences sequences.extras sequences.generalizations splitting
+strings vectors
+vocabs vocabs.loader vocabs.parser words ;
 IN: factor.lean
 
 <PRIVATE
+
+! ---------- type strings ----------
+! Types are strings.  Canonical internal forms: "List Note" is
+! "Phrase"; the pseudo-type "Assoc K V" is "List (K × V)";
+! nested applications are written without inner parentheses
+! ("List List Rat", "Option List Rat") and (render-type) puts
+! the parentheses back for Lean output.
+
+DEFER: (normalize-type)
+
+:: (assoc>list-type) ( type -- type )
+    type 6 tail :> rest
+    rest "(" head?
+    [ "Assoc key type must be a simple type name: " type append throw ]
+    when
+    rest " " split1 :> v :> k
+    "List (" k (normalize-type) " × " v (normalize-type) ")"
+    5 narray concat ;
+
+:: (normalize-type) ( type -- type )
+    type {
+        { [ dup "List Note" = ] [ drop "Phrase" ] }
+        { [ dup "List (List Note)" = ] [ drop "List Phrase" ] }
+        { [ dup "Assoc " head? ] [ drop type (assoc>list-type) ] }
+        { [ dup "List (List " head? over ")" tail? and ]
+          [ drop "List List " type 11 tail but-last append
+            (normalize-type) ] }
+        { [ dup "Option (List " head? over ")" tail? and ]
+          [ drop "Option List " type 13 tail but-last append
+            (normalize-type) ] }
+        { [ dup "List (Option " head? over ")" tail? and ]
+          [ drop "List Option " type 13 tail but-last append
+            (normalize-type) ] }
+        [ ]
+    } cond ;
+
+:: (render-type) ( type -- string )
+    type "List List " head?
+    [ "List (" type 5 tail (render-type) ")" 3append ] [
+    type "Option List " head?
+    [ "Option (" type 7 tail (render-type) ")" 3append ] [
+    type "List Option " head?
+    [ "List (" type 5 tail (render-type) ")" 3append ] [
+    type ] if ] if ] if ;
+
+:: (elem-type) ( type -- elem-type )
+    type "Phrase" = [ "Note" ] [
+        type "List " head? [
+            type 5 tail :> rest
+            rest "(" head? rest ")" tail? and
+            [ rest 1 tail but-last ] [ rest ] if
+        ] [ "no element type for: " type append throw ] if
+    ] if ;
+
+:: (assoc-kv) ( type -- k v )
+    type "List (" head? type " × " subseq-of? and [
+        type 6 tail but-last " × " split1
+    ] [ "not an association-list type (declare Assoc K V): "
+        type append throw ] if ;
+
+! The List type of an element type, parenthesised when needed.
+:: (list-type) ( etype -- type )
+    etype " × " subseq-of? etype " → " subseq-of? or
+    [ "List (" etype ")" 3append ]
+    [ "List " etype append ] if (normalize-type) ;
+
+! Numeric coercion between Nat / Int / Rat.  Factor numbers are
+! one tower; the bridge types are three, so operands and known-word
+! arguments are coerced to a common type.  Downward coercions
+! follow Factor's own conversions: Rat -> Int is >integer
+! (truncation), Int -> Nat is Int.toNat (negative counts, which
+! error in Factor, become 0; see lean-docs).
+: (numeric-rank) ( type -- rank/f )
+    { { "Nat" 0 } { "Int" 1 } { "Rat" 2 } } at ;
+
+DEFER: cast-expr
+DEFER: app-expr
+DEFER: (etype)
+DEFER: (ekind)
+DEFER: lit-expr
+DEFER: (epart)
+
+:: (coerce) ( expr target -- expr )
+    expr (etype) target = [ expr ] [
+        ! An integer literal just changes type (1 : Rat) -> (1 : Nat).
+        expr (ekind) "lit" =
+        expr 2 (epart) [ digit? ] all? and
+        target { "Nat" "Int" } member? and
+        [ expr 2 (epart) target lit-expr ] [
+        expr (etype) (numeric-rank)
+        target (numeric-rank) and [
+            expr (etype) "Int" = target "Nat" = and
+            [ { expr } "Int.toNat" "Nat" app-expr ] [
+            expr (etype) "Rat" = target "Int" = and
+            [ { expr } "ratTrunc" "Int" app-expr ] [
+            expr (etype) "Rat" = target "Nat" = and
+            [ { expr } "ratTrunc" "Int" app-expr :> trunc
+              { trunc } "Int.toNat" "Nat" app-expr ] [
+            expr (etype) "Nat" = target "Int" = and
+            [ { expr } "Int.ofNat" "Int" app-expr ] [
+            expr target cast-expr ] if ] if ] if ] if
+        ] [ "type mismatch: got " expr (etype) append ", want " append
+            target append throw ] if
+        ] if
+    ] if ;
+
+:: (unify-numeric) ( a b -- a' b' type )
+    a (etype) (numeric-rank) :> ra
+    b (etype) (numeric-rank) :> rb
+    ra [ rb ] [ f ] if [
+        ra rb max { "Nat" "Int" "Rat" } nth :> t
+        a t (coerce) b t (coerce) t
+    ] [ a b a (etype) ] if ;
+
+: (ensure-nat) ( expr -- expr ) "Nat" (coerce) ;
 
 ! ---------- expressions ----------
 ! An expression is an array { kind type ... }:
@@ -30,6 +161,8 @@ IN: factor.lean
 !   { "pair"  type a b }            Note construction (from 2array)
 !   { "list2" type a b }            two-element list (from 2array)
 !   { "quot"  "Quot" tokens captured }
+!   { "cast"  type expr }           numeric cast (expr : type)
+!   { "matchopt" type cond t f }    match on an Option condition
 
 :: var-expr ( name type -- expr ) "var" type name 3array ;
 :: lit-expr ( text type -- expr ) "lit" type text 3array ;
@@ -42,6 +175,9 @@ IN: factor.lean
 :: quot-expr ( tokens captured -- expr ) "quot" "Quot" tokens captured 4array ;
 :: ite-expr ( cond t f type -- expr ) "ite" type cond t f 5 narray ;
 :: arr-expr ( elements type -- expr ) "arr" type elements 3array ;
+:: cast-expr ( expr type -- expr ) "cast" type expr 3array ;
+:: matchopt-expr ( cond t f type -- expr )
+    "matchopt" type cond t f 5 narray ;
 
 : (ekind) ( expr -- kind ) 0 swap nth ;
 : (etype) ( expr -- type ) 1 swap nth ;
@@ -82,6 +218,14 @@ DEFER: (render-arg)
         { "arr" [
             "[ " expr 2 (epart) [ (render) ] map ", " join
             " ]" 3append ] }
+        { "cast" [
+            "(" expr 2 (epart) (render) " : "
+            expr (etype) (render-type) ")" 5 narray concat ] }
+        { "matchopt" [
+            "(match " expr 2 (epart) (render)
+            " with | some _ => " expr 3 (epart) (render)
+            " | none => " expr 4 (epart) (render) ")"
+            7 narray concat ] }
         [ drop "cannot render a raw quotation" throw ]
     } case ;
 
@@ -99,7 +243,7 @@ DEFER: (render-arg)
 
 :: (slot-type) ( types slot -- type )
     slot dup "'" tail? [ but-last ] when :> base
-    base types at* [ ]
+    base types at* [ (normalize-type) ]
     [ drop "no Lean type for slot: " base append throw ] if ;
 
 :: (var-names) ( slots -- names )
@@ -113,15 +257,6 @@ DEFER: (render-arg)
         s totals at 1 >
         [ s n number>string append ] [ s ] if
     ] map ;
-
-: (normalize-type) ( type -- type )
-    dup "List Note" = [ drop "Phrase" ] when ;
-
-:: (elem-type) ( type -- elem-type )
-    type "Phrase" = [ "Note" ] [
-        type "List " head? [ type 5 tail ]
-        [ "no element type for: " type append throw ] if
-    ] if ;
 
 ! ---------- the translator state ----------
 
@@ -229,9 +364,38 @@ DEFER: (exec-word)
     tr2 saved >>exprs drop
     inputs result first dup (etype) lam-expr tr2 swap ;
 
+! Like (quot>lambda), but the quotation leaves two values, which
+! become a pair (for assoc-map, whose quotation leaves key' value').
+:: (quot>lambda2) ( tr quot inputs -- tr lam )
+    tr exprs>> :> saved
+    tr V{ } clone >>exprs drop
+    inputs [ first2 var-expr tr swap (push!) drop ] each
+    quot 3 (epart) [ tr swap (push!) drop ] each
+    tr quot 2 (epart) (exec-tokens) :> tr2
+    tr2 exprs>> :> result
+    result length 2 =
+    [ "quotation must leave exactly two values" throw ] unless
+    tr2 saved >>exprs drop
+    result first result second
+    result first (etype) " × " result second (etype) 3append
+    pair-expr :> body
+    inputs body body (etype) lam-expr tr2 swap ;
+
 :: (exec-binop) ( tr op -- tr )
     tr (pop!) :> b (pop!) :> a
-    a b op a (etype) binop-expr (push!) ;
+    op "/" = [
+        ! Factor / is rational division even on integers.
+        a "Rat" (coerce) b "Rat" (coerce) op "Rat" binop-expr (push!)
+    ] [
+        op "++" = a (etype) (numeric-rank) or [
+            a b (unify-numeric) :> t :> b2 :> a2
+            a2 (etype) b2 (etype) = [
+                a2 b2 op t binop-expr (push!)
+            ] [ "operands have different types: " a (etype) append
+                " and " append b (etype) append throw ] if
+        ] [ "arithmetic on non-numeric type: " a (etype) append
+            throw ] if
+    ] if ;
 
 :: (exec-map) ( tr -- tr )
     tr (pop!) :> q (pop!) :> seq
@@ -239,7 +403,7 @@ DEFER: (exec-word)
     etype "Note" = [ "n" ] [ "x" ] if (fresh-name) :> vname
     q vname etype 2array 1array (quot>lambda) :> lam
     { lam seq } "List.map"
-    "List " lam (etype) append (normalize-type) app-expr (push!) ;
+    lam (etype) (list-type) app-expr (push!) ;
 
 :: (exec-reduce) ( tr -- tr )
     tr (pop!) :> q (pop!) :> init (pop!) :> seq
@@ -287,8 +451,8 @@ DEFER: (exec-word)
     tr out-type>> {
         { "Note" [ a b "Note" pair-expr (push!) ] }
         { "List Phrase" [ a b "List Phrase" list2-expr (push!) ] }
-        [ drop "2array with unsupported result type: "
-          tr out-type>> append throw ]
+        [ drop a b a (etype) " × " b (etype) 3append
+          pair-expr (push!) ]
     } case ;
 
 :: (exec-known) ( tr name -- tr )
@@ -296,7 +460,8 @@ DEFER: (exec-word)
     found [ "untranslatable word: " name append throw ] unless
     entry 1 swap nth :> in-types
     tr in-types length (pop-n) :> args
-    args entry 0 swap nth entry 2 swap nth app-expr (push!) ;
+    args in-types zip [ first2 (coerce) ] map :> args2
+    args2 entry 0 swap nth entry 2 swap nth app-expr (push!) ;
 
 ! ---------- Stage 2: shuffles (exact, on the symbolic stack) ----------
 
@@ -331,11 +496,16 @@ DEFER: (exec-word)
 
 :: (exec-cmp) ( tr lean-op -- tr )
     tr (pop!) :> b (pop!) :> a
-    a b lean-op "Prop" binop-expr (push!) ;
+    a b (unify-numeric) :> t :> b2 :> a2
+    a2 (etype) b2 (etype) = [
+        a2 b2 lean-op "Prop" binop-expr (push!)
+    ] [ "comparison of different types: " a (etype) append
+        " and " append b (etype) append throw ] if ;
 
 :: (exec-minmax) ( tr name -- tr )
     tr (pop!) :> b (pop!) :> a
-    { a b } name a (etype) app-expr (push!) ;
+    a b (unify-numeric) :> t :> b2 :> a2
+    { a2 b2 } name t app-expr (push!) ;
 
 :: (exec-zero?) ( tr -- tr )
     tr (pop!) :> e
@@ -356,7 +526,12 @@ DEFER: (exec-word)
     t f = [ t ] [
         t (etype) f (etype) =
         [ "if branches disagree on a value's type" throw ] unless
-        cond t f t (etype) ite-expr
+        ! An Option condition (from at/find) matches on some/none;
+        ! the value inside is not bound in the branch, so the
+        ! dup-and-use idiom does not translate (see lean-docs).
+        cond (etype) "Option " head?
+        [ cond t f t (etype) matchopt-expr ]
+        [ cond t f t (etype) ite-expr ] if
     ] if ;
 
 :: (zip-branches) ( tr cond tres fres -- tr )
@@ -446,21 +621,21 @@ DEFER: (exec-word)
 
 ! ---------- Stage 2: more sequence words ----------
 
+! A predicate quotation as a Bool-valued lambda: a Prop-valued
+! body (from comparisons) is wrapped in decide.
+:: (pred-lambda) ( tr q etype -- tr lam )
+    tr etype "Note" = [ "n" ] [ "x" ] if (fresh-name) :> vname
+    q vname etype 2array 1array (quot>lambda) :> lam
+    lam 3 (epart) (etype) "Prop" = [
+        lam 3 (epart) 1array "decide" "Bool" app-expr :> dbody
+        lam 2 (epart) dbody "Bool" lam-expr
+    ] [ lam ] if ;
+
 :: (exec-filter) ( tr -- tr )
     tr (pop!) :> q (pop!) :> seq
-    seq (etype) (elem-type) :> etype
-    etype "Note" = [ "n" ] [ "x" ] if (fresh-name) :> vname
-    q vname etype 2array 1array (quot>lambda) :> lam
-    lam 3 (epart) :> lbody
-    lbody (etype) "Prop" = [
-        lam 2 (epart)
-        { lbody } "decide" "Bool" app-expr "Bool" lam-expr :> lam2
-        { lam2 seq } "List.filter"
-        seq (etype) (normalize-type) app-expr (push!)
-    ] [
-        { lam seq } "List.filter"
-        seq (etype) (normalize-type) app-expr (push!)
-    ] if ;
+    q seq (etype) (elem-type) (pred-lambda) :> lam
+    { lam seq } "List.filter"
+    seq (etype) (normalize-type) app-expr (push!) ;
 
 :: (exec-length) ( tr -- tr )
     tr (pop!) :> seq
@@ -470,35 +645,65 @@ DEFER: (exec-word)
     tr (pop!) :> seq
     { seq } "List.tail" seq (etype) app-expr (push!) ;
 
+:: (pair-type?) ( type -- ? )
+    type " × " subseq-of?
+    type "List " head? not and
+    type "Option " head? not and ;
+
 :: (exec-first) ( tr -- tr )
     tr (pop!) :> e
-    e (etype) {
-        { "Note" [ { e } "Note.pitch" "Rat" app-expr (push!) ] }
-        [ drop { e } "List.head!" e (etype) (elem-type)
-          app-expr (push!) ]
-    } case ;
+    e (etype) "Note" = [
+        { e } "Note.pitch" "Rat" app-expr (push!)
+    ] [
+        e (etype) (pair-type?) [
+            { e } "Prod.fst"
+            e (etype) " × " split1 drop app-expr (push!)
+        ] [
+            { e } "List.head!" e (etype) (elem-type)
+            app-expr (push!)
+        ] if
+    ] if ;
 
 :: (exec-second) ( tr -- tr )
     tr (pop!) :> e
-    e (etype) {
-        { "Note" [ { e } "Note.dur" "Rat" app-expr (push!) ] }
-        [ drop { e } "List.tail" e (etype) app-expr
-          1array "List.head!" e (etype) (elem-type) app-expr (push!) ]
-    } case ;
+    e (etype) "Note" = [
+        { e } "Note.dur" "Rat" app-expr (push!)
+    ] [
+        e (etype) (pair-type?) [
+            { e } "Prod.snd"
+            e (etype) " × " split1 nip app-expr (push!)
+        ] [
+            { e } "List.tail" e (etype) app-expr
+            1array "List.head!" e (etype) (elem-type)
+            app-expr (push!)
+        ] if
+    ] if ;
 
+! A default value of the given type, for getD-style modelling
+! (nth, at*): where Factor would error or give f, the translation
+! gives this default; correct code never observes it.
 :: (default-text) ( type -- text )
     type {
         { "Note" [ "⟨1, 1⟩" ] }
         { "Bool" [ "false" ] }
         { "Phrase" [ "[]" ] }
-        [ drop "0" ]
+        { "String" [ "\"\"" ] }
+        [ drop
+            type "List " head? [ "[]" ] [
+            type "Option " head? [ "none" ] [
+            type (pair-type?) [
+                type " × " split1 :> v :> k
+                "⟨" k (default-text) ", " v (default-text) "⟩"
+                5 narray concat
+            ] [ "0" ] if ] if ] if ]
     } case ;
 
 :: (exec-nth) ( tr -- tr )
     tr (pop!) :> seq (pop!) :> idx
     seq (etype) (elem-type) :> etype
     etype (default-text) etype lit-expr :> dflt
-    { seq idx dflt } "List.getD" etype app-expr (push!) ;
+    idx (ensure-nat) :> idx2
+    { seq idx2 dflt } "List.getD" etype app-expr (push!) ;
 
 :: (exec-cons) ( tr -- tr )
     tr (pop!) :> seq (pop!) :> elt
@@ -531,8 +736,12 @@ DEFER: (exec-word)
       [ elts "List Quot" arr-expr (push!) ]
       [ elts [ (etype) ] map :> tys
         tys [ tys first = ] all?
-        [ elts "List " tys first append (normalize-type) arr-expr (push!) ]
-        [ "array literal elements have different types" throw ] if ]
+        [ elts tys first (list-type) arr-expr (push!) ]
+        [ elts length 2 = [
+            elts first elts second
+            tys first " × " tys second 3append pair-expr (push!)
+          ] [ "array literal elements have different types" throw ] if ]
+        if ]
       if ]
     if ;
 
@@ -541,7 +750,7 @@ DEFER: (exec-word)
 
 :: (exec-1array) ( tr -- tr )
     tr (pop!) :> e
-    e "List " e (etype) append (normalize-type) list1-expr (push!) ;
+    e e (etype) (list-type) list1-expr (push!) ;
 
 :: (exec-replicate) ( tr -- tr )
     tr (pop!) :> q (pop!) :> n
@@ -549,7 +758,8 @@ DEFER: (exec-word)
     results length 1 =
     [ "replicate quotation must leave exactly one value" throw ] unless
     results first :> e
-    { n e } "List.replicate" "List " e (etype) append (normalize-type)
+    n (ensure-nat) :> n2
+    { n2 e } "List.replicate" e (etype) (list-type)
     app-expr (push!) ;
 
 :: (exec-concat) ( tr -- tr )
@@ -558,11 +768,12 @@ DEFER: (exec-word)
 
 :: (exec-iota) ( tr -- tr )
     tr (pop!) :> n
-    { n } "List.range" "List Nat" app-expr (push!) ;
+    n (ensure-nat) 1array "List.range" "List Nat" app-expr (push!) ;
 
 :: (exec-fill) ( tr -- tr )
     tr (pop!) :> elt (pop!) :> n
-    { n elt } "List.replicate" "List " elt (etype) append (normalize-type)
+    n (ensure-nat) :> n2
+    { n2 elt } "List.replicate" elt (etype) (list-type)
     app-expr (push!) ;
 
 :: (exec-member?) ( tr -- tr )
@@ -585,13 +796,338 @@ DEFER: (exec-word)
         [ drop "untranslatable: not on " e (etype) append throw ]
     } case ;
 
+! ---------- Stage 7a: sequence combinators ----------
+! Each rule cites the Factor stack effect and the Lean counterpart.
+! Factor head/tail error when n exceeds the length; List.take/drop
+! are total and return the whole list / empty list there instead
+! (documented divergence, like nth's getD default).
+
+:: (exec-map-index) ( tr -- tr )
+    ! map-index ( seq quot -- seq' ), quot ( elt i -- elt' );
+    ! List.mapIdx takes the index first, so binders swap.
+    tr (pop!) :> q (pop!) :> seq
+    seq (etype) (elem-type) :> etype
+    etype "Note" = [ "n" ] [ "x" ] if (fresh-name) :> vname
+    "i" (fresh-name) :> iname
+    q vname etype 2array iname "Nat" 2array 2array
+    (quot>lambda) :> lam
+    lam 2 (epart) reverse lam 3 (epart) lam (etype) lam-expr :> lam2
+    { lam2 seq } "List.mapIdx"
+    lam (etype) (list-type) app-expr (push!) ;
+
+:: (exec-any?) ( tr -- tr )
+    ! any? ( seq quot -- ? ) -> List.any
+    tr (pop!) :> q (pop!) :> seq
+    q seq (etype) (elem-type) (pred-lambda) :> lam
+    { seq lam } "List.any" "Bool" app-expr (push!) ;
+
+:: (exec-all?) ( tr -- tr )
+    ! all? ( seq quot -- ? ) -> List.all
+    tr (pop!) :> q (pop!) :> seq
+    q seq (etype) (elem-type) (pred-lambda) :> lam
+    { seq lam } "List.all" "Bool" app-expr (push!) ;
+
+:: (exec-count) ( tr -- tr )
+    ! count ( seq quot -- n ) -> List.countP
+    tr (pop!) :> q (pop!) :> seq
+    q seq (etype) (elem-type) (pred-lambda) :> lam
+    { lam seq } "List.countP" "Nat" app-expr (push!) ;
+
+:: (exec-zip) ( tr -- tr )
+    ! zip ( seq1 seq2 -- pairs ) -> List.zip; pairs are Prod.
+    tr (pop!) :> b (pop!) :> a
+    { a b } "List.zip"
+    "List (" a (etype) (elem-type) " × " b (etype) (elem-type) ")"
+    5 narray concat (normalize-type) app-expr (push!) ;
+
+:: (exec-head) ( tr -- tr )
+    ! head ( seq n -- headseq ) -> List.take
+    tr (pop!) :> n (pop!) :> seq
+    n (ensure-nat) :> n2
+    { n2 seq } "List.take" seq (etype) app-expr (push!) ;
+
+:: (exec-tail) ( tr -- tr )
+    ! tail ( seq n -- tailseq ) -> List.drop
+    tr (pop!) :> n (pop!) :> seq
+    n (ensure-nat) :> n2
+    { n2 seq } "List.drop" seq (etype) app-expr (push!) ;
+
+:: (exec-take-while) ( tr -- tr )
+    ! take-while ( seq quot -- headseq ) -> List.takeWhile
+    tr (pop!) :> q (pop!) :> seq
+    q seq (etype) (elem-type) (pred-lambda) :> lam
+    { lam seq } "List.takeWhile" seq (etype) app-expr (push!) ;
+
+:: (exec-drop-while) ( tr -- tr )
+    ! drop-while ( seq quot -- tailseq ) -> List.dropWhile
+    tr (pop!) :> q (pop!) :> seq
+    q seq (etype) (elem-type) (pred-lambda) :> lam
+    { lam seq } "List.dropWhile" seq (etype) app-expr (push!) ;
+
+:: (exec-group) ( tr -- tr )
+    ! group ( seq n -- groups ) -> prelude chunk (Factor errors
+    ! for n = 0; chunk 0 xs = [] there, see prelude).
+    tr (pop!) :> n (pop!) :> seq
+    n (ensure-nat) :> n2
+    { n2 seq } "chunk"
+    "List " seq (etype) append (normalize-type) app-expr (push!) ;
+
+! The comparator table: element type -> Bool-valued ≤ expression.
+! Numeric/String/Bool use decide (≤); lists (including strings in
+! the future List Nat model, and Phrase) use prelude lexLe
+! recursively.  Anything else (Note, pairs, Option) has no order
+! here and is reported.
+:: (comparator) ( tr type -- tr expr )
+    type { "Rat" "Nat" "Int" "String" "Bool" } member? [
+        tr "a" (fresh-name) :> an "b" (fresh-name) :> bn
+        an type var-expr bn type var-expr "≤" "Prop" binop-expr
+        1array "decide" "Bool" app-expr :> body
+        an type 2array bn type 2array 2array body "Bool" lam-expr
+    ] [
+        type "Phrase" = [ "List Note" ] [ type ] if :> t2
+        t2 "List " head? [
+            tr t2 (elem-type) (comparator) :> inner
+            { inner } "lexLe" "Bool" app-expr
+        ] [ "no order for element type: " type append throw ] if
+    ] if ;
+
+:: (flip-comparator) ( tr cmp etype -- tr expr )
+    tr "a" (fresh-name) :> an "b" (fresh-name) :> bn
+    bn etype var-expr :> bv an etype var-expr :> av
+    { bv av } "(" cmp (render) ")" 3append "Bool" app-expr :> body
+    an etype 2array bn etype 2array 2array body "Bool" lam-expr ;
+
+:: (exec-sort) ( tr inv? -- tr )
+    ! sort / inv-sort ( seq -- sorted ) -> List.mergeSort with the
+    ! comparator for the element type (both stable, measured).
+    tr (pop!) :> seq
+    seq (etype) (elem-type) (comparator) :> cmp
+    inv? [ cmp seq (etype) (elem-type) (flip-comparator) ]
+    [ cmp ] if :> cmp2
+    { seq cmp2 } "List.mergeSort" seq (etype) app-expr (push!) ;
+
+:: (exec-sort-by) ( tr -- tr )
+    ! sort-by ( seq quot -- sorted ), quot ( elt -- key ) extracts
+    ! the key; comparator chosen by the key expression's type.
+    tr (pop!) :> q (pop!) :> seq
+    seq (etype) (elem-type) :> etype
+    etype "Note" = [ "n" ] [ "x" ] if (fresh-name) :> vname
+    q vname etype 2array 1array (quot>lambda) :> keylam
+    keylam (etype) (comparator) :> cmp
+    "a" (fresh-name) :> an "b" (fresh-name) :> bn
+    "(" keylam (render) ")" 3append :> keyhead
+    an etype var-expr 1array keyhead keylam (etype) app-expr :> ka
+    bn etype var-expr 1array keyhead keylam (etype) app-expr :> kb
+    { ka kb } "(" cmp (render) ")" 3append "Bool" app-expr :> body
+    an etype 2array bn etype 2array 2array body "Bool" lam-expr
+    :> cmp2
+    { seq cmp2 } "List.mergeSort" seq (etype) app-expr (push!) ;
+
+:: (exec-find) ( tr -- tr )
+    ! find ( seq quot -- i elt/f ): modelled honestly as two
+    ! Options, Option Nat and Option elt (Factor gives f f when
+    ! nothing matches).  Use with if/when/unless on either.
+    tr (pop!) :> q (pop!) :> seq
+    seq (etype) (elem-type) :> etype
+    q etype (pred-lambda) :> lam
+    { lam seq } "findOpt"
+    "Option (Nat × " etype append ")" append app-expr :> found
+    "Prod.fst" "Nat" lit-expr :> fst-lit
+    { fst-lit found } "Option.map" "Option Nat" app-expr (push!)
+    "Prod.snd" etype lit-expr :> snd-lit
+    { snd-lit found } "Option.map"
+    "Option " etype append (normalize-type) app-expr (push!) ;
+
+! ---------- Stage 7a: association lists ----------
+! Declared as "Assoc K V", modelled as List (K × V); prelude
+! assocAt/assocKey/assocKeys/assocValues/assocMap/assocFilter.
+! Key types need a BEq instance in Lean (Rat/Nat/Int/String/Bool
+! and lists of those have one; Note does not).
+
+:: (exec-at) ( tr -- tr )
+    ! at ( key assoc -- value/f ) -> Option V
+    tr (pop!) :> assoc (pop!) :> key
+    assoc (etype) (assoc-kv) :> v :> k
+    key k (coerce) :> key2
+    { key2 assoc } "assocAt"
+    "Option " v append (normalize-type) app-expr (push!) ;
+
+:: (exec-at*) ( tr -- tr )
+    ! at* ( key assoc -- value/f ? ): value slot is the stored
+    ! value, or a type default when absent (getD modelling, as
+    ! with nth); the flag says whether the key was present.
+    ! Correct code checks the flag before using the value.
+    tr (pop!) :> assoc (pop!) :> key
+    assoc (etype) (assoc-kv) :> v :> k
+    key k (coerce) :> key2
+    { key2 assoc } "assocAt"
+    "Option " v append (normalize-type) app-expr :> opt
+    v (default-text) v lit-expr :> dflt
+    { opt dflt } "Option.getD" v app-expr (push!)
+    { opt } "Option.isSome" "Bool" app-expr (push!) ;
+
+:: (exec-key?) ( tr -- tr )
+    ! key? ( key assoc -- ? ) -> assocKey
+    tr (pop!) :> assoc (pop!) :> key
+    assoc (etype) (assoc-kv) :> v :> k
+    key k (coerce) :> key2
+    { key2 assoc } "assocKey" "Bool" app-expr (push!) ;
+
+:: (exec-keys) ( tr -- tr )
+    ! keys ( assoc -- keys ) -> assocKeys
+    tr (pop!) :> assoc
+    assoc (etype) (assoc-kv) :> v :> k
+    { assoc } "assocKeys" k (list-type) app-expr (push!) ;
+
+:: (exec-values) ( tr -- tr )
+    ! values ( assoc -- values ) -> assocValues
+    tr (pop!) :> assoc
+    assoc (etype) (assoc-kv) :> v :> k
+    { assoc } "assocValues" v (list-type) app-expr (push!) ;
+
+:: (exec-assoc-map) ( tr -- tr )
+    ! assoc-map ( assoc quot -- assoc' ), quot ( k v -- k' v' )
+    tr (pop!) :> q (pop!) :> assoc
+    assoc (etype) (assoc-kv) :> v :> k
+    "k" (fresh-name) :> kn "v" (fresh-name) :> vn
+    q kn k 2array vn v 2array 2array (quot>lambda2) :> lam
+    { lam assoc } "assocMap"
+    "List (" lam (etype) append ")" append (normalize-type)
+    app-expr (push!) ;
+
+:: (exec-assoc-filter) ( tr -- tr )
+    ! assoc-filter ( assoc quot -- assoc' ), quot ( k v -- ? )
+    tr (pop!) :> q (pop!) :> assoc
+    assoc (etype) (assoc-kv) :> v :> k
+    "k" (fresh-name) :> kn "v" (fresh-name) :> vn
+    q kn k 2array vn v 2array 2array (quot>lambda) :> lam
+    lam 3 (epart) (etype) "Prop" = [
+        lam 3 (epart) 1array "decide" "Bool" app-expr :> dbody
+        lam 2 (epart) dbody "Bool" lam-expr :> lam
+    ] when
+    { lam assoc } "assocFilter" assoc (etype) app-expr (push!) ;
+
+! ---------- Stage 7a: numeric ----------
+! Measured Factor semantics: ceiling/floor are the usual bounds,
+! round is half away from zero, >integer truncates toward zero,
+! /i and mod are truncated (sign of the dividend).  Division by
+! zero errors in Factor; the Lean counterparts are total
+! (Int.tdiv x 0 = 0, ratMod x 0 = x), a documented divergence.
+
+:: (exec-ceil-floor-round) ( tr head -- tr )
+    tr (pop!) :> e
+    e "Rat" (coerce) 1array head "Int" app-expr (push!) ;
+
+:: (exec-abs) ( tr -- tr )
+    tr (pop!) :> e
+    e (etype) {
+        { "Rat" [ { e } "ratAbs" "Rat" app-expr (push!) ] }
+        { "Int" [ { e } "intAbs" "Int" app-expr (push!) ] }
+        { "Nat" [ e (push!) ] }
+        [ drop "abs on non-numeric type: " e (etype) append throw ]
+    } case ;
+
+:: (exec-signum) ( tr -- tr )
+    tr (pop!) :> e
+    e (etype) {
+        { "Rat" [ { e } "ratSignum" "Int" app-expr (push!) ] }
+        { "Int" [ { e } "intSignum" "Int" app-expr (push!) ] }
+        { "Nat" [ { e } "natSignum" "Int" app-expr (push!) ] }
+        [ drop "signum on non-numeric type: " e (etype) append throw ]
+    } case ;
+
+:: (exec-numerator) ( tr -- tr )
+    tr (pop!) :> e
+    e (etype) {
+        { "Rat" [ { e } "Rat.num" "Int" app-expr (push!) ] }
+        { "Int" [ e (push!) ] }
+        { "Nat" [ { e } "Int.ofNat" "Int" app-expr (push!) ] }
+        [ drop "numerator on non-numeric type: " e (etype) append
+          throw ]
+    } case ;
+
+:: (exec-denominator) ( tr -- tr )
+    tr (pop!) :> e
+    e (etype) {
+        { "Rat" [ { e } "Rat.den" "Nat" app-expr (push!) ] }
+        { "Int" [ "1" "Nat" lit-expr (push!) ] }
+        { "Nat" [ "1" "Nat" lit-expr (push!) ] }
+        [ drop "denominator on non-numeric type: " e (etype) append
+          throw ]
+    } case ;
+
+:: (exec->integer) ( tr -- tr )
+    tr (pop!) :> e
+    e "Int" (coerce) (push!) ;
+
+:: (exec-integer?) ( tr -- tr )
+    ! Static folding where the type decides; a Rat value is an
+    ! integer exactly when its denominator is 1.
+    tr (pop!) :> e
+    e (etype) {
+        { "Rat" [ { e } "ratIsInteger" "Bool" app-expr (push!) ] }
+        { "Int" [ "true" "Bool" lit-expr (push!) ] }
+        { "Nat" [ "true" "Bool" lit-expr (push!) ] }
+        [ drop "false" "Bool" lit-expr (push!) ]
+    } case ;
+
+:: (exec-rational?) ( tr -- tr )
+    tr (pop!) :> e
+    e (etype) (numeric-rank)
+    [ "true" ] [ "false" ] if "Bool" lit-expr (push!) ;
+
+:: (exec-mod) ( tr -- tr )
+    ! mod ( a b -- r ): truncated remainder (measured -7 mod 2 = -1)
+    tr (pop!) :> b (pop!) :> a
+    a b (unify-numeric) :> t :> b2 :> a2
+    t {
+        { "Nat" [ a2 b2 "%" "Nat" binop-expr (push!) ] }
+        { "Int" [ { a2 b2 } "Int.tmod" "Int" app-expr (push!) ] }
+        { "Rat" [ { a2 b2 } "ratMod" "Rat" app-expr (push!) ] }
+        [ drop "mod on non-numeric type: " t append throw ]
+    } case ;
+
+:: (exec-idiv) ( tr -- tr )
+    ! /i ( a b -- q ): truncated integer division
+    tr (pop!) :> b (pop!) :> a
+    a b (unify-numeric) :> t :> b2 :> a2
+    t {
+        { "Nat" [ a2 b2 "/" "Nat" binop-expr (push!) ] }
+        { "Int" [ { a2 b2 } "Int.tdiv" "Int" app-expr (push!) ] }
+        { "Rat" [
+            a2 b2 "/" "Rat" binop-expr 1array "ratTrunc" "Int"
+            app-expr (push!) ] }
+        [ drop "/i on non-numeric type: " t append throw ]
+    } case ;
+
+:: (exec-divmod) ( tr -- tr )
+    ! /mod ( a b -- q r ): truncated quotient and remainder
+    tr (pop!) :> b (pop!) :> a
+    a b (unify-numeric) :> t :> b2 :> a2
+    t {
+        { "Nat" [
+            a2 b2 "/" "Nat" binop-expr (push!)
+            a2 b2 "%" "Nat" binop-expr (push!) ] }
+        { "Int" [
+            { a2 b2 } "Int.tdiv" "Int" app-expr (push!)
+            { a2 b2 } "Int.tmod" "Int" app-expr (push!) ] }
+        { "Rat" [
+            a2 b2 "/" "Rat" binop-expr 1array "ratTrunc" "Int"
+            app-expr (push!)
+            { a2 b2 } "ratMod" "Rat" app-expr (push!) ] }
+        [ drop "/mod on non-numeric type: " t append throw ]
+    } case ;
+
+
 : (templates) ( -- table )
     H{
         { "+" [ "+" (exec-binop) ] }
         { "-" [ "-" (exec-binop) ] }
         { "*" [ "*" (exec-binop) ] }
         { "/" [ "/" (exec-binop) ] }
-        { "mod" [ "%" (exec-binop) ] }
+        { "mod" [ (exec-mod) ] }
+        { "/i" [ (exec-idiv) ] }
+        { "/mod" [ (exec-divmod) ] }
         { "<" [ "<" (exec-cmp) ] }
         { "<=" [ "≤" (exec-cmp) ] }
         { ">" [ ">" (exec-cmp) ] }
@@ -650,12 +1186,61 @@ DEFER: (exec-word)
         { "2swap" [ (exec-2swap) ] }
         { "2array" [ (exec-2array) ] }
         { ">float" [ ] }
+        { "map-index" [ (exec-map-index) ] }
+        { "any?" [ (exec-any?) ] }
+        { "all?" [ (exec-all?) ] }
+        { "count" [ (exec-count) ] }
+        { "zip" [ (exec-zip) ] }
+        { "head" [ (exec-head) ] }
+        { "tail" [ (exec-tail) ] }
+        { "take-while" [ (exec-take-while) ] }
+        { "drop-while" [ (exec-drop-while) ] }
+        { "group" [ (exec-group) ] }
+        { "sort" [ f (exec-sort) ] }
+        { "inv-sort" [ t (exec-sort) ] }
+        { "sort-by" [ (exec-sort-by) ] }
+        { "find" [ (exec-find) ] }
+        { "at" [ (exec-at) ] }
+        { "at*" [ (exec-at*) ] }
+        { "key?" [ (exec-key?) ] }
+        { "keys" [ (exec-keys) ] }
+        { "values" [ (exec-values) ] }
+        { "assoc-map" [ (exec-assoc-map) ] }
+        { "assoc-filter" [ (exec-assoc-filter) ] }
+        { "ceiling" [ "ratCeil" (exec-ceil-floor-round) ] }
+        { "floor" [ "ratFloor" (exec-ceil-floor-round) ] }
+        { "round" [ "ratRound" (exec-ceil-floor-round) ] }
+        { "abs" [ (exec-abs) ] }
+        { "signum" [ (exec-signum) ] }
+        { "numerator" [ (exec-numerator) ] }
+        { "denominator" [ (exec-denominator) ] }
+        { ">integer" [ (exec->integer) ] }
+        { "integer?" [ (exec-integer?) ] }
+        { "rational?" [ (exec-rational?) ] }
+    } ;
+
+! Words that are known but deliberately not translated, with the
+! reason reported instead of a bare "untranslatable word".
+: (unsupported) ( -- table )
+    H{
+        { "set-nth"
+          "untranslatable: set-nth mutates its sequence in place and leaves no value; a value translation cannot model the aliasing (Stage 7a deferral)" }
+        { "sort-with"
+          "untranslatable: sort-with needs an ordering-symbol model (+lt+/+eq+/+gt+), deferred in Stage 7a" }
+        { "natural-sort"
+          "untranslatable: natural-sort is outside the Stage 7a sort scope" }
+        { "sort-keys"
+          "untranslatable: sort-keys is deferred in Stage 7a (assoc stage)" }
+        { "sort-values"
+          "untranslatable: sort-values is deferred in Stage 7a (assoc stage)" }
     } ;
 
 :: (exec-word-dispatch) ( tr name -- tr )
     name (templates) at* :> found :> tmpl
-    found [ tr tmpl call( tr -- tr ) ]
-    [ tr name (exec-known) ] if ;
+    found [ tr tmpl call( tr -- tr ) ] [
+        name (unsupported) at* :> known :> reason
+        known [ reason throw ] [ tr name (exec-known) ] if
+    ] if ;
 
 :: (exec-word) ( tr name -- tr )
     name tr locals>> at* :> found :> ltype
@@ -682,7 +1267,7 @@ DEFER: (exec-word)
 
 :: (binder) ( pair -- string )
     pair first2 :> ty :> vn
-    "(" vn " : " ty ")" 5 narray concat ;
+    "(" vn " : " ty (render-type) ")" 5 narray concat ;
 
 :: (translate-definition) ( text types vocabs table -- lean-text )
     text (parse-header) :> body :> out-slots :> in-slots
@@ -716,7 +1301,7 @@ DEFER: (exec-word)
     vnames in-types zip [ (binder) ] map :> binders
     binders empty? [ head ]
     [ head " " binders " " join 3append ] if
-    " : " out-type " := " 3array concat append
+    " : " out-type (render-type) " := " 3array concat append
     body-expr (render) append ;
 
 ! ---------- Stage 3: L1 verification (run Lean, check axioms) ----------
@@ -761,8 +1346,10 @@ SYMBOL: lean-command
     output string-lines :> lines
     names [ :> name lines [ name (axiom-line?) ] any? ] filter ;
 
+DEFER: (strip-bridge-prelude)
+
 :: (verify-source) ( defs prelude specs -- report )
-    defs (def-names) :> dnames
+    defs (strip-bridge-prelude) (def-names) :> dnames
     specs [ "name" of ] map :> snames
     prelude "\n\n" defs "\n\n"
     "set_option linter.unusedSimpArgs false\nset_option linter.unusedVariables false\n\n"
@@ -804,8 +1391,16 @@ SYMBOL: lean-command
     value {
         { [ dup number? ] [ drop value (rat>string) ] }
         { [ dup boolean? ] [ "true" "false" ? ] }
+        { [ dup string? ] [ drop "\"" value append "\"" append ] }
         { [ dup sequence? ] [ drop
-            value length 2 = value [ number? ] all? and
+            ! A two-element sequence renders as a pair ⟨x, y⟩
+            ! (notes, zip pairs, assoc entries), unless both
+            ! elements are themselves sequences, in which case it
+            ! is a two-element list (a phrase of two notes, an
+            ! assoc of two entries).  A pair of two lists is the
+            ! known casualty of this rule.
+            value length 2 =
+            value [ dup sequence? swap string? not and ] any? not and
             [ "⟨" value first (value>string) ", "
               value second (value>string) "⟩" 5 narray concat ]
             [ "[" value [ (value>string) ] map ", " join "]"
@@ -843,8 +1438,48 @@ SYMBOL: lean-command
     R/ \{ pitch := ([^,]+), dur := ([^}]+) \}/
     [ (record-slice>string) ] re-replace-with ;
 
+:: (pair-slice>string) ( slice -- string )
+    slice >string 1 tail but-last ", " split1 :> b :> a
+    "⟨" a ", " b "⟩" 5 narray concat ;
+
+! Lean prints pairs as (a, b); Factor side renders ⟨a, b⟩.
+! Flat pairs only (a component containing ", " or parentheses,
+! e.g. a string key with a comma, is not handled); applied a
+! few times for nested pairs.
+: (normalize-pairs) ( string -- string )
+    R/ \(([^,()]+), ([^()]+)\)/
+    [ (pair-slice>string) ] re-replace-with ;
+
+:: (nested-list-slice>string) ( slice -- string )
+    slice >string :> m
+    m 1 tail "[" subseq-index 1 + :> i
+    m i head :> prefix
+    i 1 + m length 1 - m subseq ", " split1 :> b :> a
+    prefix "⟨" a ", " b "⟩" 6 narray concat ;
+
+! A nested two-element list prints as [a, b] in Lean but renders
+! as the pair ⟨a, b⟩ on the Factor side (chunks, inner lists);
+! canonicalise the Lean side the same way.  Only nested lists
+! (preceded by [ or ,) are rewritten, so a top-level [1, 2]
+! with "shape" "list" is untouched.
+: (normalize-nested-lists) ( string -- string )
+    R/ ([\[,]) ?\[([^,\[\]⟨⟩]+), ([^\[\]⟨⟩]+)\]/
+    [ (nested-list-slice>string) ] re-replace-with ;
+
+! Top-level Option only: some v renders as v, none as false
+! (Factor at/find give f).  Options nested in lists are not
+! normalized.
+: (normalize-option) ( string -- string )
+    dup "none" = [ drop "false" ] [
+        dup "some " head? [ 5 tail ] when
+    ] if ;
+
 : (normalize-lean) ( string -- string )
-    (normalize-rats) (normalize-records) ;
+    (normalize-rats) (normalize-records)
+    (normalize-pairs) (normalize-pairs) (normalize-pairs)
+    (normalize-nested-lists) (normalize-nested-lists)
+    (normalize-nested-lists)
+    (normalize-option) ;
 
 :: (eval-line) ( case -- string )
     "#eval (\"" case "name" of "\", " case "lean" of ")"
@@ -897,16 +1532,69 @@ SYMBOL: lean-command
     ! (Note projection vs List.head!), so the seed starts empty.
     H{ } clone ;
 
+! ---------- Stage 7a: bridge prelude embedding ----------
+! The canonical prelude asset is embedded verbatim at the top of
+! generated Lean, with a content-hash comment and a separator, so
+! generated files are self-contained (design §13.3).  It is located
+! relative to the factor.lean vocabulary directory, falling back to
+! the repository-relative path; if neither exists, generation
+! fails naming the expected path instead of silently omitting it.
+
+:: (fnv1a) ( string -- hexstring )
+    14695981039346656037 1array >vector :> box
+    string [ :> ch
+        box first ch bitxor 1099511628211 *
+        18446744073709551616 mod 0 box set-nth
+    ] each
+    box first 16 >base ;
+
+: (prelude-candidates) ( -- paths )
+    "factor.lean" lookup-vocab
+    [ vocab-dir "/prelude/bridge-prelude.lean" append ]
+    [ f ] if*
+    "factor/lean/prelude/bridge-prelude.lean" 2array harvest ;
+
+:: (bridge-prelude-path) ( -- path )
+    (prelude-candidates) [ file-exists? ] find nip
+    [ "bridge prelude not found; expected factor/lean/prelude/bridge-prelude.lean relative to the factor.lean vocabulary directory"
+      throw ] unless* ;
+
+:: (bridge-prelude-text) ( -- string )
+    (bridge-prelude-path) utf8 file-contents :> text
+    "/- factor.lean bridge prelude (embedded verbatim)\n   source: factor/lean/prelude/bridge-prelude.lean\n   hash: fnv1a64:"
+    text (fnv1a) append " -/\n\n" append
+    text append
+    "\n/- ===== end of bridge prelude; generated definitions follow ===== -/\n\n"
+    append ;
+
+: (with-bridge-prelude) ( defs -- string )
+    (bridge-prelude-text) swap append ;
+
+: (strip-bridge-prelude) ( string -- defs )
+    dup "===== end of bridge prelude; generated definitions follow ===== -/\n\n"
+    subseq-of?
+    [ "===== end of bridge prelude; generated definitions follow ===== -/\n\n"
+      split1 nip ]
+    when ;
+
 PRIVATE>
 
 ! ---------- public words ----------
 
 : factor>lean ( string types vocabs -- lean-string )
-    (seed-table) (translate-definition) ;
+    (seed-table) (translate-definition) (with-bridge-prelude) ;
 
 :: (using-vocabs) ( text -- vocabs )
-    text string-lines [ "USING:" head? ] find :> uline drop
-    uline [ " " split harvest rest but-last ] [ { } ] if* :> vocabs
+    ! The USING: form may wrap over several lines; collect lines
+    ! from USING: through the line containing the closing ;.
+    text string-lines :> lines
+    lines [ "USING:" head? ] find :> uline :> uidx
+    uidx [
+        uidx lines length lines subseq :> from-using
+        from-using [ ";" subseq-of? not ] take-while :> before
+        before before length from-using nth suffix
+        " " join " " split harvest rest but-last
+    ] [ { } ] if :> vocabs
     text string-lines [ "IN:" head? ] find :> iline drop
     iline [ " " split harvest second vocabs swap suffix ]
     [ vocabs ] if* ;
@@ -945,7 +1633,7 @@ TUPLE: def-splitter defs current ;
         path vocabs (load-source-vocab)
         text (split-definitions)
         [ types vocabs table (translate-definition) ] map
-    ] map concat "\n\n" join ;
+    ] map concat "\n\n" join (with-bridge-prelude) ;
 
 :: factor-file>lean ( path types -- lean-string )
     path 1array types factor-files>lean ;

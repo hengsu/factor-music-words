@@ -139,7 +139,7 @@ if [ -z "$LEAN_BIN" ]; then
 fi
 if [ -n "$LEAN_BIN" ]; then
     lean_tmp=$(mktemp -d)
-    for lean_file in lean/NotationAlgebra.lean lean/TuningTable.lean lean/CompositionAlgebra.lean; do
+    for lean_file in lean/NotationAlgebra.lean lean/TuningTable.lean lean/CompositionAlgebra.lean factor/lean/prelude/bridge-prelude.lean; do
         [ -f "$lean_file" ] || continue
         lean_base=$(basename "$lean_file" .lean)
         out=$(LEAN_PATH="$lean_tmp${LEAN_PATH:+:$LEAN_PATH}" \
