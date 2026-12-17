@@ -1,5 +1,6 @@
-USING: accessors assocs classes.tuple factor.lean factor.lean.private
-kernel sequences strings
+USING: accessors arrays assocs classes.tuple factor.lean factor.lean.private
+io.files io.pathnames kernel locals math namespaces sequences vocabs vocabs.loader
+sequences.generalizations strings
 tools.test ;
 IN: factor.lean.tests
 
@@ -1032,3 +1033,139 @@ unit-test
 [ ": bad-append ( s xs -- u ) append ;"
   { { "s" "String" } { "xs" "List Rat" } { "u" "String" } }
   { "sequences" } factor>lean-defs ] must-fail
+
+! ---------- Stage 6 Phase 1: in-file declarations ----------
+! verify-factor-vocab reads the declarations registered by
+! factor.lean.decl parsing words and runs L0/L1/L2 from the
+! vocabulary name alone.  These tests invoke Lean; they skip
+! (trivially pass) where no Lean executable is available.
+:: (lean-executable) ( -- path/f )
+    home ".elan/bin/lean" append-path dup file-exists?
+    [ ] [ drop f ] if ;
+
+:: (vocab-summary) ( vocab-name -- summary )
+    (lean-executable) lean-command set
+    vocab-name verify-factor-vocab :> report
+    report "proved" of length
+    report "unproved" of length
+    report "passed" of length
+    report "failed" of length
+    report "errors" of length 5 narray ;
+
+:: (guarded-summary-or) ( vocab-name fallback -- summary )
+    (lean-executable) [ vocab-name (vocab-summary) ]
+    [ fallback ] if ;
+
+! The declaration-bearing demo vocabulary verifies alone:
+! one law proved, two cases passed, no errors.
+[ { 1 0 2 0 0 } ]
+[ "factor.lean.demo" { 1 0 2 0 0 } (guarded-summary-or) ]
+unit-test
+
+! Music with declarations reproduces Stage 3/4: five laws
+! proved, law_totalDur_up unproved, 8/8 cases.  (The errors
+! count is 1: the unproved law's unsolved-goals line.)
+[ { 5 1 8 0 1 } ]
+[ "music" { 5 1 8 0 1 } (guarded-summary-or) ]
+unit-test
+
+! An out-of-subset word is reported by name, not mistranslated
+! and not thrown past the caller.  No Lean invocation needed.
+[ { { "set-nth" } 1 } ]
+[ "factor.lean.demo-unsupported" verify-factor-vocab
+  dup "unsupported" of swap "errors" of length 2array ]
+unit-test
+
+! ---------- Stage 6 Phase 2: type-inference proposals ----------
+! Proposals are a reading of usage only: declared types are
+! ignored, structure types come out wrong (note -> List Rat)
+! with evidence comments, and generated Lean is produced only
+! from confirmed declarations.
+:: (proposal-type) ( paths slot -- type )
+    paths (propose-types-report-files) slot swap at "type" of ;
+
+[ { "Rat" "List Rat" "List List Rat" } ]
+[ { "music/music.factor" } "ratio" (proposal-type)
+  { "music/music.factor" } "note" (proposal-type)
+  { "music/music.factor" } "phrase" (proposal-type) 3array ]
+unit-test
+
+[ { "Rat" "List Rat" } ]
+[ { "factor/lean/demo/demo.factor" } "x" (proposal-type)
+  { "factor/lean/demo/demo.factor" } "xs" (proposal-type)
+  2array ]
+unit-test
+
+! Paste-ready declaration text with evidence comments.
+[ t ]
+[ "factor.lean.demo" propose-types
+  dup "LEAN-TYPES: {" subseq-of? swap
+  "{ \"x\" \"Rat\" }" subseq-of? and ]
+unit-test
+
+! Match rate against the known-good music+forms environment:
+! 14 of 26 slots match exactly; the 12 misses are the
+! structure-derived slots (Note/Phrase and lists of them),
+! which usage alone cannot name.
+:: (known-music-forms-env) ( -- env )
+    H{
+        { "ratio" "Rat" } { "dur" "Rat" } { "factor" "Rat" }
+        { "base" "Rat" } { "note" "Note" } { "phrase" "Phrase" }
+        { "voices" "List Phrase" } { "freq" "Rat" }
+        { "freqs" "List Rat" } { "?" "Bool" }
+        { "beats" "Rat" } { "delay" "Rat" } { "interval" "Rat" }
+        { "step" "Rat" } { "k" "Nat" } { "n" "Nat" }
+        { "ratio^k" "Rat" } { "refrain" "Phrase" }
+        { "a" "Phrase" } { "b" "Phrase" } { "theme" "Phrase" }
+        { "bass" "Phrase" } { "melody" "Phrase" }
+        { "voice" "Phrase" } { "episodes" "List Phrase" }
+        { "quots" "List (Phrase → Phrase)" }
+    } ;
+
+:: (proposal-match-count) ( -- matched total )
+    { "music/music.factor" "music/forms/forms.factor" }
+    (propose-types-report-files) :> report
+    (known-music-forms-env) :> known
+    0 :> matched!
+    0 :> total!
+    report "order" of [ :> name
+        name known at* :> found :> expected
+        found [
+            total 1 + total!
+            name report at "type" of expected =
+            [ matched 1 + matched! ] when
+        ] when
+    ] each
+    matched total ;
+
+[ { 14 26 } ]
+[ (proposal-match-count) 2array ]
+unit-test
+
+! ---------- Stage 6 Phase 3: verify-word (Route B) ----------
+! The V:-defined demo word verifies from the word alone:
+! its LAW: proves and its CASE: passes.  Lean-guarded like
+! the Phase 1 tests.
+:: (word-summary) ( word -- summary )
+    (lean-executable) lean-command set
+    word verify-word :> report
+    report "proved" of length
+    report "unproved" of length
+    report "passed" of length
+    report "failed" of length
+    report "errors" of length 5 narray ;
+
+:: (guarded-word-summary-or) ( word fallback -- summary )
+    (lean-executable) [ word (word-summary) ]
+    [ fallback ] if ;
+
+[ { 1 0 1 0 0 } ]
+[ "factor.lean.demo-word" require
+  "quadruple" "factor.lean.demo-word" lookup-word
+  { 1 0 1 0 0 } (guarded-word-summary-or) ]
+unit-test
+
+! A word not defined with V: is reported, not verified.
+[ "factor.lean.demo-word" require
+  "double" "factor.lean.demo-word" lookup-word verify-word ]
+must-fail

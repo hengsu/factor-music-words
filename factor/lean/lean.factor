@@ -85,10 +85,10 @@
 ! are not modelled), so those comparisons on String/List types
 ! are reported, while equality and min/max (via lexLe) work.
 USING: accessors arrays ascii assocs classes.tuple combinators compiler.units
-continuations effects hashtables io io.encodings.utf8 io.files
-io.files.info io.files.temp io.launcher io.pipes kernel locals math
-math.bitwise math.functions math.order math.parser namespaces parser quotations
-sequences sequences.extras sequences.generalizations sets
+continuations effects factor.lean.decl hashtables io io.encodings.utf8 io.files
+io.files.info io.files.temp io.launcher io.pathnames io.pipes kernel locals math
+math.bitwise math.functions math.order math.parser namespaces parser prettyprint
+quotations sequences sequences.extras sequences.generalizations sets
 splitting strings vectors
 vocabs vocabs.loader vocabs.parser words ;
 IN: factor.lean
@@ -3273,7 +3273,7 @@ TUPLE: def-splitter defs current ;
 
 :: (split-step) ( sp line -- sp )
     line [ blank? ] trim :> t
-    t ": " head? t ":: " head? or
+    t ": " head? t ":: " head? or t "V: " head? or
     t "TUPLE: " head? or t "C: " head? or [
         sp current>> [ sp defs>> push ] when*
         sp V{ } clone >>current drop
@@ -3287,11 +3287,21 @@ TUPLE: def-splitter defs current ;
     ] when*
     sp ;
 
+! A V: definition (Stage 6 Route B) translates as the plain
+! definition it defines; normalise the prefix away.
+:: (normalize-def) ( text -- text' )
+    text string-lines :> lines
+    lines first [ blank? ] trim :> first-line
+    first-line "V: " head? [
+        lines rest ":" first-line 2 tail append prefix
+        "\n" join
+    ] [ text ] if ;
+
 :: (split-definitions) ( text -- defs )
     def-splitter new V{ } clone >>defs f >>current :> sp
     text string-lines sp [ (split-step) ] reduce :> sp2
     sp2 current>> [ sp2 defs>> push ] when*
-    sp2 defs>> [ "\n" join ] map ;
+    sp2 defs>> [ "\n" join (normalize-def) ] map ;
 
 : (load-source-vocab) ( path vocabs -- )
     last lookup-vocab [ drop ] [ run-file ] if ;
@@ -3381,3 +3391,1758 @@ TUPLE: def-splitter defs current ;
 
 :: diff-test-files ( paths types prelude cases -- report )
     paths types factor-files>lean prelude cases (diff-report) ;
+
+! ---------- Stage 6 Phase 1: in-file declarations ----------
+! Route A (design §12.3): a vocabulary declares its type
+! environment, laws, cases and Lean prelude file in its own
+! source (factor.lean.decl parsing words register them), and
+! verify-factor-vocab runs L0/L1/L2 from the vocabulary name
+! alone.  The source files are cleared from the registry and
+! reloaded first, so the registry always reflects the files as
+! they are now (declarations removed from a file do not linger,
+! and CASES: quotations are the current definitions).  The
+! report merges the existing L1 keys (proved/unproved/errors)
+! and L2 keys (passed/failed/details); a translation failure
+! (an out-of-subset word, a missing slot type, a missing
+! prelude file) is reported in "errors" with the offending
+! word named in "unsupported" when the error names one, never
+! mistranslated and never thrown past the caller.  Load errors
+! in the source files themselves still propagate: those are
+! Factor errors to fix, not verification results.
+
+:: (error>string) ( error -- string )
+    error string? [ error ] [ error unparse ] if ;
+
+:: (unsupported-names) ( message -- names )
+    message "untranslatable word: " head? [
+        message 21 tail split-words harvest ?first
+        [ 1array ] [ { } ] if*
+    ] [
+    message "untranslatable: " head? [
+        message 16 tail split-words harvest ?first
+        [ 1array ] [ { } ] if*
+    ] [
+    message "unsupported recursion: " head? [
+        message 23 tail split-words harvest ?first
+        [ ":" ?tail drop 1array ] [ { } ] if*
+    ] [ { } ] if ] if ] if ;
+
+:: (vocab-source-files) ( vocab-name record -- paths )
+    vocab-name vocab-source-path :> main
+    record [ record "source-files" of ] [ { } ] if :> declared
+    main [ main absolute-path 1array declared append ]
+    [ declared ] if
+    [ absolute-path ] map members ;
+
+:: (reload-vocab-files) ( vocab-name paths -- )
+    paths empty? [
+        vocab-name clear-lean-declarations
+        paths [ run-file ] each
+    ] unless ;
+
+:: (declared-prelude) ( record -- prelude )
+    record [ record "prelude-file" of ] [ f ] if :> file
+    file [
+        record "prelude-dir" of :> dir
+        dir [ dir file append-path ] [ f ] if
+        file absolute-path 2array harvest members :> candidates
+        candidates [ file-exists? ] find nip
+        [ "declared Lean prelude file not found: " file append
+          " (looked in: " append candidates ", " join append
+          ")" append throw ] unless*
+        utf8 file-contents
+    ] [ "" ] if ;
+
+:: (record-types) ( record -- types )
+    record [ record "types" of >alist ] [ { } ] if ;
+
+:: (record-laws) ( record -- laws )
+    record [ record "laws" of ] [ { } ] if ;
+
+:: (record-cases) ( record -- cases )
+    record [ record "cases" of ] [ { } ] if ;
+
+:: (verify-source-or-error) ( translation prelude laws -- report )
+    [ translation prelude laws (verify-source) ]
+    [ (error>string) :> message
+      laws [ "name" of ] map :> unproved
+      message 1array :> errors
+      H{
+          { "translation" translation }
+          { "source" "" }
+          { "proved" { } }
+          { "unproved" unproved }
+          { "errors" errors }
+          { "output" "" }
+      } ]
+    recover ;
+
+:: (diff-report-or-error) ( translation prelude cases -- report )
+    [ translation prelude cases (diff-report) ]
+    [ (error>string) :> message
+      cases [ "name" of ] map :> failed
+      message 1array :> errors
+      H{
+          { "passed" { } }
+          { "failed" failed }
+          { "details" { } }
+          { "errors" errors }
+          { "output" "" }
+      } ]
+    recover ;
+
+:: (vocab-report) ( vocab-name paths types prelude laws cases
+                    translation -- report )
+    translation prelude laws (verify-source-or-error) :> l1
+    translation prelude cases (diff-report-or-error) :> l2
+    l1 "errors" of l2 "errors" of append members :> errors
+    l1 "source" of :> source
+    l1 "proved" of :> proved
+    l1 "unproved" of :> unproved
+    l2 "passed" of :> passed
+    l2 "failed" of :> failed
+    l2 "details" of :> details
+    l1 "output" of :> output
+    l2 "output" of :> diff-output
+    H{
+        { "vocab" vocab-name }
+        { "paths" paths }
+        { "types" types }
+        { "prelude" prelude }
+        { "laws" laws }
+        { "cases" cases }
+        { "translation" translation }
+        { "source" source }
+        { "proved" proved }
+        { "unproved" unproved }
+        { "passed" passed }
+        { "failed" failed }
+        { "details" details }
+        { "errors" errors }
+        { "unsupported" { } }
+        { "output" output }
+        { "diff-output" diff-output }
+    } ;
+
+:: (vocab-error-report) ( vocab-name paths types laws cases
+                          message -- report )
+    laws [ "name" of ] map :> unproved
+    cases [ "name" of ] map :> failed
+    message 1array :> errors
+    message (unsupported-names) :> unsupported
+    H{
+        { "vocab" vocab-name }
+        { "paths" paths }
+        { "types" types }
+        { "prelude" "" }
+        { "laws" laws }
+        { "cases" cases }
+        { "translation" f }
+        { "source" "" }
+        { "proved" { } }
+        { "unproved" unproved }
+        { "passed" { } }
+        { "failed" failed }
+        { "details" { } }
+        { "errors" errors }
+        { "unsupported" unsupported }
+        { "output" "" }
+        { "diff-output" "" }
+    } ;
+
+:: verify-factor-vocab ( vocab-name -- report )
+    vocab-name lean-declaration-record :> record0
+    vocab-name record0 (vocab-source-files) :> paths
+    paths empty? record0 not and [
+        vocab-name lookup-vocab
+        [ "no source file found for vocabulary: " ]
+        [ "no vocabulary named: " ] if
+        vocab-name append throw
+    ] when
+    vocab-name paths (reload-vocab-files)
+    vocab-name lean-declaration-record :> record
+    record (record-types) :> types
+    record (record-laws) :> laws
+    record (record-cases) :> cases
+    [
+        record (declared-prelude) :> prelude
+        paths types factor-files>lean :> translation
+        vocab-name paths types prelude laws cases translation
+        (vocab-report)
+    ] [
+        (error>string) :> message
+        vocab-name paths types laws cases message
+        (vocab-error-report)
+    ] recover ;
+
+! ---------- Stage 6 Phase 2: type-inference proposals ----------
+! Constraint collection plus proposals (design §13.2 item 7,
+! decided 2026-12-17): the bridge analyses word bodies in the
+! file set, collects usage constraints per stack-effect slot
+! (appended with a string literal -> String, length/map target
+! -> List, compared with a numeric literal -> numeric,
+! propagation across word calls within the file set, element
+! types one level at a time from element usage, function slots
+! from a call( ... ) annotation else marked unknown), and
+! renders paste-ready LEAN-TYPES: text with the evidence as
+! comments and ambiguous slots marked with alternatives.
+! Numeric default is Rat; Nat only with direct evidence
+! (length result, index, count).  No slot-name guessing:
+! structure types are proposed wrong (music note -> List Rat)
+! and the evidence comments make that correctable.  Generated
+! Lean is produced only from confirmed declarations, never
+! from proposals directly, and already-declared types are
+! ignored here so the proposal is an honest reading of usage.
+!
+! The engine is abstract symbolic execution over type nodes
+! with union-find: the stack holds node ids, words unify nodes
+! and record evidence.  A slot's base name (trailing prime
+! stripped) is one node across the whole file set, which is
+! how constraints propagate between words.
+
+TUPLE: inferer
+    i-parent i-kinds i-evidence i-ambiguous i-slots i-order
+    i-defs i-stack i-locals i-pending i-notes ;
+
+:: (inf-new) ( -- inf )
+    inferer new
+    V{ } clone >>i-parent
+    V{ } clone >>i-kinds
+    V{ } clone >>i-evidence
+    V{ } clone >>i-ambiguous
+    H{ } clone >>i-slots
+    V{ } clone >>i-order
+    H{ } clone >>i-defs
+    V{ } clone >>i-stack
+    H{ } clone >>i-locals
+    f >>i-pending
+    V{ } clone >>i-notes ;
+
+:: (inf-node) ( inf -- id )
+    inf i-parent>> length :> id
+    id inf i-parent>> push
+    f inf i-kinds>> push
+    V{ } clone inf i-evidence>> push
+    V{ } clone inf i-ambiguous>> push
+    id ;
+
+:: (inf-find) ( inf id -- root )
+    id :> root! 
+    [ root inf i-parent>> nth root = not ]
+    [ root inf i-parent>> nth root! ] while
+    id :> cur!
+    [ cur inf i-parent>> nth cur = not ]
+    [ cur inf i-parent>> nth :> next
+      root cur inf i-parent>> set-nth
+      next cur! ] while
+    root ;
+
+:: (inf-kind) ( inf id -- kind/f )
+    inf id (inf-find) inf i-kinds>> nth ;
+
+:: (inf-set-kind) ( inf id kind -- )
+    inf id (inf-find) :> root
+    kind root inf i-kinds>> set-nth ;
+
+:: (inf-note+) ( inf id key text -- )
+    inf id (inf-find) :> root
+    key "evidence" = [ inf i-evidence>> ] [ inf i-ambiguous>> ] if
+    root swap nth :> notes
+    text notes member? [ text notes push ] unless ;
+
+:: (inf-evidence+) ( inf id text -- )
+    inf id "evidence" text (inf-note+) ;
+
+:: (inf-ambiguous+) ( inf id text -- )
+    inf id "ambiguous" text (inf-note+) ;
+
+:: (kind-of) ( type -- kind )
+    H{ } clone :> kind
+    type "type" kind set-at
+    kind ;
+
+:: (kind-elem) ( type elem -- kind )
+    type (kind-of) :> kind
+    elem "elem" kind set-at
+    kind ;
+
+:: (inf-fresh) ( inf type evidence -- id )
+    inf (inf-node) :> id
+    inf id type (kind-of) (inf-set-kind)
+    inf id evidence (inf-evidence+)
+    id ;
+
+:: (inf-slot) ( inf name -- id )
+    name "'" ?tail drop :> base
+    base inf i-slots>> at* :> found :> id
+    inf (inf-node) :> new-id
+    found [ id ] [
+        new-id base inf i-slots>> set-at
+        base inf i-order>> push
+        new-id
+    ] if ;
+
+:: (inf-push) ( inf id -- inf )
+    id inf i-stack>> push
+    inf ;
+
+:: (inf-pop) ( inf -- inf id )
+    inf i-stack>> empty? [
+        inf (inf-node) :> id
+        inf id "stack underflow during inference" (inf-evidence+)
+        inf id
+    ] [
+        inf inf i-stack>> pop
+    ] if ;
+
+:: (inf-pop-n) ( inf n -- inf ids )
+    V{ } clone :> acc
+    n [ inf (inf-pop) :> id drop id acc push ] times
+    inf acc >array reverse ;
+
+! Ensure node is a sequence type, returning its element node.
+! String is a sequence of Nat; Assoc K V is a sequence of pairs.
+:: (inf-ensure-seq) ( inf id evidence -- elem )
+    inf id (inf-kind) :> kind
+    kind [
+        kind "type" of :> type
+        type "list" = [ kind "elem" of ] [
+        type "string" = [
+            inf "nat" "string element (code point)" (inf-fresh)
+        ] [
+        type "assoc" = [
+            inf (inf-node) :> pair
+            "pair" (kind-of) :> pkind
+            kind "key" of "key" pkind set-at
+            kind "val" of "val" pkind set-at
+            inf pair pkind (inf-set-kind)
+            pair
+        ] [
+            inf (inf-node) :> elem
+            inf id evidence (inf-ambiguous+)
+            elem
+        ] if ] if ] if
+    ] [
+        inf (inf-node) :> elem
+        inf id "list" elem (kind-elem) (inf-set-kind)
+        inf id evidence (inf-evidence+)
+        elem
+    ] if ;
+
+:: (inf-ensure-string) ( inf id evidence -- )
+    inf id (inf-kind) :> kind
+    kind [
+        kind "type" of "string" = [
+            inf id evidence (inf-evidence+)
+        ] [
+            inf id evidence (inf-ambiguous+)
+        ] if
+    ] [
+        inf id "string" (kind-of) (inf-set-kind)
+        inf id evidence (inf-evidence+)
+    ] if ;
+
+:: (inf-ensure-num) ( inf id evidence -- )
+    inf id (inf-kind) :> kind
+    kind [
+        kind "type" of { "num" "nat" "int" "rat" } member?
+        [ inf id evidence (inf-evidence+) ]
+        [ inf id evidence (inf-ambiguous+) ] if
+    ] [
+        inf id "num" (kind-of) (inf-set-kind)
+        inf id evidence (inf-evidence+)
+    ] if ;
+
+:: (inf-ensure-bool) ( inf id evidence -- )
+    inf id (inf-kind) :> kind
+    kind [
+        kind "type" of { "bool" "option" } member?
+        [ inf id evidence (inf-evidence+) ]
+        [ inf id evidence (inf-ambiguous+) ] if
+    ] [
+        inf id "bool" (kind-of) (inf-set-kind)
+        inf id evidence (inf-evidence+)
+    ] if ;
+
+DEFER: (inf-unify)
+DEFER: (inf-exec-quot-on)
+DEFER: (inf-exec-token)
+
+! Merge two kinds on roots ra/rb, unifying sub-nodes as needed.
+:: (inf-merge-kinds) ( inf ra rb ka kb -- kind/f )
+    ka not [ kb ] [
+    kb not [ ka ] [
+        ka "type" of :> ta
+        kb "type" of :> tb
+        {
+            { [ ta tb = ta "list" = ta "option" = or and ]
+              [ inf ka "elem" of kb "elem" of
+                "element types agree" (inf-unify) drop
+                ka ] }
+            { [ ta tb = ta "pair" = ta "assoc" = or and ]
+              [ inf ka "key" of kb "key" of
+                "key/first types agree" (inf-unify) drop
+                inf ka "val" of kb "val" of
+                "value/second types agree" (inf-unify) drop
+                ka ] }
+            { [ ta tb = ta "func" = and ]
+              [ ka "in" of kb "in" of and [
+                    ka "in" of length kb "in" of length = [
+                        ka "in" of kb "in" of
+                        [ inf rot rot "function inputs agree"
+                          (inf-unify) drop ] 2each
+                        ka "out" of kb "out" of
+                        [ inf rot rot "function outputs agree"
+                          (inf-unify) drop ] 2each
+                    ] [
+                        inf ra "function arity differs"
+                        (inf-ambiguous+)
+                    ] if
+                ] when
+                ka ] }
+            { [ ta tb = ] [ ka ] }
+            { [ ta "num" = tb { "nat" "int" "rat" } member? and ]
+              [ kb ] }
+            { [ tb "num" = ta { "nat" "int" "rat" } member? and ]
+              [ ka ] }
+            { [ ta { "nat" "int" "rat" } member?
+                tb { "nat" "int" "rat" } member? and ]
+              [ ta "rat" = tb "rat" = or [
+                    inf ra "numeric kind conflict; Rat chosen, check Nat/Int"
+                    (inf-ambiguous+)
+                    "rat" (kind-of)
+                ] [
+                    inf ra "Nat/Int conflict; Int chosen, check Nat"
+                    (inf-ambiguous+)
+                    "int" (kind-of)
+                ] if ] }
+            { [ ta "string" = tb "list" = and ]
+              [ inf kb "elem" of
+                inf "nat" "string is List Nat" (inf-fresh)
+                "string element (code point)" (inf-unify) drop
+                ka ] }
+            { [ tb "string" = ta "list" = and ]
+              [ inf ka "elem" of
+                inf "nat" "string is List Nat" (inf-fresh)
+                "string element (code point)" (inf-unify) drop
+                kb ] }
+            { [ ta "option" = ]
+              [ inf ka "elem" of rb "option element"
+                (inf-unify) drop
+                inf ra "used both as Option and as plain value"
+                (inf-ambiguous+)
+                ka ] }
+            { [ tb "option" = ]
+              [ inf kb "elem" of ra "option element"
+                (inf-unify) drop
+                inf ra "used both as Option and as plain value"
+                (inf-ambiguous+)
+                kb ] }
+            { [ ta "unknown" = ] [ kb ] }
+            { [ tb "unknown" = ] [ ka ] }
+            { [ ta "bool" = ka "value" of f = and ]
+              [ inf ra "f literal: f-or-value, check Option"
+                (inf-ambiguous+)
+                kb ] }
+            { [ tb "bool" = kb "value" of f = and ]
+              [ inf ra "f literal: f-or-value, check Option"
+                (inf-ambiguous+)
+                ka ] }
+            [ inf ra "conflicting uses: " ta append " vs " append
+              tb append (inf-ambiguous+)
+              ka ]
+        } cond
+    ] if ] if ;
+
+:: (inf-unify) ( inf a b evidence -- root )
+    inf a (inf-find) :> ra
+    inf b (inf-find) :> rb
+    ra rb = [
+        inf ra evidence (inf-evidence+)
+        ra
+    ] [
+        inf ra (inf-kind) :> ka
+        inf rb (inf-kind) :> kb
+        inf ra rb ka kb (inf-merge-kinds) :> kind
+        ra rb inf i-parent>> set-nth
+        inf ra kind (inf-set-kind)
+        rb inf i-evidence>> nth
+        [ inf ra rot (inf-evidence+) ] each
+        rb inf i-ambiguous>> nth
+        [ inf ra rot (inf-ambiguous+) ] each
+        inf ra evidence (inf-evidence+)
+        ra
+    ] if ;
+
+:: (inf-pop2) ( inf -- inf a b )
+    inf (inf-pop) :> b drop
+    inf (inf-pop) :> a drop
+    inf a b ;
+
+:: (inf-ensure-assoc) ( inf id evidence -- key val )
+    inf id (inf-kind) :> kind
+    kind [
+        kind "type" of "assoc" = [
+            kind "key" of kind "val" of
+        ] [
+            inf id evidence (inf-ambiguous+)
+            inf (inf-node) inf (inf-node)
+        ] if
+    ] [
+        inf (inf-node) :> key
+        inf (inf-node) :> val
+        "assoc" (kind-of) :> akind
+        key "key" akind set-at
+        val "val" akind set-at
+        inf id akind (inf-set-kind)
+        inf id evidence (inf-evidence+)
+        key val
+    ] if ;
+
+:: (inf-option) ( inf elem evidence -- id )
+    inf (inf-node) :> id
+    inf id "option" elem (kind-elem) (inf-set-kind)
+    inf id evidence (inf-evidence+)
+    id ;
+
+:: (inf-list) ( inf elem evidence -- id )
+    inf (inf-node) :> id
+    inf id "list" elem (kind-elem) (inf-set-kind)
+    inf id evidence (inf-evidence+)
+    id ;
+
+:: (inf-pair) ( inf key val evidence -- id )
+    inf (inf-node) :> id
+    "pair" (kind-of) :> kind
+    key "key" kind set-at
+    val "val" kind set-at
+    inf id kind (inf-set-kind)
+    inf id evidence (inf-evidence+)
+    id ;
+
+! Execute quotation tokens on an explicit stack, with the
+! captured locals environment; returns the resulting stack.
+:: (inf-exec-quot-on) ( inf tokens env stack-ids -- inf output-ids )
+    inf i-stack>> :> saved-stack
+    inf i-locals>> :> saved-locals
+    inf stack-ids >vector >>i-stack drop
+    inf env clone >>i-locals drop
+    tokens [ inf swap (inf-exec-token) drop ] each
+    inf i-stack>> >array :> outputs
+    inf saved-stack >>i-stack drop
+    inf saved-locals >>i-locals drop
+    inf outputs ;
+
+! Apply a function/quotation node to input nodes.
+:: (inf-apply) ( inf func inputs evidence -- inf outputs )
+    inf func (inf-kind) :> kind
+    kind [
+        kind "type" of :> type
+        type "quot" = [
+            inf kind "tokens" of kind "env" of inputs
+            (inf-exec-quot-on)
+        ] [
+        type "func" = [
+            kind "tokens" of [
+                inputs kind "prepended" of append :> stack-ids
+                inf kind "tokens" of kind "env" of stack-ids
+                (inf-exec-quot-on)
+            ] [
+            kind "compose" of [
+                inf kind "compose" of first inputs evidence
+                (inf-apply) :> mids drop
+                inf kind "compose" of second mids evidence
+                (inf-apply)
+            ] [
+                kind "in" of :> in-nodes
+                kind "out" of :> out-nodes
+                in-nodes [
+                    inputs in-nodes
+                    [ inf rot rot evidence (inf-unify) drop ] 2each
+                    inf out-nodes
+                ] [
+                    inf func evidence (inf-ambiguous+)
+                    inf inf (inf-node) 1array
+                ] if
+            ] if ] if
+        ] [
+            inf func evidence (inf-ambiguous+)
+            inf inf (inf-node) 1array
+        ] if ] if
+    ] [
+        ! Unknown function: record the observed arity, one
+        ! output assumed and marked ambiguous.
+        "func" (kind-of) :> fkind
+        inputs "in" fkind set-at
+        inf (inf-node) 1array :> outputs
+        outputs "out" fkind set-at
+        { } "prepended" fkind set-at
+        f "tokens" fkind set-at
+        f "compose" fkind set-at
+        inf func fkind (inf-set-kind)
+        inf func evidence (inf-evidence+)
+        inf func "function output count assumed 1"
+        (inf-ambiguous+)
+        inf outputs
+    ] if ;
+
+! Execute a branch quotation/function on a whole stack.
+:: (inf-branch) ( inf func stack-ids evidence -- inf outputs )
+    inf func (inf-kind) :> kind
+    kind [ kind "type" of "quot" = ] [ f ] if [
+        inf kind "tokens" of kind "env" of stack-ids
+        (inf-exec-quot-on)
+    ] [
+        inf func stack-ids evidence (inf-apply)
+    ] if ;
+
+:: (inf-unify-stacks) ( inf a b evidence -- inf outputs )
+    a length b length max :> n
+    n <iota> [ :> i
+        i a length < [ i a nth ] [ inf (inf-node) ] if :> ai
+        i b length < [ i b nth ] [ inf (inf-node) ] if :> bi
+        inf ai bi evidence (inf-unify) drop
+        ai
+    ] map :> outputs
+    inf outputs ;
+
+:: (inf-set-stack) ( inf ids -- inf )
+    inf ids >vector >>i-stack drop
+    inf ;
+
+DEFER: (inf-exec-word)
+
+:: (inf-literal-node) ( inf token -- id )
+    token number? [
+        inf "num" "numeric literal" (inf-fresh) :> id
+        inf id (inf-kind) :> kind
+        token "value" kind set-at
+        id
+    ] [
+    token string? [
+        inf "string" "string literal" (inf-fresh)
+    ] [
+    token boolean? [
+        inf "bool" "boolean literal" (inf-fresh) :> id
+        token "value" inf id (inf-kind) set-at
+        id
+    ] [
+    token array? [
+        token [ inf swap (inf-literal-node) ] map :> elems
+        elems empty? [ inf (inf-node) ] [
+            elems first :> elem
+            elems rest [ inf elem rot
+                "array literal elements agree" (inf-unify) drop
+            ] each
+            elem
+        ] if :> elem
+        inf elem "array literal" (inf-list) :> id
+        elems "items" inf id (inf-kind) set-at
+        id
+    ] [
+    token quotation? [
+        inf (inf-node) :> id
+        "quot" (kind-of) :> kind
+        token array>> "tokens" kind set-at
+        inf i-locals>> clone "env" kind set-at
+        inf id kind (inf-set-kind)
+        id
+    ] [
+        inf "unknown" "literal of unknown type" (inf-fresh)
+    ] if ] if ] if ] if ] if ;
+
+:: (inf-exec-token) ( inf token -- inf )
+    token quotation? [
+        inf inf token (inf-literal-node) (inf-push)
+    ] [
+    token effect? [
+        H{ } clone :> pending
+        token in>> "in" pending set-at
+        token out>> "out" pending set-at
+        inf pending >>i-pending drop
+        inf
+    ] [
+    token word? [
+        inf token name>> token (inf-exec-word)
+    ] [
+        inf inf token (inf-literal-node) (inf-push)
+    ] if ] if ] if ;
+
+:: (inf-shuffle) ( inf name -- inf )
+    name {
+        { "dup" [ inf (inf-pop) :> a drop
+                  inf a (inf-push) a (inf-push) ] }
+        { "drop" [ inf (inf-pop) drop drop inf ] }
+        { "swap" [ inf (inf-pop2) :> b :> a drop
+                   inf b (inf-push) a (inf-push) ] }
+        { "over" [ inf (inf-pop2) :> b :> a drop
+                   inf a (inf-push) b (inf-push) a (inf-push) ] }
+        { "nip" [ inf (inf-pop2) :> b :> a drop
+                  inf b (inf-push) ] }
+        { "tuck" [ inf (inf-pop2) :> b :> a drop
+                   inf b (inf-push) a (inf-push) b (inf-push) ] }
+        { "rot" [ inf 3 (inf-pop-n) :> ids drop
+                  inf ids second (inf-push) ids third (inf-push)
+                  ids first (inf-push) ] }
+        { "-rot" [ inf 3 (inf-pop-n) :> ids drop
+                   inf ids third (inf-push) ids first (inf-push)
+                   ids second (inf-push) ] }
+        { "pick" [ inf 3 (inf-pop-n) :> ids drop
+                   inf ids first (inf-push) ids second (inf-push)
+                   ids third (inf-push) ids first (inf-push) ] }
+        { "2dup" [ inf (inf-pop2) :> b :> a drop
+                   inf a (inf-push) b (inf-push)
+                   a (inf-push) b (inf-push) ] }
+        { "2drop" [ inf (inf-pop2) drop drop drop inf ] }
+        { "2swap" [ inf 4 (inf-pop-n) :> ids drop
+                    inf ids third (inf-push) 3 ids nth (inf-push)
+                    ids first (inf-push) ids second (inf-push) ] }
+        { "dupd" [ inf (inf-pop2) :> b :> a drop
+                   inf a (inf-push) a (inf-push) b (inf-push) ] }
+        { "dropd" [ inf (inf-pop2) :> b :> a drop
+                    inf b (inf-push) ] }
+        { "swapd" [ inf 3 (inf-pop-n) :> ids drop
+                    inf ids second (inf-push) ids first (inf-push)
+                    ids third (inf-push) ] }
+        { "overd" [ inf 3 (inf-pop-n) :> ids drop
+                    inf ids first (inf-push) ids second (inf-push)
+                    ids first (inf-push) ids third (inf-push) ] }
+        { "nipd" [ inf 3 (inf-pop-n) :> ids drop
+                   inf ids first (inf-push) ids third (inf-push) ] }
+        { "tuckd" [ inf 3 (inf-pop-n) :> ids drop
+                    inf ids second (inf-push) ids first (inf-push)
+                    ids second (inf-push) ids third (inf-push) ] }
+        [ drop inf ]
+    } case ;
+
+:: (inf-numeric) ( inf name -- inf )
+    name { "+" "-" "*" "/" "^" "min" "max" } member? [
+        inf (inf-pop2) :> b :> a drop
+        inf a name " arithmetic operand" append (inf-ensure-num)
+        inf b name " arithmetic operand" append (inf-ensure-num)
+        name "/" = [ inf "rat" "division result" (inf-fresh) ]
+        [ inf "num" name " result (numeric default Rat)" append
+          (inf-fresh) ] if :> result
+        inf result (inf-push)
+    ] [
+    name { "<" "<=" ">" ">=" } member? [
+        inf (inf-pop2) :> b :> a drop
+        inf a b "compared values agree" (inf-unify) drop
+        inf inf "bool" "comparison result" (inf-fresh) (inf-push)
+    ] [
+    name { "=" "/=" } member? [
+        inf (inf-pop2) :> b :> a drop
+        inf a b "equality operands agree" (inf-unify) drop
+        inf inf "bool" "equality result" (inf-fresh) (inf-push)
+    ] [
+    name { "zero?" "pos?" "neg?" "even?" "odd?" } member? [
+        inf (inf-pop) :> a drop
+        inf a name " operand" append (inf-ensure-num)
+        inf inf "bool" "numeric predicate result" (inf-fresh)
+        (inf-push)
+    ] [
+    name { "mod" "/i" } member? [
+        inf (inf-pop2) :> b :> a drop
+        inf a "integer division operand" (inf-ensure-num)
+        inf b "integer division operand" (inf-ensure-num)
+        inf inf "int" "integer division result" (inf-fresh)
+        (inf-push)
+    ] [
+    name "/mod" = [
+        inf (inf-pop2) drop drop drop
+        inf inf "int" "integer division result" (inf-fresh)
+        (inf-push)
+        inf "int" "mod result" (inf-fresh) (inf-push)
+    ] [
+    name { "ceiling" "floor" "round" "abs" "signum" "sqrt" }
+    member? [
+        inf (inf-pop) :> a drop
+        inf a name " operand" append (inf-ensure-num)
+        inf inf "num" name " result" append (inf-fresh)
+        (inf-push)
+    ] [
+    name { "numerator" "denominator" ">integer" } member? [
+        inf (inf-pop) :> a drop
+        inf a name " operand" append (inf-ensure-num)
+        inf inf "int" name " result" append (inf-fresh)
+        (inf-push)
+    ] [
+    name ">rational" = [
+        inf (inf-pop) :> a drop
+        inf a ">rational operand" (inf-ensure-num)
+        inf inf "rat" ">rational result" (inf-fresh) (inf-push)
+    ] [
+    name ">float" = [
+        inf (inf-pop) :> a drop
+        inf a ">float operand (exact model keeps Rat)"
+        (inf-ensure-num)
+        inf a (inf-push)
+    ] [
+    name "not" = [
+        inf (inf-pop) :> a drop
+        inf a (inf-kind) :> kind
+        kind [
+            kind "type" of { "bool" "option" } member? [
+                inf a "not operand" (inf-evidence+)
+            ] [
+                inf a "not operand: Bool or Option (f-or-value)"
+                (inf-ambiguous+)
+            ] if
+        ] [
+            inf a "not operand: Bool or Option (f-or-value)"
+            (inf-ambiguous+)
+        ] if
+        inf inf "bool" "not result" (inf-fresh) (inf-push)
+    ] [
+    name { "and" "or" "xor" } member? [
+        inf (inf-pop2) :> b :> a drop
+        inf a "boolean operand" (inf-ensure-bool)
+        inf b "boolean operand" (inf-ensure-bool)
+        inf inf "bool" "boolean result" (inf-fresh) (inf-push)
+    ] [ inf ] if ] if ] if ] if ] if ] if ] if ] if ] if ] if ] if ] if ;
+
+:: (inf-sequence) ( inf name -- inf )
+    name "length" = [
+        inf (inf-pop) :> seq drop
+        inf seq "length target is a sequence" (inf-ensure-seq)
+        drop
+        inf inf "nat" "length result" (inf-fresh) (inf-push)
+    ] [
+    name { "first" "second" "third" "fourth" } member? [
+        inf (inf-pop) :> seq drop
+        inf seq name " target is a sequence" append
+        (inf-ensure-seq) :> elem
+        inf elem (inf-push)
+    ] [
+    name { "rest" "tail" "reverse" "sort" "inv-sort" } member? [
+        inf (inf-pop) :> seq drop
+        inf seq name " target is a sequence" append
+        (inf-ensure-seq) drop
+        inf seq (inf-push)
+    ] [
+    name { "head" "take" "drop" } member? [
+        inf (inf-pop2) :> n :> seq drop
+        inf n inf "nat" "count/index" (inf-fresh)
+        "count is Nat" (inf-unify) drop
+        inf seq name " target is a sequence" append
+        (inf-ensure-seq) drop
+        inf seq (inf-push)
+    ] [
+    name "nth" = [
+        inf (inf-pop2) :> seq :> n drop
+        inf n inf "nat" "index" (inf-fresh)
+        "index is Nat" (inf-unify) drop
+        inf seq "nth target is a sequence" (inf-ensure-seq)
+        :> elem
+        inf elem (inf-push)
+    ] [
+    name "index" = [
+        inf (inf-pop2) :> seq :> obj drop
+        inf seq "index target is a sequence" (inf-ensure-seq)
+        :> elem
+        inf elem obj "index element agrees" (inf-unify) drop
+        inf inf inf "nat" "index result" (inf-fresh)
+        "index result is Option Nat" (inf-option) (inf-push)
+    ] [
+    name "member?" = [
+        inf (inf-pop2) :> seq :> obj drop
+        inf seq "member? target is a sequence" (inf-ensure-seq)
+        :> elem
+        inf elem obj "member? element agrees" (inf-unify) drop
+        inf inf "bool" "member? result" (inf-fresh) (inf-push)
+    ] [
+    name "cons" = [
+        inf (inf-pop2) :> seq :> elt drop
+        inf seq "cons target is a sequence" (inf-ensure-seq)
+        :> elem
+        inf elem elt "cons element agrees" (inf-unify) drop
+        inf seq (inf-push)
+    ] [
+    name { "suffix" "prefix" } member? [
+        inf (inf-pop2) :> elt :> seq drop
+        inf seq name " target is a sequence" append
+        (inf-ensure-seq) :> elem
+        inf elem elt "element agrees" (inf-unify) drop
+        inf seq (inf-push)
+    ] [
+    name "append" = [
+        inf (inf-pop2) :> b :> a drop
+        inf a "append target is a sequence" (inf-ensure-seq)
+        :> ea
+        inf b "appended value is a sequence" (inf-ensure-seq)
+        :> eb
+        inf ea eb "append element types agree" (inf-unify) drop
+        inf a b "append operands have the same sequence type"
+        (inf-unify) drop
+        inf a (inf-push)
+    ] [
+    name "concat" = [
+        inf (inf-pop) :> seq drop
+        inf seq "concat target is a sequence of sequences"
+        (inf-ensure-seq) :> elem
+        inf elem "concat element is a sequence" (inf-ensure-seq)
+        drop
+        inf elem (inf-push)
+    ] [
+    name "empty?" = [
+        inf (inf-pop) :> seq drop
+        inf seq "empty? target is a sequence" (inf-ensure-seq)
+        drop
+        inf inf "bool" "empty? result" (inf-fresh) (inf-push)
+    ] [
+    name { "1array" "2array" "3array" "4array" } member? [
+        name first CHAR: 0 - :> count
+        inf count (inf-pop-n) :> elems drop
+        elems first :> elem
+        elems rest [ inf elem rot "array elements agree"
+            (inf-unify) drop ] each
+        inf inf elem "array construction" (inf-list) (inf-push)
+    ] [
+    name "narray" = [
+        inf (inf-pop) :> count-node drop
+        inf count-node (inf-kind) :> kind
+        kind [ kind "value" of ] [ f ] if :> count
+        count integer? [
+            inf count (inf-pop-n) :> elems drop
+            elems first :> elem
+            elems rest [ inf elem rot "array elements agree"
+                (inf-unify) drop ] each
+            inf inf elem "array construction" (inf-list)
+            (inf-push)
+        ] [
+            inf (inf-node) :> elem
+            inf inf elem "narray with unknown count" (inf-list)
+            (inf-push)
+        ] if
+    ] [
+    name "<iota>" = [
+        inf (inf-pop) :> n drop
+        inf n inf "nat" "count" (inf-fresh)
+        "count is Nat" (inf-unify) drop
+        inf inf inf "nat" "iota element" (inf-fresh)
+        "iota result" (inf-list) (inf-push)
+    ] [
+    name "<array>" = [
+        inf (inf-pop2) :> elt :> n drop
+        inf n inf "nat" "count" (inf-fresh)
+        "count is Nat" (inf-unify) drop
+        inf inf elt "array construction" (inf-list) (inf-push)
+    ] [
+    name "zip" = [
+        inf (inf-pop2) :> b :> a drop
+        inf a "zip target is a sequence" (inf-ensure-seq) :> ea
+        inf b "zip target is a sequence" (inf-ensure-seq) :> eb
+        inf inf inf ea eb "zip pair" (inf-pair)
+        "zip result" (inf-list) (inf-push)
+    ] [
+    name "group" = [
+        inf (inf-pop2) :> n :> seq drop
+        inf n inf "nat" "group size" (inf-fresh)
+        "group size is Nat" (inf-unify) drop
+        inf seq "group target is a sequence" (inf-ensure-seq)
+        drop
+        inf inf seq "group result" (inf-list) (inf-push)
+    ] [ inf ] if ] if ] if ] if ] if ] if ] if ] if ] if ] if ] if
+    ] if ] if ] if ] if ] if ] if ] if ;
+
+
+:: (inf-first-output) ( inf outputs fallback -- id )
+    outputs empty? [ fallback ] [ outputs first ] if ;
+
+:: (inf-combinator) ( inf name -- inf )
+    name "map" = [
+        inf (inf-pop2) :> quot :> seq drop
+        inf seq "map target is a sequence" (inf-ensure-seq)
+        :> elem
+        inf quot elem 1array "map quotation" (inf-apply)
+        :> outputs drop
+        inf outputs inf (inf-node) (inf-first-output) :> elem2
+        inf inf elem2 "map result" (inf-list) (inf-push)
+    ] [
+    name "map-index" = [
+        inf (inf-pop2) :> quot :> seq drop
+        inf seq "map-index target is a sequence"
+        (inf-ensure-seq) :> elem
+        inf "nat" "map-index index" (inf-fresh) :> idx
+        inf quot elem idx 2array "map-index quotation"
+        (inf-apply) :> outputs drop
+        inf outputs inf (inf-node) (inf-first-output) :> elem2
+        inf inf elem2 "map-index result" (inf-list) (inf-push)
+    ] [
+    name { "filter" "take-while" "drop-while" } member? [
+        inf (inf-pop2) :> quot :> seq drop
+        inf seq name " target is a sequence" append
+        (inf-ensure-seq) :> elem
+        inf quot elem 1array name " predicate" append
+        (inf-apply) :> outputs drop
+        outputs empty? not [
+            inf outputs first inf "bool" "predicate result"
+            (inf-fresh) "predicate returns Bool" (inf-unify) drop
+        ] when
+        inf seq (inf-push)
+    ] [
+    name "each" = [
+        inf (inf-pop2) :> quot :> seq drop
+        inf seq "each target is a sequence" (inf-ensure-seq)
+        :> elem
+        inf quot elem 1array "each quotation" (inf-apply)
+        drop drop
+        inf
+    ] [
+    name { "any?" "all?" } member? [
+        inf (inf-pop2) :> quot :> seq drop
+        inf seq name " target is a sequence" append
+        (inf-ensure-seq) :> elem
+        inf quot elem 1array name " predicate" append
+        (inf-apply) drop drop
+        inf inf "bool" name " result" append (inf-fresh)
+        (inf-push)
+    ] [
+    name "count" = [
+        inf (inf-pop2) :> quot :> seq drop
+        inf seq "count target is a sequence" (inf-ensure-seq)
+        :> elem
+        inf quot elem 1array "count predicate" (inf-apply)
+        drop drop
+        inf inf "nat" "count result" (inf-fresh) (inf-push)
+    ] [
+    name "find" = [
+        inf (inf-pop2) :> quot :> seq drop
+        inf seq "find target is a sequence" (inf-ensure-seq)
+        :> elem
+        inf quot elem 1array "find predicate" (inf-apply)
+        drop drop
+        inf inf "nat" "find index" (inf-fresh) (inf-push)
+        inf elem "find element is Option" (inf-option)
+        (inf-push)
+    ] [
+    name "sort-by" = [
+        inf (inf-pop2) :> quot :> seq drop
+        inf seq "sort-by target is a sequence" (inf-ensure-seq)
+        :> elem
+        inf quot elem 1array "sort-by key quotation"
+        (inf-apply) drop drop
+        inf seq (inf-push)
+    ] [
+    name "reduce" = [
+        inf (inf-pop2) :> quot :> init drop
+        inf (inf-pop) :> seq drop
+        inf seq "reduce target is a sequence" (inf-ensure-seq)
+        :> elem
+        inf quot init elem 2array "reduce quotation"
+        (inf-apply) :> outputs drop
+        inf outputs init (inf-first-output) :> acc
+        inf acc init "reduce accumulator agrees" (inf-unify)
+        drop
+        inf acc (inf-push)
+    ] [
+    name "replicate" = [
+        inf (inf-pop2) :> quot :> n drop
+        inf n inf "nat" "replicate count" (inf-fresh)
+        "count is Nat" (inf-unify) drop
+        inf quot { } "replicate quotation" (inf-apply)
+        :> outputs drop
+        inf outputs inf (inf-node) (inf-first-output) :> elem
+        inf inf elem "replicate result" (inf-list) (inf-push)
+    ] [
+    name "curry" = [
+        inf (inf-pop2) :> quot :> value drop
+        inf quot (inf-kind) :> kind
+        kind [ kind "type" of "quot" = ] [ f ] if [
+            inf (inf-node) :> id
+            "func" (kind-of) :> fkind
+            kind "tokens" of "tokens" fkind set-at
+            kind "env" of "env" fkind set-at
+            value 1array "prepended" fkind set-at
+            f "in" fkind set-at
+            f "out" fkind set-at
+            f "compose" fkind set-at
+            inf id fkind (inf-set-kind)
+            inf id "curried quotation" (inf-evidence+)
+            inf id (inf-push)
+        ] [
+            inf quot "curry target is a function"
+            (inf-ambiguous+)
+            inf quot (inf-push)
+        ] if
+    ] [
+    name "compose" = [
+        inf (inf-pop2) :> q2 :> q1 drop
+        inf (inf-node) :> id
+        "func" (kind-of) :> fkind
+        q1 q2 2array "compose" fkind set-at
+        { } "prepended" fkind set-at
+        f "tokens" fkind set-at
+        f "in" fkind set-at
+        f "out" fkind set-at
+        inf id fkind (inf-set-kind)
+        inf id (inf-push)
+    ] [
+    name "call" = [
+        inf (inf-pop) :> func drop
+        inf func (inf-kind) :> kind
+        kind [ kind "type" of "quot" = ] [ f ] if [
+            inf kind "tokens" of kind "env" of
+            inf i-stack>> >array (inf-exec-quot-on)
+            :> outputs drop
+            inf outputs (inf-set-stack)
+        ] [
+        kind [ kind "type" of "func" =
+               kind "tokens" of and ] [ f ] if [
+            inf i-stack>> >array kind "prepended" of append
+            :> stack-ids
+            inf kind "tokens" of kind "env" of stack-ids
+            (inf-exec-quot-on) :> outputs drop
+            inf outputs (inf-set-stack)
+        ] [
+        kind [ kind "type" of "func" =
+               kind "in" of and ] [ f ] if [
+            kind "in" of length :> count
+            inf count (inf-pop-n) :> inputs drop
+            inf func inputs "call" (inf-apply)
+            :> outputs drop
+            outputs [ inf swap (inf-push) drop ] each
+            inf
+        ] [
+            inf func "call target: function input/output unknown"
+            (inf-ambiguous+)
+            inf (inf-pop) drop drop
+            inf inf (inf-node) (inf-push)
+        ] if ] if ] if
+    ] [
+    name "dip" = [
+        inf (inf-pop2) :> quot :> value drop
+        inf quot inf i-stack>> >array "dip quotation"
+        (inf-branch) :> outputs drop
+        inf outputs (inf-set-stack) value (inf-push)
+    ] [
+    name "keep" = [
+        inf (inf-pop2) :> quot :> value drop
+        inf i-stack>> >array value suffix :> stack-ids
+        inf quot stack-ids "keep quotation" (inf-branch)
+        :> outputs drop
+        inf outputs (inf-set-stack) value (inf-push)
+    ] [
+    name "bi" = [
+        inf (inf-pop2) :> q2 :> q1 drop
+        inf (inf-pop) :> x drop
+        inf i-stack>> >array x suffix :> stack1
+        inf q1 stack1 "bi first quotation" (inf-branch)
+        :> out1 drop
+        inf q2 out1 x suffix "bi second quotation" (inf-branch)
+        :> out2 drop
+        inf out2 (inf-set-stack)
+    ] [
+    name "bi@" = [
+        inf (inf-pop) :> quot drop
+        inf (inf-pop2) :> y :> x drop
+        inf i-stack>> >array x suffix :> stack1
+        inf quot stack1 "bi@ quotation" (inf-branch)
+        :> out1 drop
+        inf quot out1 y suffix "bi@ quotation" (inf-branch)
+        :> out2 drop
+        inf out2 (inf-set-stack)
+    ] [
+    name "cleave" = [
+        inf (inf-pop2) :> quots :> x drop
+        inf quots (inf-kind) :> kind
+        kind [ kind "items" of ] [ f ] if :> items
+        items [
+            inf i-stack>> >array :> stack!
+            items [ :> quot
+                inf quot stack x suffix "cleave quotation"
+                (inf-branch) :> outputs drop
+                outputs stack!
+            ] each
+            inf stack (inf-set-stack)
+        ] [
+            inf quots "cleave quotations unknown" (inf-ambiguous+)
+            inf inf (inf-node) (inf-push)
+        ] if
+    ] [
+    name { "if" "if*" } member? [
+        inf (inf-pop2) :> q2 :> q1 drop
+        inf (inf-pop) :> cond drop
+        inf cond "if condition" (inf-ensure-bool)
+        inf i-stack>> >array :> base
+        name "if*" = [ base cond suffix ] [ base ] if :> stack1
+        inf q1 stack1 "if true branch" (inf-branch)
+        :> out1 drop
+        inf q2 base "if false branch" (inf-branch)
+        :> out2 drop
+        inf out1 out2 "if branches agree" (inf-unify-stacks)
+        :> outputs drop
+        inf outputs (inf-set-stack)
+    ] [
+    name { "when" "unless" "when*" "unless*" } member? [
+        inf (inf-pop2) :> quot :> cond drop
+        inf cond name " condition" append (inf-ensure-bool)
+        inf i-stack>> >array :> base
+        name "*" tail? [ base cond suffix ] [ base ] if
+        :> stack1
+        inf quot stack1 name " branch" append (inf-branch)
+        :> outputs drop
+        inf outputs base "conditional branch agrees"
+        (inf-unify-stacks) drop drop
+        inf base (inf-set-stack)
+    ] [ inf ] if ] if ] if ] if ] if ] if ] if ] if ] if ] if
+    ] if ] if ] if ] if ] if ] if ] if ] if ] if ] if ;
+
+:: (inf-assoc-string) ( inf name -- inf )
+    name "at" = [
+        inf (inf-pop2) :> assoc :> key drop
+        inf assoc "at target is an assoc" (inf-ensure-assoc)
+        :> val :> akey
+        inf akey key "assoc key agrees" (inf-unify) drop
+        inf inf val "at result is Option" (inf-option)
+        (inf-push)
+    ] [
+    name "at*" = [
+        inf (inf-pop2) :> assoc :> key drop
+        inf assoc "at* target is an assoc" (inf-ensure-assoc)
+        :> val :> akey
+        inf akey key "assoc key agrees" (inf-unify) drop
+        inf val (inf-push)
+        inf "bool" "at* presence flag" (inf-fresh) (inf-push)
+    ] [
+    name "key?" = [
+        inf (inf-pop2) :> assoc :> key drop
+        inf assoc "key? target is an assoc" (inf-ensure-assoc)
+        :> val :> akey
+        inf akey key "assoc key agrees" (inf-unify) drop
+        inf inf "bool" "key? result" (inf-fresh) (inf-push)
+    ] [
+    name "keys" = [
+        inf (inf-pop) :> assoc drop
+        inf assoc "keys target is an assoc" (inf-ensure-assoc)
+        :> val :> akey
+        inf inf akey "keys result" (inf-list) (inf-push)
+    ] [
+    name "values" = [
+        inf (inf-pop) :> assoc drop
+        inf assoc "values target is an assoc" (inf-ensure-assoc)
+        :> val :> akey
+        inf inf val "values result" (inf-list) (inf-push)
+    ] [
+    name "assoc-map" = [
+        inf (inf-pop2) :> quot :> assoc drop
+        inf assoc "assoc-map target is an assoc"
+        (inf-ensure-assoc) :> val :> akey
+        inf quot akey val 2array "assoc-map quotation"
+        (inf-apply) :> outputs drop
+        inf outputs val (inf-first-output) :> val2
+        inf (inf-node) :> id
+        "assoc" (kind-of) :> akind
+        akey "key" akind set-at
+        val2 "val" akind set-at
+        inf id akind (inf-set-kind)
+        inf id (inf-push)
+    ] [
+    name "assoc-filter" = [
+        inf (inf-pop2) :> quot :> assoc drop
+        inf assoc "assoc-filter target is an assoc"
+        (inf-ensure-assoc) :> val :> akey
+        inf quot akey val 2array "assoc-filter predicate"
+        (inf-apply) drop drop
+        inf assoc (inf-push)
+    ] [
+    name "set-at" = [
+        inf (inf-pop2) :> assoc :> key drop
+        inf (inf-pop) :> value drop
+        inf assoc "set-at target is an assoc" (inf-ensure-assoc)
+        :> val :> akey
+        inf akey key "assoc key agrees" (inf-unify) drop
+        inf val value "assoc value agrees" (inf-unify) drop
+        inf assoc (inf-push)
+    ] [
+    name "delete-at" = [
+        inf (inf-pop2) :> assoc :> key drop
+        inf assoc "delete-at target is an assoc"
+        (inf-ensure-assoc) drop drop
+        inf assoc (inf-push)
+    ] [
+    name "split" = [
+        inf (inf-pop2) :> sep :> seq drop
+        inf seq "split target is a sequence" (inf-ensure-seq)
+        drop
+        inf sep "split separator is a sequence"
+        (inf-ensure-seq) drop
+        inf inf seq "split result" (inf-list) (inf-push)
+    ] [
+    name "join" = [
+        inf (inf-pop2) :> glue :> seq drop
+        inf seq "join target is a sequence of sequences"
+        (inf-ensure-seq) :> elem
+        inf elem glue "join element and glue agree"
+        (inf-unify) drop
+        inf glue (inf-push)
+    ] [
+    name "subseq" = [
+        inf (inf-pop) :> seq drop
+        inf (inf-pop2) :> to :> from drop
+        inf from inf "nat" "subseq bound" (inf-fresh)
+        "bound is Nat" (inf-unify) drop
+        inf to inf "nat" "subseq bound" (inf-fresh)
+        "bound is Nat" (inf-unify) drop
+        inf seq "subseq target is a sequence" (inf-ensure-seq)
+        drop
+        inf seq (inf-push)
+    ] [
+    name { ">upper" ">lower" } member? [
+        inf (inf-pop) :> seq drop
+        inf seq name " target is a string" append
+        (inf-ensure-string)
+        inf seq (inf-push)
+    ] [
+    name "1string" = [
+        inf (inf-pop) :> ch drop
+        inf ch inf "nat" "character code point" (inf-fresh)
+        "code point is Nat" (inf-unify) drop
+        inf inf "string" "1string result" (inf-fresh) (inf-push)
+    ] [
+    name ">string" = [
+        inf (inf-pop) :> seq drop
+        inf seq ">string target is a sequence" (inf-ensure-seq)
+        :> elem
+        inf elem inf "nat" "code point" (inf-fresh)
+        "string element is Nat" (inf-unify) drop
+        inf inf "string" ">string result" (inf-fresh)
+        (inf-push)
+    ] [
+    name "number>string" = [
+        inf (inf-pop) :> n drop
+        inf n "number>string operand" (inf-ensure-num)
+        inf inf "string" "number>string result" (inf-fresh)
+        (inf-push)
+    ] [
+    name "string>number" = [
+        inf (inf-pop) :> seq drop
+        inf seq "string>number target is a string"
+        (inf-ensure-string)
+        inf inf inf "rat" "parsed number" (inf-fresh)
+        "string>number result is Option" (inf-option)
+        (inf-push)
+    ] [
+    name { "string?" "number?" "integer?" "rational?"
+           "array?" "boolean?" "sequence?" "word?" } member? [
+        inf (inf-pop) drop drop
+        inf inf "bool" name " result" append (inf-fresh)
+        (inf-push)
+    ] [ inf ] if ] if ] if ] if ] if ] if ] if ] if ] if ] if
+    ] if ] if ] if ] if ] if ] if ] if ] if ;
+
+:: (inf-defined-call) ( inf name -- inf )
+    name inf i-defs>> at :> def
+    def "in" of [ inf swap (inf-slot) ] map :> in-nodes
+    def "out" of [ inf swap (inf-slot) ] map :> out-nodes
+    inf in-nodes length (inf-pop-n) :> inputs drop
+    inputs in-nodes
+    [ inf rot rot "passed to " name append (inf-unify) drop ]
+    2each
+    out-nodes [ inf swap (inf-push) drop ] each
+    inf ;
+
+:: (inf-external) ( inf name word -- inf )
+    word stack-effect :> effect
+    effect [
+        effect in>> length :> in-count
+        effect out>> length :> out-count
+        inf in-count (inf-pop-n) drop drop
+        out-count [ inf inf (inf-node) (inf-push) drop ] times
+        "unknown word " name append
+        "; stack effect only, types unknown" append
+        inf i-notes>> swap push
+        inf
+    ] [
+        "unknown word " name append
+        "; no stack effect, assumed ( -- )" append
+        inf i-notes>> swap push
+        inf
+    ] if ;
+
+:: (inf-exec-word) ( inf name word -- inf )
+    name inf i-locals>> at* :> found :> local-id
+    found [
+        inf local-id (inf-push)
+    ] [
+    name "call-effect" = [
+        inf (inf-pop) :> func drop
+        inf i-pending>> :> pending
+        inf f >>i-pending drop
+        pending [
+            pending "in" of [ inf swap (inf-slot) ] map
+            :> in-nodes
+            pending "out" of [ inf swap (inf-slot) ] map
+            :> out-nodes
+            "func" (kind-of) :> fkind
+            in-nodes "in" fkind set-at
+            out-nodes "out" fkind set-at
+            { } "prepended" fkind set-at
+            f "tokens" fkind set-at
+            f "compose" fkind set-at
+            inf (inf-node) :> declared
+            inf declared fkind (inf-set-kind)
+            inf func declared "call( ... ) annotation"
+            (inf-unify) drop
+            inf in-nodes length (inf-pop-n) :> inputs drop
+            inputs in-nodes
+            [ inf rot rot "function input agrees"
+              (inf-unify) drop ] 2each
+            out-nodes [ inf swap (inf-push) drop ] each
+            inf
+        ] [
+            inf func "call-effect without annotation"
+            (inf-ambiguous+)
+            inf inf (inf-node) (inf-push)
+        ] if
+    ] [
+    name inf i-defs>> key? [
+        inf name (inf-defined-call)
+    ] [
+    name { "dup" "drop" "swap" "over" "nip" "tuck" "rot" "-rot"
+           "pick" "2dup" "2drop" "2swap" "dupd" "dropd" "swapd"
+           "overd" "nipd" "tuckd" } member?
+    name "drop" = word vocabulary>> "sequences" = and not and [
+        inf name (inf-shuffle)
+    ] [
+    name { "+" "-" "*" "/" "^" "min" "max" "<" "<=" ">" ">="
+           "=" "/=" "zero?" "pos?" "neg?" "even?" "odd?"
+           "mod" "/i" "/mod" "ceiling" "floor" "round" "abs"
+           "signum" "sqrt" "numerator" "denominator" ">integer"
+           ">rational" ">float" "not" "and" "or" "xor" }
+    member? [
+        inf name (inf-numeric)
+    ] [
+    name { "length" "first" "second" "third" "fourth" "rest"
+           "tail" "reverse" "sort" "inv-sort" "head" "take"
+           "drop" "nth" "index" "member?" "cons" "suffix"
+           "prefix" "append" "concat" "empty?" "1array" "2array"
+           "3array" "4array" "narray" "<iota>" "<array>" "zip"
+           "group" } member? [
+        inf name (inf-sequence)
+    ] [
+    name { "map" "map-index" "filter" "take-while" "drop-while"
+           "each" "any?" "all?" "count" "find" "sort-by"
+           "reduce" "replicate" "curry" "compose" "call" "dip"
+           "keep" "bi" "bi@" "cleave" "if" "if*" "when" "unless"
+           "when*" "unless*" } member? [
+        inf name (inf-combinator)
+    ] [
+    name { "at" "at*" "key?" "keys" "values" "assoc-map"
+           "assoc-filter" "set-at" "delete-at" "split" "join"
+           "subseq" ">upper" ">lower" "1string" ">string"
+           "number>string" "string>number" "string?" "number?"
+           "integer?" "rational?" "array?" "boolean?"
+           "sequence?" "word?" } member? [
+        inf name (inf-assoc-string)
+    ] [
+    name "boa" = [
+        inf (inf-pop) drop drop
+        inf V{ } clone >>i-stack drop
+        inf inf "unknown" "boa construction; tuple type unknown"
+        (inf-fresh) (inf-push)
+    ] [
+    name "new" = [
+        inf (inf-pop) drop drop
+        inf inf "unknown" "tuple new; type unknown" (inf-fresh)
+        (inf-push)
+    ] [
+    name ">>" tail? name length 2 > and [
+        inf (inf-pop) :> operand drop
+        inf (inf-node) :> result
+        inf result "tuple slot reader " name append
+        "; slot type unknown" append (inf-ambiguous+)
+        inf result (inf-push)
+    ] [
+    name ">>" head? name length 2 > and [
+        inf (inf-pop2) :> value :> operand drop
+        inf operand (inf-push)
+    ] [
+    name "?" tail? name length 1 > and [
+        inf (inf-pop) drop drop
+        inf inf "bool" "predicate result" (inf-fresh)
+        (inf-push)
+    ] [
+        inf name word (inf-external)
+    ] if ] if ] if ] if ] if ] if ] if ] if ] if ] if ] if ] if
+    ] if ;
+
+:: (inf-known-name?) ( vocabs name -- ? )
+    vocabs vocabs [ ".private" append ] map append members
+    [ lookup-vocab ] map [ ] filter
+    [ name swap lookup-word ] any? ;
+
+:: (inf-body-tokens) ( body vocabs names -- tokens )
+    names [ vocabs swap (inf-known-name?) not ] filter
+    :> needed
+    needed empty? [ f ] [
+        (locals-counter) get-global 0 or 1 + :> n
+        n (locals-counter) set-global
+        "factor.lean.locals" n number>string append :> vocab-name
+        [
+            vocab-name create-vocab drop
+            needed [ vocab-name create-word drop ] each
+        ] with-compilation-unit
+        vocab-name
+    ] if :> locals-vocab
+    [
+        locals-vocab [ use-vocab ] when*
+        vocabs [ use-vocab ] each
+        vocabs [ ".private" append dup lookup-vocab
+            [ use-vocab ] [ drop ] if ] each
+        body string-lines parse-lines array>>
+    ] with-file-vocabs ;
+
+:: (inf-collect-defs) ( inf paths -- inf )
+    paths [ :> path
+        path utf8 file-contents :> text
+        text (using-vocabs) :> vocabs
+        vocabs [ require ] each
+        text (split-definitions) (word-defs) :> defs
+        defs [ (parse-header-pair) ] map harvest :> pairs
+        pairs [ first ] map :> defined-names
+        pairs [ :> pair
+            pair first :> name
+            pair second :> locals?
+            pair third :> in-slots
+            3 pair nth :> out-slots
+            4 pair nth :> body
+            in-slots out-slots append
+            [ inf swap (inf-slot) drop ] each
+            body vocabs defined-names in-slots append members
+            (inf-body-tokens) :> tokens
+            H{ } clone :> def
+            in-slots "in" def set-at
+            out-slots "out" def set-at
+            locals? "locals?" def set-at
+            tokens "tokens" def set-at
+            def name inf i-defs>> set-at
+        ] each
+        pairs [ first ] map :> order
+        order [ :> name
+            name inf i-defs>> at :> def
+            def "locals?" of [
+                inf V{ } clone >>i-stack drop
+                H{ } clone :> locals
+                def "in" of [ :> slot
+                    inf slot (inf-slot) slot locals set-at
+                ] each
+                inf locals >>i-locals drop
+            ] [
+                inf def "in" of [ inf swap (inf-slot) ] map
+                >vector >>i-stack drop
+                inf H{ } clone >>i-locals drop
+            ] if
+            def "tokens" of
+            [ inf swap (inf-exec-token) drop ] each
+            def "out" of [ inf swap (inf-slot) ] map :> out-nodes
+            inf out-nodes length (inf-pop-n) :> outputs drop
+            outputs out-nodes
+            [ inf rot rot "returned by " name append
+              (inf-unify) drop ] 2each
+        ] each
+    ] each
+    inf ;
+
+:: (inf-render-seen) ( inf id seen -- string )
+    inf id (inf-find) :> root
+    root seen member? [ "…" ] [
+        inf root (inf-kind) :> kind
+        kind [
+            kind "type" of :> type
+            seen root suffix :> seen2
+            type {
+                { "num" [ "Rat" ] }
+                { "nat" [ "Nat" ] }
+                { "int" [ "Int" ] }
+                { "rat" [ "Rat" ] }
+                { "bool" [ "Bool" ] }
+                { "string" [ "String" ] }
+                { "unknown" [ "Rat" ] }
+                { "list" [
+                    inf kind "elem" of (inf-kind) :> ekind
+                    ekind [ ekind "type" of
+                        { "func" "pair" } member? ] [ f ] if [
+                        "List (" inf kind "elem" of seen2
+                        (inf-render-seen) append ")" append
+                    ] [
+                        "List " inf kind "elem" of seen2
+                        (inf-render-seen) append
+                    ] if
+                ] }
+                { "option" [
+                    inf kind "elem" of (inf-kind) :> ekind
+                    ekind [ ekind "type" of
+                        { "func" "pair" } member? ] [ f ] if [
+                        "Option (" inf kind "elem" of seen2
+                        (inf-render-seen) append ")" append
+                    ] [
+                        "Option " inf kind "elem" of seen2
+                        (inf-render-seen) append
+                    ] if
+                ] }
+                { "assoc" [
+                    "Assoc " inf kind "key" of seen2
+                    (inf-render-seen) append " " append
+                    inf kind "val" of seen2 (inf-render-seen)
+                    append
+                ] }
+                { "pair" [
+                    inf kind "key" of seen2 (inf-render-seen)
+                    " × " append
+                    inf kind "val" of seen2 (inf-render-seen)
+                    append
+                ] }
+                { "func" [
+                    kind "in" of :> in-nodes
+                    kind "out" of :> out-nodes
+                    in-nodes out-nodes and [
+                        in-nodes [ inf swap seen2
+                            (inf-render-seen) ] map ", " join
+                        " → " append
+                        out-nodes [ inf swap seen2
+                            (inf-render-seen) ] map ", " join
+                        append
+                    ] [ "Rat → Rat" ] if
+                ] }
+                { "quot" [ "Rat → Rat" ] }
+                [ drop "Rat" ]
+            } case
+        ] [ "Rat" ] if
+    ] if ;
+
+:: (inf-slot-report) ( inf name -- report )
+    inf name (inf-slot) :> id
+    inf id (inf-find) :> root
+    inf id { } (inf-render-seen) :> type
+    root inf i-evidence>> nth >array :> evidence
+    root inf i-ambiguous>> nth >array :> ambiguous!
+    inf root (inf-kind) :> kind
+    kind not [
+        ambiguous
+        "no usage evidence; Rat is a placeholder" suffix
+        ambiguous!
+    ] when
+    kind [ kind "type" of "unknown" = ] [ f ] if [
+        ambiguous "type unknown; Rat is a placeholder" suffix
+        ambiguous!
+    ] when
+    kind [ kind "type" of "func" =
+           kind "in" of not and ] [ f ] if [
+        ambiguous
+        "function input/output unknown; Rat → Rat is a placeholder"
+        suffix ambiguous!
+    ] when
+    H{ } clone :> report
+    type "type" report set-at
+    evidence "evidence" report set-at
+    ambiguous "ambiguous" report set-at
+    report ;
+
+:: (propose-types-report-files) ( paths -- report )
+    (inf-new) :> inf
+    inf paths (inf-collect-defs) drop
+    H{ } clone :> report
+    inf i-order>> [ :> name
+        inf name (inf-slot-report) name report set-at
+    ] each
+    inf i-notes>> >array "notes" report set-at
+    inf i-order>> >array "order" report set-at
+    report ;
+
+:: (propose-types-text) ( report -- text )
+    V{ } clone :> lines
+    "! Type proposals from propose-types: review and edit "
+    "before use.  Generated Lean is produced only from "
+    "confirmed declarations, never from proposals directly."
+    3append lines push
+    report "notes" of [ "! note: " swap append lines push ]
+    each
+    "LEAN-TYPES: {" lines push
+    report "order" of [ :> name
+        name report at :> slot-report
+        "    { \"" name append "\" \"" append
+        slot-report "type" of append "\" }" append :> line!
+        slot-report "evidence" of empty? not [
+            line " ! " append
+            slot-report "evidence" of "; " join append line!
+        ] when
+        slot-report "ambiguous" of empty? not [
+            line " ! AMBIGUOUS: " append
+            slot-report "ambiguous" of "; " join append line!
+        ] when
+        line lines push
+    ] each
+    "} ;" lines push
+    lines "\n" join "\n" append ;
+
+:: propose-types-files ( paths -- text )
+    paths (propose-types-report-files) (propose-types-text) ;
+
+:: propose-types ( vocab-name -- text )
+    vocab-name lean-declaration-record :> record
+    vocab-name record (vocab-source-files) :> paths
+    paths empty? [
+        "no source file found for vocabulary: " vocab-name append
+        throw
+    ] when
+    paths propose-types-files ;
+
+! ---------- Stage 6 Phase 3: verify-word (Route B) ----------
+! verify-word checks one V:-defined word: its attached
+! LAW:/CASE: declarations, with the type environment and
+! prelude registered for its vocabulary (Route A registry).
+! Dependency closure is the naive first version design §12.4
+! allows: when the vocabulary has source files, the whole
+! vocabulary is reloaded and translated and only this word's
+! laws and cases are verified, so dependencies in the same
+! vocabulary are present; dependencies in other project
+! vocabularies are not pulled in (their words report as
+! untranslatable/unknown rather than mistranslating).  When
+! the vocabulary has no source file (an interactive V:
+! definition), the captured lean-source alone is translated
+! with the definition-time search vocabularies, so it must
+! be self-contained apart from library words.
+
+:: verify-word ( word -- report )
+    word "lean-source" word-prop :> source
+    source [
+        "verify-word: " word name>> append
+        " was not defined with V: (no lean-source)" append
+        throw
+    ] unless
+    word vocabulary>> :> vocab-name
+    vocab-name lean-declaration-record :> record0
+    vocab-name record0 (vocab-source-files) :> paths
+    paths empty? not [
+        vocab-name paths (reload-vocab-files)
+    ] when
+    vocab-name lean-declaration-record :> record
+    record (record-types) :> types
+    word "lean-laws" word-prop { } or >array :> laws
+    word "lean-cases" word-prop { } or >array :> cases
+    [
+        record (declared-prelude) :> prelude
+        paths empty? [
+            word "lean-vocabs" word-prop
+            vocab-name 1array or :> vocabs
+            source types vocabs factor>lean
+        ] [
+            paths types factor-files>lean
+        ] if :> translation
+        vocab-name paths types prelude laws cases translation
+        (vocab-report) :> report
+        word name>> "word" report set-at
+        report
+    ] [
+        (error>string) :> message
+        vocab-name paths types laws cases message
+        (vocab-error-report) :> report
+        word name>> "word" report set-at
+        report
+    ] recover ;
+
+! Install the auto-verify hook factor.lean.decl calls after a
+! V: definition when lean-auto-verify is set true (default
+! off; see factor.lean.decl).
+[ verify-word ] lean-verify-hook set-global
