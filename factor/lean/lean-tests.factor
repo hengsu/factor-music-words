@@ -1,4 +1,5 @@
-USING: assocs factor.lean factor.lean.private kernel sequences strings
+USING: accessors assocs classes.tuple factor.lean factor.lean.private
+kernel sequences strings
 tools.test ;
 IN: factor.lean.tests
 
@@ -284,9 +285,9 @@ unit-test
   { "sequences" } factor>lean-defs ]
 unit-test
 
-[ "def pos (note : Note) (phrase : Phrase) : Nat := List.idxOf note phrase" ]
-[ ": pos ( note phrase -- n ) index ;"
-  { { "note" "Note" } { "phrase" "Phrase" } { "n" "Nat" } }
+[ "def pos (note : Note) (phrase : Phrase) : Option Nat := indexOpt note phrase" ]
+[ ": pos ( note phrase -- ov ) index ;"
+  { { "note" "Note" } { "phrase" "Phrase" } { "ov" "Option Nat" } }
   { "sequences" } factor>lean-defs ]
 unit-test
 
@@ -338,10 +339,10 @@ unit-test
   factor>lean-defs ]
 unit-test
 
-[ "def byFirst (pairs : List (Rat × String)) : List (Rat × String) := List.mergeSort pairs (fun a1 b2 => (fun a b => decide ((a ≤ b))) ((fun x => Prod.fst x) a1) ((fun x => Prod.fst x) b2))" ]
+[ "def byFirst (pairs : List (Rat × (List Nat))) : List (Rat × (List Nat)) := List.mergeSort pairs (fun a1 b2 => (fun a b => decide ((a ≤ b))) ((fun x => Prod.fst x) a1) ((fun x => Prod.fst x) b2))" ]
 [ ": by-first ( pairs -- sorted ) [ first ] sort-by ;"
-  { { "pairs" "List (Rat × String)" }
-    { "sorted" "List (Rat × String)" } }
+  { { "pairs" "List (Rat × (List Nat))" }
+    { "sorted" "List (Rat × (List Nat))" } }
   { "sorting" "sequences" } factor>lean-defs ]
 unit-test
 
@@ -357,34 +358,34 @@ unit-test
   factor>lean-defs ]
 unit-test
 
-[ "def lookup (key : String) (table : List (String × Rat)) : Option Rat := assocAt key table" ]
+[ "def lookup (key : List Nat) (table : List ((List Nat) × Rat)) : Option Rat := assocAt key table" ]
 [ ": lookup ( key table -- ov ) at ;"
   { { "key" "String" } { "table" "Assoc String Rat" }
     { "ov" "Option Rat" } }
   { "assocs" } factor>lean-defs ]
 unit-test
 
-[ "def lookupOr (key : String) (table : List (String × Rat)) : Rat := (if Option.isSome (assocAt key table) then Option.getD (assocAt key table) 0 else 0)" ]
+[ "def lookupOr (key : List Nat) (table : List ((List Nat) × Rat)) : Rat := (if Option.isSome (assocAt key table) then Option.getD (assocAt key table) 0 else 0)" ]
 [ ": lookup-or ( key table -- v ) at* [ ] [ drop 0 ] if ;"
   { { "key" "String" } { "table" "Assoc String Rat" }
     { "v" "Rat" } }
   { "assocs" "kernel" } factor>lean-defs ]
 unit-test
 
-[ "def present? (key : String) (table : List (String × Rat)) : Bool := (match assocAt key table with | some _ => true | none => false)" ]
+[ "def present? (key : List Nat) (table : List ((List Nat) × Rat)) : Bool := (match assocAt key table with | some _ => true | none => false)" ]
 [ ":: present? ( key table -- flag ) key table at [ t ] [ f ] if ;"
   { { "key" "String" } { "table" "Assoc String Rat" }
     { "flag" "Bool" } }
   { "assocs" "kernel" "locals" } factor>lean-defs ]
 unit-test
 
-[ "def bump (table : List (String × Rat)) : List (String × Rat) := assocMap (fun k v => ⟨ k, (v + 1) ⟩) table" ]
+[ "def bump (table : List ((List Nat) × Rat)) : List ((List Nat) × Rat) := assocMap (fun k v => ⟨ k, (v + 1) ⟩) table" ]
 [ ": bump ( table -- table' ) [ 1 + ] assoc-map ;"
   { { "table" "Assoc String Rat" } }
   { "assocs" "math" } factor>lean-defs ]
 unit-test
 
-[ "def table : List (String × Rat) := [ ⟨ \"a\", 1 ⟩, ⟨ \"b\", 2 ⟩ ]" ]
+[ "def table : List ((List Nat) × Rat) := [ ⟨ (str \"a\"), 1 ⟩, ⟨ (str \"b\"), 2 ⟩ ]" ]
 [ ": table ( -- table ) { { \"a\" 1 } { \"b\" 2 } } ;"
   { { "table" "Assoc String Rat" } } { "kernel" }
   factor>lean-defs ]
@@ -431,3 +432,603 @@ unit-test
 [ ": bad2 ( xs -- ys ) [ <=> ] sort-with ;"
   { { "xs" "List Rat" } { "ys" "List Rat" } }
   { "sorting" "math.order" } factor>lean-defs ] must-fail
+
+! ---------- Stage 7b: structural recursion ----------
+! List recursion, :: form: branch on empty?, call on rest.
+[ "def listSum (xs : List Nat) : Nat :=\n  match xs with\n  | [] => 0\n  | xsHead :: xs' => (xsHead + listSum xs')" ]
+[ ":: list-sum ( xs -- s ) xs empty? [ 0 ] [ xs first xs rest list-sum + ] if ;"
+  { { "xs" "List Nat" } { "s" "Nat" } }
+  { "kernel" "locals" "sequences" "math" } factor>lean-defs ]
+unit-test
+
+! List recursion, : form (dup/shuffle style).
+[ "def listSum2 (xs : List Nat) : Nat :=\n  match xs with\n  | [] => 0\n  | xsHead :: xs' => (xsHead + listSum2 xs')" ]
+[ ": list-sum2 ( xs -- s ) dup empty? [ drop 0 ] [ dup first swap rest list-sum2 + ] if ;"
+  { { "xs" "List Nat" } { "s" "Nat" } }
+  { "kernel" "sequences" "math" } factor>lean-defs ]
+unit-test
+
+! The rondo shape: recursion on the second argument, the first
+! passed unchanged (candidate selection tries refrain first and
+! rejects it because the call does not pass its rest).
+[ "def interleaveRefrain (refrain : Phrase) (episodes : List Phrase) : Phrase :=\n  match episodes with\n  | [] => refrain\n  | episodesHead :: episodes' => ((refrain ++ episodesHead) ++ interleaveRefrain refrain episodes')" ]
+[ ":: interleave-refrain ( refrain episodes -- phrase ) episodes empty? [ refrain ] [ refrain episodes first append refrain episodes rest interleave-refrain append ] if ;"
+  { { "refrain" "Phrase" } { "episodes" "List Phrase" }
+    { "phrase" "Phrase" } }
+  { "kernel" "locals" "sequences" } factor>lean-defs ]
+unit-test
+
+! Equivalent branch tests: empty? not, and length zero?.
+[ "def listSum3 (xs : List Nat) : Nat :=\n  match xs with\n  | [] => 0\n  | xsHead :: xs' => (xsHead + listSum3 xs')" ]
+[ ":: list-sum3 ( xs -- s ) xs empty? not [ xs first xs rest list-sum3 + ] [ 0 ] if ;"
+  { { "xs" "List Nat" } { "s" "Nat" } }
+  { "kernel" "locals" "sequences" "math" } factor>lean-defs ]
+unit-test
+
+[ "def listSum4 (xs : List Nat) : Nat :=\n  match xs with\n  | [] => 0\n  | xsHead :: xs' => (xsHead + listSum4 xs')" ]
+[ ":: list-sum4 ( xs -- s ) xs length zero? [ 0 ] [ xs first xs rest list-sum4 + ] if ;"
+  { { "xs" "List Nat" } { "s" "Nat" } }
+  { "kernel" "locals" "sequences" "math" } factor>lean-defs ]
+unit-test
+
+! An accumulator argument may change in the recursive call.
+[ "def sumAcc (xs : List Nat) (acc : Nat) : Nat :=\n  match xs with\n  | [] => acc\n  | xsHead :: xs' => sumAcc xs' ((acc + xsHead))" ]
+[ ":: sum-acc ( xs acc -- s ) xs empty? [ acc ] [ xs rest acc xs first + sum-acc ] if ;"
+  { { "xs" "List Nat" } { "acc" "Nat" } { "s" "Nat" } }
+  { "kernel" "locals" "sequences" "math" } factor>lean-defs ]
+unit-test
+
+! Nat recursion, :: form: branch on zero?, call on 1 -.
+[ "def sumTo (n : Nat) : Nat :=\n  match n with\n  | 0 => 0\n  | n' + 1 => ((n' + 1) + sumTo n')" ]
+[ ":: sum-to ( n -- s ) n zero? [ 0 ] [ n n 1 - sum-to + ] if ;"
+  { { "n" "Nat" } { "s" "Nat" } }
+  { "kernel" "locals" "math" } factor>lean-defs ]
+unit-test
+
+! Nat recursion, : form, and the unless variant.
+[ "def sumTo2 (n : Nat) : Nat :=\n  match n with\n  | 0 => 0\n  | n' + 1 => ((n' + 1) + sumTo2 n')" ]
+[ ": sum-to2 ( n -- s ) dup zero? [ drop 0 ] [ dup 1 - sum-to2 + ] if ;"
+  { { "n" "Nat" } { "s" "Nat" } }
+  { "kernel" "math" } factor>lean-defs ]
+unit-test
+
+[ "def sumTo3 (n : Nat) : Nat :=\n  match n with\n  | 0 => 0\n  | n' + 1 => ((n' + 1) + sumTo3 n')" ]
+[ ": sum-to3 ( n -- s ) dup zero? [ dup 1 - sum-to3 + ] unless ;"
+  { { "n" "Nat" } { "s" "Nat" } }
+  { "kernel" "combinators" "math" } factor>lean-defs ]
+unit-test
+
+! Unsupported recursion shapes are reported, not translated:
+! call not on the rest, call in the base case, call inside a
+! quotation that becomes a lambda, Nat call not on the
+! predecessor, and no list/Nat argument to recurse on.
+[ ":: bad-rec ( xs -- s ) xs empty? [ 0 ] [ xs bad-rec ] if ;"
+  { { "xs" "List Nat" } { "s" "Nat" } }
+  { "kernel" "locals" "sequences" "math" }
+  factor>lean-defs ] must-fail
+
+[ ":: bad-rec2 ( xs -- s ) xs empty? [ xs rest bad-rec2 ] [ 0 ] if ;"
+  { { "xs" "List Nat" } { "s" "Nat" } }
+  { "kernel" "locals" "sequences" "math" }
+  factor>lean-defs ] must-fail
+
+[ ":: bad-rec3 ( xs -- ys ) xs empty? [ xs ] [ xs [ drop xs rest bad-rec3 length ] map ] if ;"
+  { { "xs" "List Nat" } { "ys" "List Nat" } }
+  { "kernel" "locals" "sequences" }
+  factor>lean-defs ] must-fail
+
+[ ":: bad-rec4 ( n -- s ) n zero? [ 0 ] [ n bad-rec4 ] if ;"
+  { { "n" "Nat" } { "s" "Nat" } }
+  { "kernel" "locals" "math" }
+  factor>lean-defs ] must-fail
+
+[ ":: bad-rec5 ( x -- y ) x zero? [ 0 ] [ x 1 - bad-rec5 ] if ;"
+  { { "x" "Rat" } { "y" "Rat" } }
+  { "kernel" "locals" "math" }
+  factor>lean-defs ] must-fail
+
+! An empty-list branch adopts the other branch's type.
+[ "def listOrEmpty (xs : List Nat) : List Nat := (if List.isEmpty xs then [] else xs)" ]
+[ ":: list-or-empty ( xs -- ys ) xs empty? [ { } ] [ xs ] if ;"
+  { { "xs" "List Nat" } { "ys" "List Nat" } }
+  { "kernel" "locals" "sequences" } factor>lean-defs ]
+unit-test
+
+! assoc-filter with a Prop-valued predicate quotation wraps it
+! in decide (regression: the wrapping used to be lost).
+[ "def keepPos (table : List ((List Nat) × Rat)) : List ((List Nat) × Rat) := assocFilter (fun k v => decide ((v > 0))) table" ]
+[ ": keep-pos ( table -- table' ) [ nip 0 > ] assoc-filter ;"
+  { { "table" "Assoc String Rat" } }
+  { "assocs" "kernel" "math" "math.order" } factor>lean-defs ]
+unit-test
+
+! The head pattern variable is _ when the body does not use it,
+! and an integer literal adopts Nat instead of promoting to Rat.
+[ "def myLength (xs : List Nat) : Nat :=\n  match xs with\n  | [] => 0\n  | _ :: xs' => (myLength xs' + 1)" ]
+[ ":: my-length ( xs -- n ) xs empty? [ 0 ] [ xs rest my-length 1 + ] if ;"
+  { { "xs" "List Nat" } { "n" "Nat" } }
+  { "kernel" "locals" "sequences" "math" } factor>lean-defs ]
+unit-test
+
+! ---------- Stage 7c: immutable tuples ----------
+! A real tuple in this vocabulary, for the L2 rendering tests.
+TUPLE: test-point { x integer } { y integer } ;
+
+[ "⟨3, 4⟩" ] [ 3 4 test-point boa (value>string) ] unit-test
+
+[ "[⟨1, 2⟩, ⟨3, 4⟩]" ]
+[ 1 2 test-point boa 3 4 test-point boa 2array (value>string) ]
+unit-test
+
+[ "⟨⟨1, 2⟩, ⟨3, 4⟩⟩" ]
+[ "{ a := { x := 1, y := 2 }, b := { x := 3, y := 4 } }"
+  (normalize-lean) ] unit-test
+
+[ "[⟨1, 2⟩, ⟨3, 4⟩]" ]
+[ "[{ x := 1, y := 2 }, { x := 3, y := 4 }]" (normalize-lean) ]
+unit-test
+
+[ "[⟨1, 2⟩, 3]" ]
+[ "({ x := 1, y := 2 }, 3)" (normalize-lean) ] unit-test
+
+[ "⟨1, 2⟩" ] [ "some { x := 1, y := 2 }" (normalize-lean) ] unit-test
+
+[ "[⟨\"a, b\", 1⟩, ⟨\"c\", 2⟩]" ]
+[ "[(\"a, b\", 1), (\"c\", 2)]" (normalize-lean) ] unit-test
+
+[ V{ "TUPLE: point { x integer } ;" "C: <point> point"
+     ": get-x ( p -- x ) x>> ;" } ]
+[ "TUPLE: point { x integer } ;\nC: <point> point\n: get-x ( p -- x ) x>> ;"
+  (split-definitions) ] unit-test
+
+! Construction and projection; the tuple name is usable as a
+! type in the environment, and an environment entry agreeing
+! with the annotation is accepted.
+[ "structure Point where\n  x : Int\n  y : Int\nderiving Repr, DecidableEq, BEq\n\ndef makePoint (x : Int) (y : Int) : Point := ⟨ x, y ⟩\n\ndef getX (p : Point) : Int := Point.x p" ]
+[ "TUPLE: point { x integer } { y integer } ;\n: make-point ( x y -- p ) point boa ;\n: get-x ( p -- x ) x>> ;"
+  { { "x" "Int" } { "y" "Int" } { "p" "point" } { "point.x" "Int" } }
+  { "kernel" "accessors" } factor>lean-defs ] unit-test
+
+! Nested tuples, declared in dependency-reverse order: the
+! structures come out in dependency order regardless.
+[ "structure Point where\n  x : Int\n  y : Int\nderiving Repr, DecidableEq, BEq\n\nstructure Seg where\n  a : Point\n  b : Point\nderiving Repr, DecidableEq, BEq\n\ndef segX (s : Seg) : Int := Point.x (Seg.a s)\n\ndef makeSeg (p : Point) (q : Point) : Seg := ⟨ p, q ⟩\n\ndef originSeg : Seg := ⟨ ⟨ 0, 0 ⟩, ⟨ 0, 0 ⟩ ⟩" ]
+[ "TUPLE: seg { a point } { b point } ;\nTUPLE: point { x integer } { y integer } ;\n:: seg-x ( s -- x ) s a>> x>> ;\n:: make-seg ( p q -- s ) p q seg boa ;\n: origin-seg ( -- s ) seg new ;"
+  { { "s" "seg" } { "x" "Int" } { "p" "point" } { "q" "point" } }
+  { "kernel" "accessors" "locals" } factor>lean-defs ] unit-test
+
+! Predicates fold on the operand type; an Option operand gives
+! Option.isSome (the f-or-tuple model).
+[ "structure Point where\n  x : Int\n  y : Int\nderiving Repr, DecidableEq, BEq\n\ndef isPoint (p : Point) : Bool := true\n\ndef isNum (n : Rat) : Bool := false\n\ndef hasPoint (op : Option Point) : Bool := Option.isSome op" ]
+[ "TUPLE: point { x integer } { y integer } ;\n: is-point ( p -- flag ) point? ;\n: is-num ( n -- flag ) point? ;\n: has-point ( op -- flag ) point? ;"
+  { { "p" "point" } { "flag" "Bool" } { "n" "Rat" }
+    { "op" "Option point" } }
+  { "kernel" "accessors" } factor>lean-defs ] unit-test
+
+! C: is the <name> constructor (all slots, like boa); new uses
+! the measured typed-slot defaults and initial: values.
+[ "structure Point where\n  x : Int\n  y : Int\n  label : List Nat\nderiving Repr, DecidableEq, BEq\n\ndef origin : Point := ⟨ 0, 7, (str \"\") ⟩\n\ndef mk (x : Int) (y : Int) (label : List Nat) : Point := ⟨ x, y, label ⟩" ]
+[ "TUPLE: point { x integer } { y integer initial: 7 } { label string } ;\nC: <point> point\n: origin ( -- p ) point new ;\n: mk ( x y label -- p ) <point> ;"
+  { { "p" "point" } { "x" "Int" } { "y" "Int" } { "label" "String" } }
+  { "kernel" "accessors" } factor>lean-defs ] unit-test
+
+[ "structure Cfg where\n  name : List Nat\n  on : Bool\n  items : List Rat\nderiving Repr, DecidableEq, BEq\n\ndef defaultCfg : Cfg := ⟨ (str \"hi\"), true, [] ⟩" ]
+[ "TUPLE: cfg { name string initial: \"hi\" } { on boolean initial: t } { items array initial: { } } ;\n: default-cfg ( -- c ) cfg new ;"
+  { { "c" "cfg" } { "cfg.items" "List Rat" } }
+  { "kernel" "accessors" } factor>lean-defs ] unit-test
+
+! array/sequence annotations are completed by the environment;
+! object is completed the same way.
+[ "structure Bag where\n  items : List Rat\nderiving Repr, DecidableEq, BEq\n\ndef getItems (b : Bag) : List Rat := Bag.items b\n\ndef makeBag (items : List Rat) : Bag := ⟨ items ⟩" ]
+[ "TUPLE: bag { items array } ;\n: get-items ( b -- items ) items>> ;\n: make-bag ( items -- b ) bag boa ;"
+  { { "b" "bag" } { "items" "List Rat" } { "bag.items" "List Rat" } }
+  { "kernel" "accessors" } factor>lean-defs ] unit-test
+
+[ "structure Holder where\n  body : List Nat\nderiving Repr, DecidableEq, BEq\n\ndef getBody (h : Holder) : List Nat := Holder.body h\n\ndef emptyHolder : Holder := ⟨ (str \"\") ⟩" ]
+[ "TUPLE: holder { body sequence } ;\n: get-body ( h -- body ) body>> ;\n: empty-holder ( -- h ) holder new ;"
+  { { "h" "holder" } { "body" "String" } { "holder.body" "String" } }
+  { "kernel" "accessors" } factor>lean-defs ] unit-test
+
+[ "structure Box where\n  value : Rat\nderiving Repr, DecidableEq, BEq\n\ndef getValue (b : Box) : Rat := Box.value b" ]
+[ "TUPLE: box { value object } ;\n: get-value ( b -- value ) value>> ;"
+  { { "b" "box" } { "value" "Rat" } { "box.value" "Rat" } }
+  { "kernel" "accessors" } factor>lean-defs ] unit-test
+
+! Untyped slots take their type from "tuple.slot" environment
+! entries, which disambiguate a slot name shared by two tuples;
+! readers dispatch on the operand type.
+[ "structure Point where\n  x : Int\nderiving Repr, DecidableEq, BEq\n\nstructure Label where\n  x : List Nat\nderiving Repr, DecidableEq, BEq\n\ndef pointX (p : Point) : Int := Point.x p\n\ndef labelX (l : Label) : List Nat := Label.x l" ]
+[ "TUPLE: point x ;\nTUPLE: label x ;\n: point-x ( p -- x ) x>> ;\n: label-x ( l -- s ) x>> ;"
+  { { "p" "point" } { "x" "Int" } { "l" "label" } { "s" "String" }
+    { "point.x" "Int" } { "label.x" "String" } }
+  { "kernel" "accessors" } factor>lean-defs ] unit-test
+
+! An Option slot models f-or-value: boa wraps, f becomes none.
+[ "structure Point where\n  x : Int\n  y : Int\nderiving Repr, DecidableEq, BEq\n\nstructure Holder where\n  maybe : Option Point\nderiving Repr, DecidableEq, BEq\n\ndef wrap (p : Point) : Holder := ⟨ some p ⟩\n\ndef emptyHolder : Holder := ⟨ none ⟩" ]
+[ "TUPLE: point { x integer } { y integer } ;\nTUPLE: holder maybe ;\n: wrap ( p -- h ) holder boa ;\n: empty-holder ( -- h ) f holder boa ;"
+  { { "h" "holder" } { "p" "point" }
+    { "holder.maybe" "Option point" } }
+  { "kernel" "accessors" } factor>lean-defs ] unit-test
+
+! Tuples in lists: map with a reader, member? (BEq), equality
+! filter (DecidableEq), sort-by a reader key.
+[ "structure Point where\n  x : Int\n  y : Int\nderiving Repr, DecidableEq, BEq\n\ndef xsOf (ps : List Point) : List Int := List.map (fun x => Point.x x) ps\n\ndef hasOrigin (ps : List Point) : Bool := List.contains ps (⟨ 0, 0 ⟩)" ]
+[ "TUPLE: point { x integer } { y integer } ;\n: xs-of ( ps -- xs ) [ x>> ] map ;\n:: has-origin ( ps -- flag ) 0 0 point boa ps member? ;"
+  { { "ps" "List point" } { "xs" "List Int" } { "flag" "Bool" } }
+  { "kernel" "accessors" "sequences" "locals" } factor>lean-defs ]
+unit-test
+
+[ "structure Point where\n  x : Int\n  y : Int\nderiving Repr, DecidableEq, BEq\n\ndef origins (ps : List Point) : List Point := List.filter (fun x => decide ((x = ⟨ 0, 0 ⟩))) ps\n\ndef byX (ps : List Point) : List Point := List.mergeSort ps (fun a1 b2 => (fun a b => decide ((a ≤ b))) ((fun x => Point.x x) a1) ((fun x => Point.x x) b2))" ]
+[ "TUPLE: point { x integer } { y integer } ;\n: origins ( ps -- qs ) [ 0 0 point boa = ] filter ;\n: by-x ( ps -- qs ) [ x>> ] sort-by ;"
+  { { "ps" "List point" } { "qs" "List point" } }
+  { "kernel" "accessors" "sequences" "sorting" } factor>lean-defs ]
+unit-test
+
+! A tuple as an assoc key (BEq), and self-reference through List.
+[ "structure Point where\n  x : Int\n  y : Int\nderiving Repr, DecidableEq, BEq\n\ndef lookupPoint (key : Point) (table : List (Point × Rat)) : Option Rat := assocAt key table" ]
+[ "TUPLE: point { x integer } { y integer } ;\n: lookup-point ( key table -- ov ) at ;"
+  { { "key" "point" } { "table" "Assoc point Rat" }
+    { "ov" "Option Rat" } }
+  { "kernel" "accessors" "assocs" } factor>lean-defs ] unit-test
+
+[ "structure Tree where\n  value : Int\n  kids : List Tree\nderiving Repr, BEq\n\ndef kidsOf (t : Tree) : List Tree := Tree.kids t" ]
+[ "TUPLE: tree { value integer } kids ;\n: kids-of ( t -- kids ) kids>> ;"
+  { { "t" "tree" } { "kids" "List tree" } { "tree.kids" "List tree" } }
+  { "kernel" "accessors" } factor>lean-defs ] unit-test
+
+! Zero-slot tuple, a Lean-keyword slot name, read-only slots,
+! and a function-typed field (no deriving line).
+[ "structure Marker where\nderiving Repr, DecidableEq, BEq\n\ndef makeMarker : Marker := ⟨⟩" ]
+[ "TUPLE: marker ;\n: make-marker ( -- m ) marker boa ;"
+  { { "m" "marker" } } { "kernel" "accessors" } factor>lean-defs ]
+unit-test
+
+[ "structure Kw where\n  «match» : Int\nderiving Repr, DecidableEq, BEq\n\ndef getMatch (k : Kw) : Int := Kw.«match» k" ]
+[ "TUPLE: kw { match integer read-only } ;\n: get-match ( k -- x ) match>> ;"
+  { { "k" "kw" } { "x" "Int" } }
+  { "kernel" "accessors" } factor>lean-defs ] unit-test
+
+[ "structure FnHolder where\n  gSlot : Nat → Nat\n\ndef makeHolder (g : Nat → Nat) : FnHolder := ⟨ g ⟩" ]
+[ "TUPLE: fn-holder g-slot ;\n:: make-holder ( g -- h ) g fn-holder boa ;"
+  { { "g" "Nat → Nat" } { "h" "fn-holder" }
+    { "fn-holder.g-slot" "Nat → Nat" } }
+  { "kernel" "accessors" "locals" } factor>lean-defs ] unit-test
+
+! Unsupported tuple shapes are reported, not translated:
+! setter, inheritance, untyped slot without an environment
+! entry, annotation/environment conflict, float slot, object
+! slot without an environment type, array without an element
+! type, new with an f-default slot of non-Option type, boa
+! narrowing, reader on the wrong type, computed boa class,
+! duplicate and mutually recursive tuples, direct
+! self-reference, C: for an undeclared tuple.
+[ "TUPLE: point { x integer } { y integer } ;\n: set-x ( p x -- p' ) >>x ;"
+  { { "p" "point" } { "x" "Int" } }
+  { "kernel" "accessors" } factor>lean-defs ] must-fail
+
+[ "TUPLE: point { x integer } ;\nTUPLE: sub < point extra ;"
+  { } { "kernel" } factor>lean-defs ] must-fail
+
+[ "TUPLE: point x y ;\n: get-x ( p -- x ) x>> ;"
+  { { "p" "point" } { "x" "Int" } }
+  { "kernel" "accessors" } factor>lean-defs ] must-fail
+
+[ "TUPLE: point { x integer } ;\n: get-x ( p -- x ) x>> ;"
+  { { "p" "point" } { "x" "Rat" } { "point.x" "Rat" } }
+  { "kernel" "accessors" } factor>lean-defs ] must-fail
+
+[ "TUPLE: m { v float } ;\n: get-v ( m -- v ) v>> ;"
+  { { "m" "m" } { "v" "Rat" } }
+  { "kernel" "accessors" } factor>lean-defs ] must-fail
+
+[ "TUPLE: box { value object } ;\n: get-value ( b -- value ) value>> ;"
+  { { "b" "box" } { "value" "Rat" } }
+  { "kernel" "accessors" } factor>lean-defs ] must-fail
+
+[ "TUPLE: bag { items array } ;\n: get-items ( b -- items ) items>> ;"
+  { { "b" "bag" } { "items" "List Rat" } }
+  { "kernel" "accessors" } factor>lean-defs ] must-fail
+
+[ "TUPLE: point { x integer } label ;\n: origin ( -- p ) point new ;"
+  { { "p" "point" } { "point.label" "String" } }
+  { "kernel" "accessors" } factor>lean-defs ] must-fail
+
+[ "TUPLE: point { x integer } { y integer } ;\n:: bad ( r -- p ) r 0 point boa ;"
+  { { "r" "Rat" } { "p" "point" } }
+  { "kernel" "accessors" "locals" } factor>lean-defs ] must-fail
+
+[ "TUPLE: point { x integer } ;\n: bad ( n -- x ) x>> ;"
+  { { "n" "Rat" } { "x" "Int" } }
+  { "kernel" "accessors" } factor>lean-defs ] must-fail
+
+[ "TUPLE: point { x integer } { y integer } ;\n: bad ( x y -- p ) dup boa ;"
+  { { "x" "Int" } { "y" "Int" } { "p" "point" } }
+  { "kernel" "accessors" } factor>lean-defs ] must-fail
+
+[ "TUPLE: point { x integer } ;\nTUPLE: point { y integer } ;"
+  { } { "kernel" } factor>lean-defs ] must-fail
+
+[ "TUPLE: a { x b } ;\nTUPLE: b { y a } ;"
+  { } { "kernel" } factor>lean-defs ] must-fail
+
+[ "TUPLE: node { next node } ;"
+  { } { "kernel" } factor>lean-defs ] must-fail
+
+[ "C: <point> point\n: mk ( x -- p ) <point> ;"
+  { { "x" "Int" } { "p" "point" } }
+  { "kernel" "accessors" } factor>lean-defs ] must-fail
+
+[ "TUPLE: point { x-y integer } { xY integer } ;"
+  { } { "kernel" } factor>lean-defs ] must-fail
+
+[ "TUPLE: point-a { x integer } ;\nTUPLE: point--a { x integer } ;"
+  { } { "kernel" } factor>lean-defs ] must-fail
+
+! ---------- Stage 7d: strings (List Nat model) ----------
+! Literals render through the prelude str helper; the pseudo-type
+! String renders as List Nat everywhere it occurs.
+[ "def greeting : List Nat := (str \"héllo\")" ]
+[ ": greeting ( -- s ) \"héllo\" ;"
+  { { "s" "String" } } { "kernel" } factor>lean-defs ]
+unit-test
+
+[ "def q : List Nat := (str \"a\\\"b\\\\c\\nd\\te\")" ]
+[ ": q ( -- s ) \"a\\\"b\\\\c\\nd\\te\" ;"
+  { { "s" "String" } } { "kernel" } factor>lean-defs ]
+unit-test
+
+[ "def slen (s : List Nat) : Nat := List.length s" ]
+[ ": slen ( s -- n ) length ;"
+  { { "s" "String" } { "n" "Nat" } } { "sequences" }
+  factor>lean-defs ]
+unit-test
+
+[ "def cat (s : List Nat) (t : List Nat) : List Nat := (s ++ t)" ]
+[ ": cat ( s t -- u ) append ;"
+  { { "s" "String" } { "t" "String" } { "u" "String" } }
+  { "sequences" } factor>lean-defs ]
+unit-test
+
+! append's result class follows the first operand (measured).
+[ "def cat2 (s : List Nat) (xs : List Nat) : List Nat := (s ++ xs)" ]
+[ ": cat2 ( s xs -- u ) append ;"
+  { { "s" "String" } { "xs" "List Nat" } { "u" "String" } }
+  { "sequences" } factor>lean-defs ]
+unit-test
+
+[ "def rev (s : List Nat) : List Nat := List.reverse s" ]
+[ ": rev ( s -- t ) reverse ;"
+  { { "s" "String" } { "t" "String" } } { "sequences" }
+  factor>lean-defs ]
+unit-test
+
+[ "def headCh (s : List Nat) : Nat := List.head! s" ]
+[ ": head-ch ( s -- c ) first ;"
+  { { "s" "String" } { "c" "Nat" } } { "sequences" }
+  factor>lean-defs ]
+unit-test
+
+[ "def chAt (s : List Nat) : Nat := List.getD s 2 0" ]
+[ ": ch-at ( s -- c ) 2 swap nth ;"
+  { { "s" "String" } { "c" "Nat" } } { "kernel" "sequences" }
+  factor>lean-defs ]
+unit-test
+
+! map/filter over a string stay String (measured result class).
+[ "def bump (s : List Nat) : List Nat := List.map (fun x => (x + 1)) s" ]
+[ ": bump ( s -- t ) [ 1 + ] map ;"
+  { { "s" "String" } { "t" "String" } } { "sequences" "math" }
+  factor>lean-defs ]
+unit-test
+
+[ "def keepA (s : List Nat) : List Nat := List.filter (fun x => decide ((x = 97))) s" ]
+[ ": keep-a ( s -- t ) [ CHAR: a = ] filter ;"
+  { { "s" "String" } { "t" "String" } } { "sequences" "math" }
+  factor>lean-defs ]
+unit-test
+
+! cons/sort/take-while on a string give List Nat, not String
+! (Factor returns a cons-state / array / slice there, measured).
+[ "def prepend (c : Nat) (s : List Nat) : List Nat := (c :: s)" ]
+[ ": prepend ( c s -- xs ) cons ;"
+  { { "c" "Nat" } { "s" "String" } { "xs" "List Nat" } }
+  { "lists" "sequences" } factor>lean-defs ]
+unit-test
+
+[ "def sortedChars (s : List Nat) : List Nat := List.mergeSort s (fun a b => decide ((a ≤ b)))" ]
+[ ": sorted-chars ( s -- xs ) sort ;"
+  { { "s" "String" } { "xs" "List Nat" } } { "sorting" }
+  factor>lean-defs ]
+unit-test
+
+[ "def aPrefix (s : List Nat) : List Nat := List.takeWhile (fun x => decide ((x = 97))) s" ]
+[ ": a-prefix ( s -- xs ) [ CHAR: a = ] take-while ;"
+  { { "s" "String" } { "xs" "List Nat" } }
+  { "sequences" "sequences.extras" "math" } factor>lean-defs ]
+unit-test
+
+! Sorting strings uses the lexLe dictionary order.
+[ "def sortedWords (ss : List (List Nat)) : List (List Nat) := List.mergeSort ss (lexLe (fun a b => decide ((a ≤ b))))" ]
+[ ": sorted-words ( ss -- ts ) sort ;"
+  { { "ss" "List String" } { "ts" "List String" } } { "sorting" }
+  factor>lean-defs ]
+unit-test
+
+[ "def fields (s : List Nat) : List (List Nat) := splitOn (str \",\") s" ]
+[ ": fields ( s -- pieces ) \",\" split ;"
+  { { "s" "String" } { "pieces" "List String" } } { "splitting" }
+  factor>lean-defs ]
+unit-test
+
+[ "def unfields (pieces : List (List Nat)) : List Nat := joinWith (str \",\") pieces" ]
+[ ": unfields ( pieces -- s ) \",\" join ;"
+  { { "pieces" "List String" } { "s" "String" } } { "splitting" }
+  factor>lean-defs ]
+unit-test
+
+[ "def middle (s : List Nat) : List Nat := List.take ((3 - 1)) (List.drop 1 s)" ]
+[ ": middle ( s -- t ) 1 3 rot subseq ;"
+  { { "s" "String" } { "t" "String" } } { "kernel" "sequences" }
+  factor>lean-defs ]
+unit-test
+
+[ "def shout (s : List Nat) : List Nat := upperAscii s" ]
+[ ": shout ( s -- t ) >upper ;"
+  { { "s" "String" } { "t" "String" } } { "ascii" }
+  factor>lean-defs ]
+unit-test
+
+[ "def whisper (s : List Nat) : List Nat := lowerAscii s" ]
+[ ": whisper ( s -- t ) >lower ;"
+  { { "s" "String" } { "t" "String" } } { "ascii" }
+  factor>lean-defs ]
+unit-test
+
+[ "def upCh (c : Nat) : Nat := upperChar c" ]
+[ ": up-ch ( c -- d ) ch>upper ;"
+  { { "c" "Nat" } { "d" "Nat" } } { "ascii" } factor>lean-defs ]
+unit-test
+
+[ "def fmt (x : Rat) : List Nat := ratToStr x" ]
+[ ": fmt ( x -- s ) number>string ;"
+  { { "x" "Rat" } { "s" "String" } } { "math.parser" }
+  factor>lean-defs ]
+unit-test
+
+[ "def fmtI (m : Int) : List Nat := intToStr m" ]
+[ ": fmt-i ( m -- s ) number>string ;"
+  { { "m" "Int" } { "s" "String" } } { "math.parser" }
+  factor>lean-defs ]
+unit-test
+
+[ "def parse (s : List Nat) : Option Rat := parseRat s" ]
+[ ": parse ( s -- ov ) string>number ;"
+  { { "s" "String" } { "ov" "Option Rat" } } { "math.parser" }
+  factor>lean-defs ]
+unit-test
+
+! index gives Option Nat (Factor gives f on a miss).
+[ "def findA (s : List Nat) : Option Nat := indexOpt 97 s" ]
+[ ": find-a ( s -- ov ) CHAR: a swap index ;"
+  { { "s" "String" } { "ov" "Option Nat" } }
+  { "kernel" "sequences" } factor>lean-defs ]
+unit-test
+
+[ "def hasA (s : List Nat) : Bool := List.contains s 97" ]
+[ ": has-a ( s -- flag ) CHAR: a swap member? ;"
+  { { "s" "String" } { "flag" "Bool" } }
+  { "kernel" "sequences" } factor>lean-defs ]
+unit-test
+
+! Equality on strings; a Prop result adopts a Bool output.
+[ "def isHi (s : List Nat) : Bool := decide ((s = (str \"hi\")))" ]
+[ ": is-hi ( s -- flag ) \"hi\" = ;"
+  { { "s" "String" } { "flag" "Bool" } } { "kernel" "math" }
+  factor>lean-defs ]
+unit-test
+
+! min on strings follows the dictionary order via lexLe.
+[ "def smaller (s : List Nat) (t : List Nat) : List Nat := (if ((lexLe (fun a b => decide ((a ≤ b)))) s t = true) then s else t)" ]
+[ ": smaller ( s t -- u ) min ;"
+  { { "s" "String" } { "t" "String" } { "u" "String" } }
+  { "math.order" } factor>lean-defs ]
+unit-test
+
+! CHAR: literals are integer literals (measured forms include
+! \s, \n, \\, \" and unicode characters); character arithmetic
+! is Nat arithmetic on code points.
+[ "def codeA : Nat := 97" ]
+[ ": code-a ( -- c ) CHAR: a ;"
+  { { "c" "Nat" } } { "kernel" } factor>lean-defs ]
+unit-test
+
+[ "def nextCh (s : List Nat) : Nat := (List.head! s + 1)" ]
+[ ": next-ch ( s -- c ) first 1 + ;"
+  { { "s" "String" } { "c" "Nat" } } { "sequences" "math" }
+  factor>lean-defs ]
+unit-test
+
+[ "def one (c : Nat) : List Nat := [ c ]" ]
+[ ": one ( c -- s ) 1string ;"
+  { { "c" "Nat" } { "s" "String" } } { "strings" }
+  factor>lean-defs ]
+unit-test
+
+[ "def asString (xs : List Nat) : List Nat := xs" ]
+[ ": as-string ( xs -- s ) >string ;"
+  { { "xs" "List Nat" } { "s" "String" } } { "strings" }
+  factor>lean-defs ]
+unit-test
+
+[ "def isStr (s : List Nat) : Bool := true" ]
+[ ": is-str ( s -- flag ) string? ;"
+  { { "s" "String" } { "flag" "Bool" } } { "strings" }
+  factor>lean-defs ]
+unit-test
+
+! Structural recursion on a string argument.
+[ "def revString (s : List Nat) : List Nat :=\n  match s with\n  | [] => (str \"\")\n  | sHead :: s' => (revString s' ++ [ sHead ])" ]
+[ ":: rev-string ( s -- t ) s empty? [ \"\" ] [ s rest rev-string s first 1string append ] if ;"
+  { { "s" "String" } { "t" "String" } }
+  { "kernel" "locals" "sequences" "strings" } factor>lean-defs ]
+unit-test
+
+! A tuple string slot end to end, and an escaped initial: value.
+[ "structure Label where\n  text : List Nat\nderiving Repr, DecidableEq, BEq\n\ndef getText (l : Label) : List Nat := Label.text l\n\ndef mkLabel (s : List Nat) : Label := ⟨ s ⟩" ]
+[ "TUPLE: label { text string } ;\n: get-text ( l -- s ) text>> ;\n: mk-label ( s -- l ) label boa ;"
+  { { "l" "label" } { "s" "String" } }
+  { "kernel" "accessors" } factor>lean-defs ]
+unit-test
+
+[ "structure Cfg where\n  name : List Nat\nderiving Repr, DecidableEq, BEq\n\ndef defaultCfg : Cfg := ⟨ (str \"a\\nb\") ⟩" ]
+[ "TUPLE: cfg { name string initial: \"a\\nb\" } ;\n: default-cfg ( -- c ) cfg new ;"
+  { { "c" "cfg" } } { "kernel" "accessors" } factor>lean-defs ]
+unit-test
+
+[ "def prefix2 (s : List Nat) : List Nat := List.take 2 s" ]
+[ ": prefix2 ( s -- t ) 2 head ;"
+  { { "s" "String" } { "t" "String" } } { "sequences" }
+  factor>lean-defs ]
+unit-test
+
+[ "def pairs (s : List Nat) : List (List Nat) := chunk 2 s" ]
+[ ": pairs ( s -- pieces ) 2 group ;"
+  { { "s" "String" } { "pieces" "List String" } } { "grouping" }
+  factor>lean-defs ]
+unit-test
+
+[ "def flattenPieces (pieces : List (List Nat)) : List Nat := List.flatten pieces" ]
+[ ": flatten-pieces ( pieces -- s ) concat ;"
+  { { "pieces" "List String" } { "s" "String" } } { "sequences" }
+  factor>lean-defs ]
+unit-test
+
+! L2 canonical rendering escapes strings like Lean's #eval.
+[ "\"a\\\"b\\\\c\\nd\"" ] [ "a\"b\\c\nd" (value>string) ] unit-test
+
+! Unsupported string shapes are reported, not translated:
+! ordering comparisons (Factor errors on them), <=>, case
+! conversion and string>number on non-strings, number>string
+! on a string, and append of unrelated types.
+[ ": bad-lt ( s t -- flag ) < ;"
+  { { "s" "String" } { "t" "String" } { "flag" "Bool" } }
+  { "math.order" } factor>lean-defs ] must-fail
+
+[ ": bad-spaceship ( s t -- o ) <=> ;"
+  { { "s" "String" } { "t" "String" } { "o" "Rat" } }
+  { "math.order" } factor>lean-defs ] must-fail
+
+[ ": bad-upper ( x -- y ) >upper ;"
+  { { "x" "Rat" } { "y" "Rat" } }
+  { "ascii" } factor>lean-defs ] must-fail
+
+[ ": bad-parse ( x -- ov ) string>number ;"
+  { { "x" "Rat" } { "ov" "Option Rat" } }
+  { "math.parser" } factor>lean-defs ] must-fail
+
+[ ": bad-fmt ( s -- t ) number>string ;"
+  { { "s" "String" } { "t" "String" } }
+  { "math.parser" } factor>lean-defs ] must-fail
+
+[ ": bad-append ( s xs -- u ) append ;"
+  { { "s" "String" } { "xs" "List Rat" } { "u" "String" } }
+  { "sequences" } factor>lean-defs ] must-fail

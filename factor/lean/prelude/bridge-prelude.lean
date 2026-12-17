@@ -7,7 +7,12 @@
   ceiling/floor/round (Factor `ceiling`/`floor`/`round`), dictionary
   order for lists (Factor `sort` on sequences), a sortedness
   predicate for stating laws, association-list operations (Factor
-  `at`/`key?`/`keys`/...), and `find`.
+  `at`/`key?`/`keys`/...), `find`, and the Stage 7d string model:
+  strings are code-point lists (`List Nat`, type-environment
+  pseudo-type "String"), with `str`/`unstr` boundary conversion,
+  ASCII case conversion, `splitOn`/`joinWith`, `indexOpt`, and
+  exact `number>string`/`string>number` for integers and
+  rationals.
 
   The bridge embeds this file verbatim at the top of every generated
   Lean file, preceded by a comment carrying a hash of its contents,
@@ -29,7 +34,14 @@
   - `at` on a missing key gives `f` in Factor; here `assocAt` gives
     `none`.  With duplicate keys the first entry wins, as in Factor.
   - `find` gives `f f` when nothing matches; here `findOpt` gives
+    `none`.  Likewise `index` gives f on a miss; `indexOpt` gives
     `none`.
+  - Strings are code points: Factor `length`/`head` count code
+    points, characters are integers (`CHAR: a` is 97), `split`
+    keeps empty pieces and splits on a set of separators,
+    `>upper`/`>lower` change ASCII letters only (é, ß, digits
+    unchanged), and `number>string` prints rationals as mixed
+    fractions (3/2 -> "1+1/2", -3/2 -> "-1-1/2").
 -/
 
 /-! ## chunk (Factor `group`) -/
@@ -479,6 +491,344 @@ theorem findOpt_pred {α : Type} {p : α → Bool} :
                 obtain ⟨-, rfl⟩ := h
                 exact findOpt_pred h'
 
+/-! ## Strings (Stage 7d): List Nat model -/
+
+/-- A string literal as a code-point list. -/
+def str (s : String) : List Nat := s.toList.map Char.toNat
+
+/-- Code points back to a Lean string (boundary conversion).
+    Lossy for code points that are not Unicode scalar values
+    (surrogates, above U+10FFFF), which Factor strings can hold
+    but Lean strings cannot: `Char.ofNat` maps those to '\x00'. -/
+def unstr (s : List Nat) : String := String.ofList (s.map Char.ofNat)
+
+theorem str_length (s : String) : (str s).length = s.length := by
+  simp [str, String.length_toList]
+
+theorem unstr_str (s : String) : unstr (str s) = s := by
+  have h : (Char.ofNat ∘ Char.toNat) = id := funext Char.ofNat_toNat
+  simp [unstr, str, List.map_map, h]
+
+theorem str_append (a b : String) : str (a ++ b) = str a ++ str b := by
+  simp [str, String.toList_append, List.map_append]
+
+/-- ASCII upper-case of one code point (Factor `ch>upper`:
+    only a-z change; measured é/ß/digits unchanged). -/
+def upperChar (c : Nat) : Nat :=
+  if 97 ≤ c ∧ c ≤ 122 then c - 32 else c
+
+/-- ASCII lower-case of one code point (Factor `ch>lower`). -/
+def lowerChar (c : Nat) : Nat :=
+  if 65 ≤ c ∧ c ≤ 90 then c + 32 else c
+
+/-- Factor `>upper` on the code-point model. -/
+def upperAscii (s : List Nat) : List Nat := s.map upperChar
+
+/-- Factor `>lower` on the code-point model. -/
+def lowerAscii (s : List Nat) : List Nat := s.map lowerChar
+
+theorem upperChar_idem (c : Nat) : upperChar (upperChar c) = upperChar c := by
+  unfold upperChar
+  by_cases h : 97 ≤ c ∧ c ≤ 122
+  · have h2 : ¬ (97 ≤ c - 32 ∧ c - 32 ≤ 122) := by omega
+    simp [h] <;> omega
+  · simp [h]
+
+theorem lowerChar_idem (c : Nat) : lowerChar (lowerChar c) = lowerChar c := by
+  unfold lowerChar
+  by_cases h : 65 ≤ c ∧ c ≤ 90
+  · have h2 : ¬ (65 ≤ c + 32 ∧ c + 32 ≤ 90) := by omega
+    simp [h] <;> omega
+  · simp [h]
+
+theorem lowerChar_upperChar (c : Nat) :
+    lowerChar (upperChar c) = lowerChar c := by
+  unfold upperChar lowerChar
+  by_cases h1 : 97 ≤ c ∧ c ≤ 122
+  · have h2 : ¬ (65 ≤ c ∧ c ≤ 90) := by omega
+    have h3 : 65 ≤ c - 32 ∧ c - 32 ≤ 90 := by omega
+    simp [h1, h2, h3] <;> omega
+  · simp [h1]
+
+theorem upperChar_lowerChar (c : Nat) :
+    upperChar (lowerChar c) = upperChar c := by
+  unfold upperChar lowerChar
+  by_cases h1 : 65 ≤ c ∧ c ≤ 90
+  · have h2 : ¬ (97 ≤ c ∧ c ≤ 122) := by omega
+    have h3 : 97 ≤ c + 32 ∧ c + 32 ≤ 122 := by omega
+    simp [h1, h2, h3]
+  · simp [h1]
+
+theorem upperAscii_idem (s : List Nat) :
+    upperAscii (upperAscii s) = upperAscii s := by
+  simp [upperAscii, List.map_map, upperChar_idem]
+
+theorem lowerAscii_idem (s : List Nat) :
+    lowerAscii (lowerAscii s) = lowerAscii s := by
+  simp [lowerAscii, List.map_map, lowerChar_idem]
+
+theorem lowerAscii_upperAscii (s : List Nat) :
+    lowerAscii (upperAscii s) = lowerAscii s := by
+  simp [upperAscii, lowerAscii, List.map_map, lowerChar_upperChar]
+
+theorem upperAscii_length (s : List Nat) :
+    (upperAscii s).length = s.length := List.length_map _
+
+/-! ## split / join (Factor `split` / `join`) -/
+
+/-- Split on any element of the separator set, keeping empty
+    pieces (Factor `split`, measured: "a,,b" on "," gives
+    ["a", "", "b"], ",a," gives ["", "a", ""], "" gives [""],
+    an empty separator set gives the whole input as one piece).
+    Generic over the element type, as Factor's `split` is. -/
+def splitOn {α : Type} [BEq α] (seps : List α) : List α → List (List α)
+  | [] => [[]]
+  | c :: cs =>
+      if seps.contains c then [] :: splitOn seps cs
+      else match splitOn seps cs with
+        | [] => [[c]]
+        | p :: ps => (c :: p) :: ps
+
+theorem splitOn_ne_nil {α : Type} [BEq α] (seps : List α) :
+    ∀ s : List α, splitOn seps s ≠ []
+  | [] => by simp [splitOn]
+  | c :: cs => by
+      simp only [splitOn]
+      by_cases h : seps.contains c <;> simp [h]
+      cases splitOn seps cs with
+      | nil => simp
+      | cons p ps => simp
+
+/-- No piece of a split contains a separator. -/
+theorem splitOn_no_sep {α : Type} [BEq α] (seps : List α) :
+    ∀ (s : List α) (p : List α), p ∈ splitOn seps s →
+      ∀ c ∈ p, seps.contains c = false
+  | [], p, hp => by
+      simp only [splitOn, List.mem_cons, List.not_mem_nil,
+        or_false] at hp
+      subst hp
+      simp
+  | c :: cs, p, hp => by
+      simp only [splitOn] at hp
+      by_cases h : seps.contains c
+      · simp only [h, ite_true, List.mem_cons] at hp
+        cases hp with
+        | inl hp => subst hp; simp
+        | inr hp => exact splitOn_no_sep seps cs p hp
+      · simp only [h] at hp
+        cases hsp : splitOn seps cs with
+        | nil => exact absurd hsp (splitOn_ne_nil seps cs)
+        | cons q qs =>
+            simp only [hsp] at hp
+            cases hp with
+            | head =>
+                intro x hx
+                cases hx with
+                | head =>
+                    exact Bool.eq_false_iff.mpr (by simpa using h)
+                | tail _ hx =>
+                    exact splitOn_no_sep seps cs q
+                      (by simp [hsp]) x hx
+            | tail _ hp =>
+                exact splitOn_no_sep seps cs p (by rw [hsp]; exact List.Mem.tail q hp)
+
+/-- Join pieces with a glue sequence (Factor `join`). -/
+def joinWith {α : Type} (glue : List α) : List (List α) → List α
+  | [] => []
+  | [p] => p
+  | p :: q :: ps => p ++ glue ++ joinWith glue (q :: ps)
+
+theorem joinWith_nil {α : Type} (glue : List α) :
+    joinWith glue ([] : List (List α)) = [] := rfl
+
+theorem joinWith_singleton {α : Type} (glue p : List α) :
+    joinWith glue [p] = p := rfl
+
+theorem joinWith_cons_cons {α : Type} (glue p q : List α)
+    (ps : List (List α)) :
+    joinWith glue (p :: q :: ps)
+      = p ++ glue ++ joinWith glue (q :: ps) := rfl
+
+/-- Splitting on a single separator and joining with it
+    recovers the original sequence: the roundtrip that makes
+    `split`/`join` usable in verified code.  (For a separator
+    set with several elements, or a longer glue, the roundtrip
+    does not hold in Factor either.) -/
+theorem joinWith_splitOn_singleton {α : Type} [BEq α] [LawfulBEq α]
+    (c : α) : ∀ s : List α, joinWith [c] (splitOn [c] s) = s
+  | [] => rfl
+  | a :: cs => by
+      have ih := joinWith_splitOn_singleton c cs
+      by_cases h : a = c
+      · rw [h]
+        have hcont : ([c] : List α).contains c = true := by simp
+        simp only [splitOn, ite_eq_left hcont]
+        cases hsp : splitOn [c] cs with
+        | nil => exact absurd hsp (splitOn_ne_nil [c] cs)
+        | cons p ps =>
+            cases ps with
+            | nil =>
+                rw [joinWith_cons_cons, joinWith_singleton]
+                rw [hsp, joinWith_singleton] at ih
+                simp [ih]
+            | cons q qs =>
+                rw [joinWith_cons_cons]
+                rw [hsp] at ih
+                simp only [List.nil_append, List.singleton_append]
+                simp [ih]
+      · have hcont : ¬ ([c] : List α).contains a = true := by
+          simp [h]
+        simp only [splitOn, ite_eq_right hcont]
+        cases hsp : splitOn [c] cs with
+        | nil => exact absurd hsp (splitOn_ne_nil [c] cs)
+        | cons p ps =>
+            cases ps with
+            | nil =>
+                rw [joinWith_singleton]
+                rw [hsp, joinWith_singleton] at ih
+                simp [ih]
+            | cons q qs =>
+                rw [joinWith_cons_cons]
+                rw [hsp, joinWith_cons_cons] at ih
+                simp [ih]
+
+/-! ## index (Factor `index`, f on a miss) -/
+
+/-- Index of the first occurrence, `none` when absent
+    (Factor `index` gives f on a miss). -/
+def indexOpt {α : Type} [BEq α] (a : α) : List α → Option Nat
+  | [] => none
+  | x :: xs =>
+      if x == a then some 0
+      else (indexOpt a xs).map (· + 1)
+
+/-- A found index really points at the element. -/
+theorem indexOpt_getElem? {α : Type} [BEq α] [LawfulBEq α] {a : α} :
+    ∀ {s : List α} {i : Nat}, indexOpt a s = some i → s[i]? = some a
+  | [], _, h => by simp [indexOpt] at h
+  | x :: xs, i, h => by
+      simp only [indexOpt] at h
+      cases hx : x == a with
+      | true =>
+          simp [hx] at h
+          subst h
+          have hxa : x = a := LawfulBEq.eq_of_beq hx
+          simp [hxa]
+      | false =>
+          cases hi : indexOpt a xs with
+          | none => simp [hx, hi] at h
+          | some j =>
+              simp [hx, hi] at h
+              subst h
+              have := indexOpt_getElem? hi
+              simp [List.getElem?_cons_succ, this]
+
+/-! ## number>string / string>number (exact subset)
+
+    Factor `number>string` prints integers in decimal and
+    rationals in mixed-fraction form (measured: 3/2 -> "1+1/2",
+    -3/2 -> "-1-1/2", 1/2 -> "1/2", -1/2 -> "-1/2").
+    Factor `string>number` parses those forms (and plain
+    n/d), giving f on invalid input; it also parses decimals
+    and exponents to floats and 0x/0b/underscore forms, which
+    are outside the bridge's exact model: `parseRat` gives
+    `none` there (documented divergence, see lean-docs). -/
+
+/-- Decimal digits of a natural (Factor `number>string`). -/
+def natToStr (n : Nat) : List Nat :=
+  if n < 10 then [48 + n]
+  else natToStr (n / 10) ++ [48 + n % 10]
+termination_by n
+decreasing_by omega
+
+/-- Decimal form of an integer. -/
+def intToStr (n : Int) : List Nat :=
+  if n < 0 then 45 :: natToStr n.natAbs else natToStr n.natAbs
+
+/-- Factor's mixed-fraction form of a rational. -/
+def ratToStr (r : Rat) : List Nat :=
+  if r.den = 1 then intToStr r.num
+  else if r.num.natAbs < r.den then
+    intToStr r.num ++ str "/" ++ natToStr r.den
+  else
+    (if r.num < 0 then str "-" else [])
+      ++ natToStr (r.num.natAbs / r.den)
+      ++ (if r.num < 0 then str "-" else str "+")
+      ++ natToStr (r.num.natAbs % r.den)
+      ++ str "/" ++ natToStr r.den
+
+private def parseNatAux (acc : Nat) : List Nat → Option Nat
+  | [] => some acc
+  | c :: cs =>
+      if 48 ≤ c ∧ c ≤ 57 then parseNatAux (acc * 10 + (c - 48)) cs
+      else none
+
+/-- A nonempty string of decimal digits. -/
+def parseNat : List Nat → Option Nat
+  | [] => none
+  | c :: cs => parseNatAux 0 (c :: cs)
+
+/-- An optionally signed decimal integer (`+42` parses in
+    Factor, measured). -/
+def parseInt : List Nat → Option Int
+  | 43 :: cs => (parseNat cs).map Int.ofNat
+  | 45 :: cs => (parseNat cs).map (fun n => -(n : Int))
+  | cs => (parseNat cs).map Int.ofNat
+
+/-- The whole-number part of a mixed fraction: `1+1` or
+    `-1-1` (the separator sign matches the overall sign;
+    `1-1` and `-1+1` are f in Factor, measured), or a plain
+    signed integer.  Returns the signed whole part and the
+    unsigned remainder numerator, if any. -/
+private def parseMixedWhole : List Nat → Option (Int × Option Nat)
+  | 45 :: cs =>
+      match splitOn [45] cs with
+      | [w] => (parseNat w).map (fun n => (-(n : Int), none))
+      | [w, r] =>
+          match parseNat w, parseNat r with
+          | some wn, some rn => some (-(wn : Int), some rn)
+          | _, _ => none
+      | _ => none
+  | 43 :: cs =>
+      match splitOn [43] cs with
+      | [w] => (parseNat w).map (fun n => ((n : Int), none))
+      | [w, r] =>
+          match parseNat w, parseNat r with
+          | some wn, some rn => some ((wn : Int), some rn)
+          | _, _ => none
+      | _ => none
+  | cs =>
+      match splitOn [43] cs with
+      | [w] => (parseNat w).map (fun n => ((n : Int), none))
+      | [w, r] =>
+          match parseNat w, parseNat r with
+          | some wn, some rn => some ((wn : Int), some rn)
+          | _, _ => none
+      | _ => none
+
+/-- Parse an integer, a plain fraction n/d, or a mixed
+    fraction, exactly; `none` for anything else (Factor
+    `string>number` gives f there, except for the float and
+    radix forms noted above, which are out of model). -/
+def parseRat (s : List Nat) : Option Rat :=
+  match splitOn [47] s with
+  | [whole] => (parseInt whole).map (fun n => (n : Rat))
+  | [whole, den] =>
+      match parseMixedWhole whole, parseNat den with
+      | some (w, none), some d =>
+          if d = 0 then none else some ((w : Rat) / d)
+      | some (w, some r), some d =>
+          if d = 0 then none
+          else if w < 0 then some ((w : Rat) - (r : Rat) / d)
+          else some ((w : Rat) + (r : Rat) / d)
+      | _, _ => none
+  | _ => none
+
+theorem parseRat_invalid : parseRat (str "abc") = none := rfl
+
+theorem parseRat_decimal_out_of_model :
+    parseRat (str "1.5") = none := rfl
+
 /-! ## Axiom audit (CI requires these lines, with no sorryAx) -/
 
 #print axioms flatten_chunk
@@ -492,3 +842,10 @@ theorem findOpt_pred {α : Type} {p : α → Bool} :
 #print axioms lexLe_nat_total
 #print axioms assocKeys_length
 #print axioms findOpt_pred
+#print axioms str_length
+#print axioms unstr_str
+#print axioms upperAscii_idem
+#print axioms lowerAscii_upperAscii
+#print axioms splitOn_no_sep
+#print axioms joinWith_splitOn_singleton
+#print axioms indexOpt_getElem?
