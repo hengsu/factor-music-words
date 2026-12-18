@@ -28,8 +28,9 @@
 ! clears and reloads, so declarations removed from a file do
 ! not linger there.
 USING: accessors arrays assocs continuations effects.parser
-io.pathnames kernel lexer locals math namespaces parser quotations
-sequences sets splitting strings vectors vocabs.parser words ;
+io.pathnames kernel lexer locals locals.parser math namespaces
+parser quotations sequences sets splitting strings vectors
+vocabs.parser words ;
 IN: factor.lean.decl
 
 ! Registry: vocabulary name -> record assoc with keys "types"
@@ -183,24 +184,24 @@ SYNTAX: LAWS: (declare-laws) ;
 SYNTAX: CASES: (declare-cases) ;
 SYNTAX: LEAN-PRELUDE-FILE: (declare-prelude-file) ;
 
-! ---------- Route B: V: defining word (design §12.4) ----------
-! V: has the syntax of : and defines the word the same way
-! (effects.parser (:) then define-declared, mirroring Factor's
-! own :), and additionally captures the exact source text
-! from the lexer into the word property "lean-source"
-! (normalised to start with :), the definition-time search
-! vocabularies into "lean-vocabs", and resets the attached
-! laws/cases ("lean-laws" / "lean-cases") on redefinition.
-! LAW: / CASE: after a V: definition attach one spec/case
-! assoc (the existing formats) to that word, replacing by
-! "name" on repetition.  Plain definitions only: a :: locals
-! word is verified through Route A (verify-factor-vocab),
-! whose translator reads the file.
+! ---------- Route B: V: / V:: defining words (design §12.4) ----------
+! V: has the syntax of : and V:: the syntax of ::; each
+! defines the word the same way (effects.parser (:) /
+! locals.parser (::), then define-declared, mirroring
+! Factor's own : and ::), and additionally captures the
+! exact source text from the lexer into the word property
+! "lean-source" (normalised to start with : or ::), the
+! definition-time search vocabularies into "lean-vocabs",
+! and resets the attached laws/cases ("lean-laws" /
+! "lean-cases") on redefinition.
+! LAW: / CASE: after a V: or V:: definition attach one
+! spec/case assoc (the existing formats) to that word,
+! replacing by "name" on repetition.
 !
 ! Auto-verify on definition is opt-in: set lean-auto-verify
 ! true and it runs the hook factor.lean installs
 ! (lean-verify-hook, a quotation ( word -- report )) after
-! each V: definition, storing the report in the word
+! each V: / V:: definition, storing the report in the word
 ! property "lean-report".  Default off: a Lean invocation
 ! takes seconds and laws are usually written after the
 ! definition, so definition-time verification would mostly
@@ -233,14 +234,19 @@ lean-verify-hook [ f ] initialize
     manifest get search-vocabs>>
     [ dup string? [ ] [ name>> ] if ] map ;
 
-:: (define-verified) ( -- )
+! parse is (:) or (::), both ( -- word def effect );
+! prefix is the defining token as written ("V:" / "V::")
+! and normalised its plain form (":" / "::").
+:: (define-verified) ( parse prefix normalised -- )
     lexer get parsing-words>> last :> pw
     pw line>> 1 - :> start-line
-    pw column>> 2 - :> start-col
-    (:) :> effect :> def :> word
+    pw column>> prefix length - :> start-col
+    parse call( -- word def effect ) :> effect :> def :> word
     word def effect define-declared
     start-line start-col (extract-source) :> raw
-    raw "V:" head? [ ":" raw 2 tail append ] [ raw ] if :> source
+    raw prefix head?
+    [ normalised raw prefix length tail append ] [ raw ] if
+    :> source
     word source "lean-source" set-word-prop
     word (search-vocab-names) "lean-vocabs" set-word-prop
     word V{ } clone "lean-laws" set-word-prop
@@ -262,7 +268,7 @@ lean-verify-hook [ f ] initialize
         entry suffix >vector :> entries
         word entries key set-word-prop
     ] [
-        form " declaration: previous word was not defined with V:"
+        form " declaration: previous word was not defined with V: or V::"
         append throw
     ] if ;
 
@@ -278,6 +284,7 @@ lean-verify-hook [ f ] initialize
 
 PRIVATE>
 
-SYNTAX: V: (define-verified) ;
+SYNTAX: V: [ (:) ] "V:" ":" (define-verified) ;
+SYNTAX: V:: [ (::) ] "V::" "::" (define-verified) ;
 SYNTAX: LAW: (declare-law) ;
 SYNTAX: CASE: (declare-case) ;

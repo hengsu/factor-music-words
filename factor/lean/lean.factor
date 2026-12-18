@@ -81,16 +81,25 @@
 ! exponent and radix forms, which Factor parses to floats or
 ! via other bases, are out of model and parseRat gives none
 ! there.  Factor's <, <=, > and >= error on strings (measured
-! no-math-method; only <=> orders them, and its order symbols
-! are not modelled), so those comparisons on String/List types
-! are reported, while equality and min/max (via lexLe) work.
+! no-math-method; only <=> orders them), so those comparisons
+! on String/List types are reported, while equality, min/max
+! (via lexLe) and <=> itself work.
+!
+! Follow-up (2026-12-18): ordering symbols.  <=> and the
+! +lt+/+eq+/+gt+ literals are modelled as Lean Ordering via
+! prelude ordOfLe over the same comparator table sort uses;
+! sort-with/inv-sort-with take a comparator quotation
+! ( a b -- <=> ) and sort by prelude leOfCompare ("not
+! greater"), preserving Factor's measured stability.  Bool is
+! not orderable in Factor (f t <=> and sorting booleans error,
+! measured), so Bool ordering is reported, not modelled.
 USING: accessors arrays ascii assocs classes.tuple combinators compiler.units
 continuations effects factor.lean.decl hashtables io io.encodings.utf8 io.files
 io.files.info io.files.temp io.launcher io.pathnames io.pipes kernel locals math
 math.bitwise math.functions math.order math.parser namespaces parser prettyprint
 quotations sequences sequences.extras sequences.generalizations sets
 splitting strings vectors
-vocabs vocabs.loader vocabs.parser words ;
+vocabs vocabs.loader vocabs.parser words words.symbol ;
 IN: factor.lean
 
 <PRIVATE
@@ -981,6 +990,7 @@ DEFER: (pair-type?)
     type {
         { "Note" [ "⟨1, 1⟩" ] }
         { "Bool" [ "false" ] }
+        { "Ordering" [ "Ordering.eq" ] }
         { "Phrase" [ "[]" ] }
         { "String" [ "[]" ] }
         { "Nat" [ "0" ] }
@@ -1601,16 +1611,17 @@ DEFER: (exec-word)
     folded [ folded "Bool" lit-expr (push!) ] [
         ! Factor's <, <=, > and >= error on strings and other
         ! sequences (measured no-math-method; only <=> orders
-        ! them, and its order symbols are not modelled), so
-        ! those comparisons are reported, not translated to
-        ! lexLe.  Equality works, and a String is never equal
-        ! to a List Nat in Factor (measured), which folds.
+        ! them), and on order symbols themselves (measured:
+        ! +lt+ +eq+ < errors), so those comparisons are
+        ! reported, not translated to lexLe or Lean <.  Equality
+        ! works, and a String is never equal to a List Nat in
+        ! Factor (measured), which folds.
         lean-op { "<" "≤" ">" "≥" } member?
-        a (etype) { "String" "Phrase" } member?
+        a (etype) { "String" "Phrase" "Ordering" } member?
         a (etype) "List " head? or and [
             "untranslatable: ordering comparison on "
             a (etype) append
-            " (Factor's <, <=, > and >= error on sequences; <=> is not modelled -- use sort, sort-by, min or max for dictionary order)"
+            " (Factor's <, <=, > and >= error on sequences and order symbols; use <=> for dictionary order)"
             append throw
         ] when
         lean-op { "=" "≠" } member?
@@ -2058,13 +2069,14 @@ DEFER: (exec-word)
     "List " seq (etype) append (normalize-type) app-expr (push!) ;
 
 ! The comparator table: element type -> Bool-valued ≤ expression.
-! Numeric/Bool use decide (≤); strings (List Nat model), lists
+! Numeric types use decide (≤); strings (List Nat model), lists
 ! and Phrase use prelude lexLe recursively, which is Factor's
 ! <=> dictionary order (measured, including the prefix case).
-! Anything else (Note, pairs, Option) has no order here and is
-! reported.
+! Bool is NOT orderable: Factor errors on f t <=> and on sorting
+! booleans (measured), so Bool is reported like Note, pairs and
+! Option, which likewise have no order here.
 :: (comparator) ( tr type -- tr expr )
-    type { "Rat" "Nat" "Int" "Bool" } member? [
+    type { "Rat" "Nat" "Int" } member? [
         tr "a" (fresh-name) :> an "b" (fresh-name) :> bn
         an type var-expr bn type var-expr "≤" "Prop" binop-expr
         1array "decide" "Bool" app-expr :> body
@@ -2111,6 +2123,55 @@ DEFER: (exec-word)
     :> cmp2
     { seq cmp2 } "List.mergeSort" seq (seq-result-type)
     app-expr (push!) ;
+
+:: (exec-compare) ( tr -- tr )
+    ! <=> ( a b -- +lt+/+eq+/+gt+ ) -> prelude ordOfLe over the
+    ! same comparator table sort uses, so <=> and sort agree.
+    ! The result type is Lean Ordering, the honest model of
+    ! Factor's order symbols; +lt+/+eq+/+gt+ literals below push
+    ! Ordering.lt/.eq/.gt, so <=> +lt+ = works as in Factor.
+    tr (pop!) :> b (pop!) :> a
+    a b (unify-numeric) :> t :> b2 :> a2
+    a2 (etype) b2 (etype) = [
+        a2 (etype) (comparator) :> cmp
+        { cmp a2 b2 } "ordOfLe" "Ordering" app-expr (push!)
+    ] [
+        "comparison <=> of different types: " a2 (etype) append
+        " and " append b2 (etype) append throw
+    ] if ;
+
+:: (exec-ord-lit) ( tr name -- tr )
+    ! +lt+ / +eq+ / +gt+ as values -> Ordering.lt / .eq / .gt
+    tr name "Ordering" lit-expr (push!) ;
+
+:: (exec-sort-with) ( tr inv? -- tr )
+    ! sort-with / inv-sort-with ( seq quot -- sorted ), quot
+    ! ( a b -- <=> ): the comparator lambda returns Ordering,
+    ! and prelude leOfCompare derives the ≤ List.mergeSort
+    ! needs ("not greater"), which keeps equal elements in
+    ! their original order -- Factor's sort-with/inv-sort-with
+    ! are stable (measured, including duplicate keys).
+    ! inv-sort-with flips the comparator's arguments.
+    tr (pop!) :> q (pop!) :> seq
+    seq (etype) (elem-type) :> etype
+    "a" (fresh-name) :> an "b" (fresh-name) :> bn
+    q an etype 2array bn etype 2array 2array (quot>lambda) :> cmplam
+    cmplam (etype) "Ordering" = [
+        inv? [
+            "a" (fresh-name) :> an2 "b" (fresh-name) :> bn2
+            bn2 etype var-expr :> bv an2 etype var-expr :> av
+            { bv av } "(" cmplam (render) ")" 3append "Ordering"
+            app-expr :> body
+            an2 etype 2array bn2 etype 2array 2array body "Ordering"
+            lam-expr
+        ] [ cmplam ] if :> cmp2
+        { cmp2 } "leOfCompare" "Bool" app-expr :> le
+        { seq le } "List.mergeSort" seq (seq-result-type)
+        app-expr (push!)
+    ] [
+        "sort-with comparator must return an order symbol "
+        "(+lt+/+eq+/+gt+), got " append cmplam (etype) append throw
+    ] if ;
 
 :: (exec-find) ( tr -- tr )
     ! find ( seq quot -- i elt/f ): modelled honestly as two
@@ -2510,6 +2571,12 @@ DEFER: (exec-word)
         { "sort" [ f (exec-sort) ] }
         { "inv-sort" [ t (exec-sort) ] }
         { "sort-by" [ (exec-sort-by) ] }
+        { "sort-with" [ f (exec-sort-with) ] }
+        { "inv-sort-with" [ t (exec-sort-with) ] }
+        { "<=>" [ (exec-compare) ] }
+        { "+lt+" [ "Ordering.lt" (exec-ord-lit) ] }
+        { "+eq+" [ "Ordering.eq" (exec-ord-lit) ] }
+        { "+gt+" [ "Ordering.gt" (exec-ord-lit) ] }
         { "find" [ (exec-find) ] }
         { "at" [ (exec-at) ] }
         { "at*" [ (exec-at*) ] }
@@ -2548,16 +2615,12 @@ DEFER: (exec-word)
     H{
         { "set-nth"
           "untranslatable: set-nth mutates its sequence in place and leaves no value; a value translation cannot model the aliasing (Stage 7a deferral)" }
-        { "sort-with"
-          "untranslatable: sort-with needs an ordering-symbol model (+lt+/+eq+/+gt+), deferred in Stage 7a" }
         { "natural-sort"
           "untranslatable: natural-sort is outside the Stage 7a sort scope" }
         { "sort-keys"
           "untranslatable: sort-keys is deferred in Stage 7a (assoc stage)" }
         { "sort-values"
           "untranslatable: sort-values is deferred in Stage 7a (assoc stage)" }
-        { "<=>"
-          "untranslatable: <=> returns an order symbol (+lt+/+eq+/+gt+), which the bridge does not model; sort/sort-by/min/max on strings use the lexLe dictionary order instead (Stage 7d)" }
     } ;
 
 :: (exec-word-dispatch) ( tr name -- tr )
@@ -2966,6 +3029,16 @@ DEFER: (strip-bridge-prelude)
     value {
         { [ dup number? ] [ drop value (rat>string) ] }
         { [ dup boolean? ] [ "true" "false" ? ] }
+        { [ dup symbol? ] [ drop
+            ! Order symbols render as their Lean Ordering form,
+            ! matching the Lean #eval atom.
+            value name>> {
+                { "+lt+" [ "Ordering.lt" ] }
+                { "+eq+" [ "Ordering.eq" ] }
+                { "+gt+" [ "Ordering.gt" ] }
+                [ drop "cannot render this symbol for a diff test"
+                  throw ]
+            } case ] }
         { [ dup string? ] [ drop
             "\"" value >array [ (escape-char-text) ] map concat
             "\"" 3append ] }
@@ -3274,7 +3347,7 @@ TUPLE: def-splitter defs current ;
 :: (split-step) ( sp line -- sp )
     line [ blank? ] trim :> t
     t ": " head? t ":: " head? or t "V: " head? or
-    t "TUPLE: " head? or t "C: " head? or [
+    t "V:: " head? or t "TUPLE: " head? or t "C: " head? or [
         sp current>> [ sp defs>> push ] when*
         sp V{ } clone >>current drop
     ] when
@@ -3287,15 +3360,21 @@ TUPLE: def-splitter defs current ;
     ] when*
     sp ;
 
-! A V: definition (Stage 6 Route B) translates as the plain
-! definition it defines; normalise the prefix away.
+! A V: / V:: definition (Stage 6 Route B) translates as
+! the plain definition it defines; normalise the prefix
+! away.
 :: (normalize-def) ( text -- text' )
     text string-lines :> lines
     lines first [ blank? ] trim :> first-line
-    first-line "V: " head? [
-        lines rest ":" first-line 2 tail append prefix
+    first-line "V:: " head? [
+        lines rest "::" first-line 3 tail append prefix
         "\n" join
-    ] [ text ] if ;
+    ] [
+        first-line "V: " head? [
+            lines rest ":" first-line 2 tail append prefix
+            "\n" join
+        ] [ text ] if
+    ] if ;
 
 :: (split-definitions) ( text -- defs )
     def-splitter new V{ } clone >>defs f >>current :> sp
@@ -3408,7 +3487,10 @@ TUPLE: def-splitter defs current ;
 ! word named in "unsupported" when the error names one, never
 ! mistranslated and never thrown past the caller.  Load errors
 ! in the source files themselves still propagate: those are
-! Factor errors to fix, not verification results.
+! Factor errors to fix, not verification results.  Project
+! vocabulary dependencies are pulled in (see the
+! cross-vocabulary pull-in comment below) and listed in the
+! report's "dependencies" key.
 
 :: (error>string) ( error -- string )
     error string? [ error ] [ error unparse ] if ;
@@ -3434,13 +3516,7 @@ TUPLE: def-splitter defs current ;
     [ declared ] if
     [ absolute-path ] map members ;
 
-:: (reload-vocab-files) ( vocab-name paths -- )
-    paths empty? [
-        vocab-name clear-lean-declarations
-        paths [ run-file ] each
-    ] unless ;
-
-:: (declared-prelude) ( record -- prelude )
+:: (declared-prelude-path) ( record -- path/f )
     record [ record "prelude-file" of ] [ f ] if :> file
     file [
         record "prelude-dir" of :> dir
@@ -3450,8 +3526,12 @@ TUPLE: def-splitter defs current ;
         [ "declared Lean prelude file not found: " file append
           " (looked in: " append candidates ", " join append
           ")" append throw ] unless*
-        utf8 file-contents
-    ] [ "" ] if ;
+        absolute-path
+    ] [ f ] if ;
+
+:: (declared-prelude) ( record -- prelude )
+    record (declared-prelude-path)
+    [ utf8 file-contents ] [ "" ] if* ;
 
 :: (record-types) ( record -- types )
     record [ record "types" of >alist ] [ { } ] if ;
@@ -3461,6 +3541,161 @@ TUPLE: def-splitter defs current ;
 
 :: (record-cases) ( record -- cases )
     record [ record "cases" of ] [ { } ] if ;
+
+! Cross-vocabulary pull-in: verify-factor-vocab and
+! verify-word follow USING:/USE: from the target
+! vocabulary's files to other project vocabularies --
+! those whose source path is a plain file path, not a
+! resource: path under Factor's own core/basis/extra/work
+! roots (measured: vocab-source-path gives resource: paths
+! for Factor's vocabularies and absolute paths for project
+! ones).  The bridge's own vocabularies are never pulled
+! in: their words are the translator, not translation
+! input.  Dependency files are translated in dependency
+! order (post-order DFS; a visited set makes cycles
+! terminate, with cycle members in discovery order -- a
+! genuine mutual dependency then fails L0 honestly, since
+! Lean definitions must precede use).  Type environments,
+! declared preludes, laws and cases merge across the
+! closure: a slot declared with different types in two
+! vocabularies, or a law/case name declared with different
+! content, is a reported conflict, never silently
+! resolved; identical redeclarations merge.  Dependency
+! laws and cases are verified along with the target's, so
+! the whole closure is checked.  Qualified vocab:word
+! references without a USING:/USE: are not followed.
+
+TUPLE: closure-walk visited order ;
+
+: (normalize-vocab) ( name -- name' )
+    ".private" ?tail drop ;
+
+: (bridge-vocab?) ( name -- ? )
+    { "factor.lean" "factor.lean.decl" } member? ;
+
+:: (project-vocab-path) ( name -- path/f )
+    name (normalize-vocab) :> name
+    name (bridge-vocab?) [ f ] [
+        name vocab-source-path dup [
+            dup "resource:" head? [ drop f ] when
+        ] when
+    ] if ;
+
+:: (file-using-vocabs) ( path -- names )
+    path utf8 file-contents :> text
+    text (using-vocabs) :> names
+    text string-lines [ [ blank? ] trim ] map
+    [ "USE: " head? ] filter
+    [ " " split harvest dup length 2 >=
+      [ second ] [ drop f ] if ] map harvest
+    names append members ;
+
+:: (closure-visit) ( walk name -- walk )
+    name (normalize-vocab) :> name
+    name walk visited>> member? [ walk ] [
+        name walk visited>> push
+        name name lean-declaration-record (vocab-source-files)
+        [ "resource:" head? not ] filter
+        [ file-exists? ] filter
+        [ (file-using-vocabs) ] map concat members
+        [ (project-vocab-path) ] filter
+        [ walk swap (closure-visit) drop ] each
+        name walk order>> push
+        walk
+    ] if ;
+
+:: (vocab-closure) ( vocab-name -- names )
+    closure-walk new V{ } clone >>visited V{ } clone >>order
+    vocab-name (closure-visit) order>> >array ;
+
+:: (closure-paths) ( names -- paths )
+    names [
+        dup lean-declaration-record (vocab-source-files)
+    ] map concat
+    [ "resource:" head? not ] filter members ;
+
+:: (reload-closure) ( names paths -- )
+    paths empty? [
+        names [ clear-lean-declarations ] each
+        paths [ run-file ] each
+    ] unless ;
+
+:: (merge-types) ( names -- types )
+    H{ } clone :> merged
+    H{ } clone :> origins
+    names [ :> name
+        name lean-declaration-record (record-types) [ :> pair
+            pair first :> slot
+            pair second :> type
+            slot merged at :> existing
+            existing [
+                existing type = [
+                    "conflicting Lean type for slot \"" slot append
+                    "\": " append existing append
+                    " (vocabulary " append
+                    slot origins at append ") vs " append
+                    type append " (vocabulary " append
+                    name append ")" append throw
+                ] unless
+            ] [
+                type slot merged set-at
+                name slot origins set-at
+            ] if
+        ] each
+    ] each
+    merged >alist ;
+
+:: (merge-named-decls) ( names key -- entries )
+    V{ } clone :> merged
+    H{ } clone :> origins
+    names [ :> name
+        name lean-declaration-record :> record
+        record [ record key of ] [ { } ] if [ :> entry
+            entry "name" of :> entry-name
+            merged [ "name" of entry-name = ] find nip :> existing
+            existing [
+                existing entry = [
+                    "conflicting " key append " entry \"" append
+                    entry-name append "\": vocabulary " append
+                    entry-name origins at append
+                    " vs vocabulary " append name append throw
+                ] unless
+            ] [
+                entry merged push
+                name entry-name origins set-at
+            ] if
+        ] each
+    ] each
+    merged >array ;
+
+:: (merge-preludes) ( names -- prelude )
+    names [ lean-declaration-record (declared-prelude-path) ] map
+    harvest members [ utf8 file-contents ] map "\n" join ;
+
+! Which pulled vocabulary defines or uses word-name, for
+! attributing an unsupported-word error to its vocabulary:
+! the first whose definitions name it or mention it as a
+! token in a body.
+:: (defined-in-vocab) ( word-name names -- vocab/f )
+    names [ :> name
+        name name lean-declaration-record (vocab-source-files)
+        [ "resource:" head? not ] filter
+        [ file-exists? ] filter
+        [ utf8 file-contents (split-definitions)
+          [ (decl-kind) "word" = ] filter
+          [ (parse-header-pair) ] map harvest
+          [ dup first word-name =
+            swap 4 swap nth word-name 1array (called-names)
+            empty? not or ] any? ] any?
+    ] find nip ;
+
+:: (attribute-unsupported) ( message names -- message' )
+    message (unsupported-names) ?first :> bad
+    bad [ bad names (defined-in-vocab) ] [ f ] if :> vocab
+    vocab [
+        message " (in vocabulary " append vocab append
+        ")" append
+    ] [ message ] if ;
 
 :: (verify-source-or-error) ( translation prelude laws -- report )
     [ translation prelude laws (verify-source) ]
@@ -3491,8 +3726,8 @@ TUPLE: def-splitter defs current ;
       } ]
     recover ;
 
-:: (vocab-report) ( vocab-name paths types prelude laws cases
-                    translation -- report )
+:: (vocab-report) ( vocab-name dependencies paths types
+                    prelude laws cases translation -- report )
     translation prelude laws (verify-source-or-error) :> l1
     translation prelude cases (diff-report-or-error) :> l2
     l1 "errors" of l2 "errors" of append members :> errors
@@ -3506,6 +3741,7 @@ TUPLE: def-splitter defs current ;
     l2 "output" of :> diff-output
     H{
         { "vocab" vocab-name }
+        { "dependencies" dependencies }
         { "paths" paths }
         { "types" types }
         { "prelude" prelude }
@@ -3524,14 +3760,15 @@ TUPLE: def-splitter defs current ;
         { "diff-output" diff-output }
     } ;
 
-:: (vocab-error-report) ( vocab-name paths types laws cases
-                          message -- report )
+:: (vocab-error-report) ( vocab-name dependencies paths types
+                          laws cases message -- report )
     laws [ "name" of ] map :> unproved
     cases [ "name" of ] map :> failed
     message 1array :> errors
     message (unsupported-names) :> unsupported
     H{
         { "vocab" vocab-name }
+        { "dependencies" dependencies }
         { "paths" paths }
         { "types" types }
         { "prelude" "" }
@@ -3552,27 +3789,33 @@ TUPLE: def-splitter defs current ;
 
 :: verify-factor-vocab ( vocab-name -- report )
     vocab-name lean-declaration-record :> record0
-    vocab-name record0 (vocab-source-files) :> paths
-    paths empty? record0 not and [
+    vocab-name record0 (vocab-source-files) :> own-paths
+    own-paths empty? record0 not and [
         vocab-name lookup-vocab
         [ "no source file found for vocabulary: " ]
         [ "no vocabulary named: " ] if
         vocab-name append throw
     ] when
-    vocab-name paths (reload-vocab-files)
+    vocab-name (vocab-closure) :> names
+    names but-last :> dependencies
+    names names (closure-paths) (reload-closure)
+    names (closure-paths) :> paths
     vocab-name lean-declaration-record :> record
-    record (record-types) :> types
-    record (record-laws) :> laws
-    record (record-cases) :> cases
+    record (record-types) :> own-types
+    record (record-laws) :> own-laws
+    record (record-cases) :> own-cases
     [
-        record (declared-prelude) :> prelude
+        names (merge-types) :> types
+        names "laws" (merge-named-decls) :> laws
+        names "cases" (merge-named-decls) :> cases
+        names (merge-preludes) :> prelude
         paths types factor-files>lean :> translation
-        vocab-name paths types prelude laws cases translation
-        (vocab-report)
+        vocab-name dependencies paths types prelude laws cases
+        translation (vocab-report)
     ] [
-        (error>string) :> message
-        vocab-name paths types laws cases message
-        (vocab-error-report)
+        (error>string) names (attribute-unsupported) :> message
+        vocab-name dependencies paths own-types own-laws
+        own-cases message (vocab-error-report)
     ] recover ;
 
 ! ---------- Stage 6 Phase 2: type-inference proposals ----------
@@ -4135,6 +4378,16 @@ DEFER: (inf-exec-word)
         inf a b "equality operands agree" (inf-unify) drop
         inf inf "bool" "equality result" (inf-fresh) (inf-push)
     ] [
+    name "<=>" = [
+        inf (inf-pop2) :> b :> a drop
+        inf a b "compared values agree" (inf-unify) drop
+        inf inf "ordering" "<=> result is an order symbol"
+        (inf-fresh) (inf-push)
+    ] [
+    name { "+lt+" "+eq+" "+gt+" } member? [
+        inf inf "ordering" "order symbol literal" (inf-fresh)
+        (inf-push)
+    ] [
     name { "zero?" "pos?" "neg?" "even?" "odd?" } member? [
         inf (inf-pop) :> a drop
         inf a name " operand" append (inf-ensure-num)
@@ -4199,7 +4452,7 @@ DEFER: (inf-exec-word)
         inf a "boolean operand" (inf-ensure-bool)
         inf b "boolean operand" (inf-ensure-bool)
         inf inf "bool" "boolean result" (inf-fresh) (inf-push)
-    ] [ inf ] if ] if ] if ] if ] if ] if ] if ] if ] if ] if ] if ] if ;
+    ] [ inf ] if ] if ] if ] if ] if ] if ] if ] if ] if ] if ] if ] if ] if ] if ;
 
 :: (inf-sequence) ( inf name -- inf )
     name "length" = [
@@ -4424,6 +4677,19 @@ DEFER: (inf-exec-word)
         (inf-apply) drop drop
         inf seq (inf-push)
     ] [
+    name { "sort-with" "inv-sort-with" } member? [
+        inf (inf-pop2) :> quot :> seq drop
+        inf seq name " target is a sequence" append
+        (inf-ensure-seq) :> elem
+        inf quot elem elem 2array
+        name " comparator quotation" append (inf-apply)
+        :> outputs drop
+        inf outputs inf (inf-node) (inf-first-output) :> result
+        inf result inf "ordering"
+        "comparator returns an order symbol" (inf-fresh)
+        "comparator result agrees" (inf-unify) drop
+        inf seq (inf-push)
+    ] [
     name "reduce" = [
         inf (inf-pop2) :> quot :> init drop
         inf (inf-pop) :> seq drop
@@ -4586,7 +4852,7 @@ DEFER: (inf-exec-word)
         (inf-unify-stacks) drop drop
         inf base (inf-set-stack)
     ] [ inf ] if ] if ] if ] if ] if ] if ] if ] if ] if ] if
-    ] if ] if ] if ] if ] if ] if ] if ] if ] if ] if ;
+    ] if ] if ] if ] if ] if ] if ] if ] if ] if ] if ] if ;
 
 :: (inf-assoc-string) ( inf name -- inf )
     name "at" = [
@@ -4806,7 +5072,8 @@ DEFER: (inf-exec-word)
         inf name (inf-shuffle)
     ] [
     name { "+" "-" "*" "/" "^" "min" "max" "<" "<=" ">" ">="
-           "=" "/=" "zero?" "pos?" "neg?" "even?" "odd?"
+           "=" "/=" "<=>" "+lt+" "+eq+" "+gt+"
+           "zero?" "pos?" "neg?" "even?" "odd?"
            "mod" "/i" "/mod" "ceiling" "floor" "round" "abs"
            "signum" "sqrt" "numerator" "denominator" ">integer"
            ">rational" ">float" "not" "and" "or" "xor" }
@@ -4823,6 +5090,7 @@ DEFER: (inf-exec-word)
     ] [
     name { "map" "map-index" "filter" "take-while" "drop-while"
            "each" "any?" "all?" "count" "find" "sort-by"
+           "sort-with" "inv-sort-with"
            "reduce" "replicate" "curry" "compose" "call" "dip"
            "keep" "bi" "bi@" "cleave" "if" "if*" "when" "unless"
            "when*" "unless*" } member? [
@@ -4957,6 +5225,7 @@ DEFER: (inf-exec-word)
                 { "int" [ "Int" ] }
                 { "rat" [ "Rat" ] }
                 { "bool" [ "Bool" ] }
+                { "ordering" [ "Ordering" ] }
                 { "string" [ "String" ] }
                 { "unknown" [ "Rat" ] }
                 { "list" [
@@ -5089,40 +5358,41 @@ DEFER: (inf-exec-word)
     paths propose-types-files ;
 
 ! ---------- Stage 6 Phase 3: verify-word (Route B) ----------
-! verify-word checks one V:-defined word: its attached
-! LAW:/CASE: declarations, with the type environment and
-! prelude registered for its vocabulary (Route A registry).
-! Dependency closure is the naive first version design §12.4
-! allows: when the vocabulary has source files, the whole
-! vocabulary is reloaded and translated and only this word's
-! laws and cases are verified, so dependencies in the same
-! vocabulary are present; dependencies in other project
-! vocabularies are not pulled in (their words report as
-! untranslatable/unknown rather than mistranslating).  When
-! the vocabulary has no source file (an interactive V:
-! definition), the captured lean-source alone is translated
-! with the definition-time search vocabularies, so it must
-! be self-contained apart from library words.
+! verify-word checks one V: / V:: defined word: its
+! attached LAW:/CASE: declarations, with the type
+! environment and prelude registered for its vocabulary
+! (Route A registry).
+! Dependency closure: when the vocabulary has source
+! files, the vocabulary and its project-vocabulary
+! dependencies (cross-vocabulary pull-in, above) are
+! reloaded and translated and only this word's laws and
+! cases are verified.  When the vocabulary has no source
+! file (an interactive V: / V:: definition), the captured
+! lean-source alone is translated with the definition-time
+! search vocabularies, so it must be self-contained apart
+! from library words.
 
 :: verify-word ( word -- report )
     word "lean-source" word-prop :> source
     source [
         "verify-word: " word name>> append
-        " was not defined with V: (no lean-source)" append
+        " was not defined with V: or V:: (no lean-source)" append
         throw
     ] unless
     word vocabulary>> :> vocab-name
-    vocab-name lean-declaration-record :> record0
-    vocab-name record0 (vocab-source-files) :> paths
-    paths empty? not [
-        vocab-name paths (reload-vocab-files)
+    vocab-name (vocab-closure) :> names
+    names but-last :> dependencies
+    names (closure-paths) :> paths0
+    paths0 empty? not [
+        names paths0 (reload-closure)
     ] when
-    vocab-name lean-declaration-record :> record
-    record (record-types) :> types
+    names (closure-paths) :> paths
+    vocab-name lean-declaration-record (record-types) :> own-types
     word "lean-laws" word-prop { } or >array :> laws
     word "lean-cases" word-prop { } or >array :> cases
     [
-        record (declared-prelude) :> prelude
+        names (merge-types) :> types
+        names (merge-preludes) :> prelude
         paths empty? [
             word "lean-vocabs" word-prop
             vocab-name 1array or :> vocabs
@@ -5130,14 +5400,14 @@ DEFER: (inf-exec-word)
         ] [
             paths types factor-files>lean
         ] if :> translation
-        vocab-name paths types prelude laws cases translation
-        (vocab-report) :> report
+        vocab-name dependencies paths types prelude laws cases
+        translation (vocab-report) :> report
         word name>> "word" report set-at
         report
     ] [
-        (error>string) :> message
-        vocab-name paths types laws cases message
-        (vocab-error-report) :> report
+        (error>string) names (attribute-unsupported) :> message
+        vocab-name dependencies paths own-types laws cases
+        message (vocab-error-report) :> report
         word name>> "word" report set-at
         report
     ] recover ;

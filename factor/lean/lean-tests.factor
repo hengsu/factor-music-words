@@ -1,6 +1,6 @@
 USING: accessors arrays assocs classes.tuple factor.lean factor.lean.private
-io.files io.pathnames kernel locals math namespaces sequences vocabs vocabs.loader
-sequences.generalizations strings
+io.files io.pathnames kernel locals math math.order namespaces sequences
+vocabs vocabs.loader sequences.generalizations strings
 tools.test ;
 IN: factor.lean.tests
 
@@ -430,9 +430,75 @@ unit-test
   { { "xs" "List Rat" } { "ys" "List Rat" } }
   { "sequences" "locals" } factor>lean-defs ] must-fail
 
-[ ": bad2 ( xs -- ys ) [ <=> ] sort-with ;"
+! Ordering symbols: <=> and +lt+/+eq+/+gt+ model as Lean
+! Ordering over the same comparator table as sort;
+! sort-with/inv-sort-with sort by leOfCompare of the comparator
+! lambda.  (This replaces the Stage 7a deferral must-fail.)
+[ "def cmpNum (x : Rat) (y : Rat) : Ordering := ordOfLe (fun a b => decide ((a ≤ b))) x y" ]
+[ ": cmp-num ( x y -- o ) <=> ;"
+  { { "x" "Rat" } { "y" "Rat" } { "o" "Ordering" } }
+  { "math.order" } factor>lean-defs ]
+unit-test
+
+[ "def before? (x : Rat) (y : Rat) : Bool := decide ((ordOfLe (fun a b => decide ((a ≤ b))) x y = Ordering.lt))" ]
+[ ": before? ( x y -- ? ) <=> +lt+ = ;"
+  { { "x" "Rat" } { "y" "Rat" } { "?" "Bool" } }
+  { "kernel" "math.order" } factor>lean-defs ]
+unit-test
+
+[ "def desc (xs : List Rat) : List Rat := List.mergeSort xs (leOfCompare (fun a b => ordOfLe (fun a1 b2 => decide ((a1 ≤ b2))) b a))" ]
+[ ": desc ( xs -- ys ) [ swap <=> ] sort-with ;"
   { { "xs" "List Rat" } { "ys" "List Rat" } }
-  { "sorting" "math.order" } factor>lean-defs ] must-fail
+  { "kernel" "sorting" "math.order" } factor>lean-defs ]
+unit-test
+
+[ "def descInv (xs : List Rat) : List Rat := List.mergeSort xs (leOfCompare (fun a3 b4 => (fun a b => ordOfLe (fun a1 b2 => decide ((a1 ≤ b2))) a b) b4 a3))" ]
+[ ": desc-inv ( xs -- ys ) [ <=> ] inv-sort-with ;"
+  { { "xs" "List Rat" } { "ys" "List Rat" } }
+  { "sorting" "math.order" } factor>lean-defs ]
+unit-test
+
+[ "def signs : List Ordering := [ Ordering.lt, Ordering.eq, Ordering.gt ]" ]
+[ ": signs ( -- os ) { +lt+ +eq+ +gt+ } ;"
+  { { "os" "List Ordering" } } { "kernel" "math.order" }
+  factor>lean-defs ]
+unit-test
+
+[ "def cmpStr (s : List Nat) (t : List Nat) : Ordering := ordOfLe (lexLe (fun a b => decide ((a ≤ b)))) s t" ]
+[ ": cmp-str ( s t -- o ) <=> ;"
+  { { "s" "String" } { "t" "String" } { "o" "Ordering" } }
+  { "math.order" } factor>lean-defs ]
+unit-test
+
+[ "def cmpList (xs : List Rat) (ys : List Rat) : Ordering := ordOfLe (lexLe (fun a b => decide ((a ≤ b)))) xs ys" ]
+[ ": cmp-list ( xs ys -- o ) <=> ;"
+  { { "xs" "List Rat" } { "ys" "List Rat" } { "o" "Ordering" } }
+  { "math.order" } factor>lean-defs ]
+unit-test
+
+! Diff-test rendering of order symbols matches Lean's atom.
+[ "Ordering.lt" ] [ +lt+ (value>string) ] unit-test
+[ "Ordering.gt" ] [ +gt+ (value>string) ] unit-test
+
+! Bool has no order in Factor (measured: f t <=> and sorting
+! booleans error), so Bool ordering is reported, not modelled.
+[ ": bad3 ( bs -- cs ) sort ;"
+  { { "bs" "List Bool" } { "cs" "List Bool" } }
+  { "sorting" } factor>lean-defs ] must-fail
+
+[ ": bad4 ( a b -- o ) <=> ;"
+  { { "a" "Bool" } { "b" "Bool" } { "o" "Ordering" } }
+  { "math.order" } factor>lean-defs ] must-fail
+
+! A sort-with comparator must return an order symbol.
+[ ": bad5 ( xs -- ys ) [ < ] sort-with ;"
+  { { "xs" "List Rat" } { "ys" "List Rat" } }
+  { "sorting" "math" } factor>lean-defs ] must-fail
+
+! Order symbols themselves have no < in Factor (measured).
+[ ": bad6 ( o p -- ? ) < ;"
+  { { "o" "Ordering" } { "p" "Ordering" } { "?" "Bool" } }
+  { "math" } factor>lean-defs ] must-fail
 
 ! ---------- Stage 7b: structural recursion ----------
 ! List recursion, :: form: branch on empty?, call on rest.
@@ -1076,6 +1142,46 @@ unit-test
   dup "unsupported" of swap "errors" of length 2array ]
 unit-test
 
+! Cross-vocabulary pull-in: the closure of demo-user is its
+! dependency first, then itself; basis vocabularies and the
+! bridge's own vocabularies are not followed.
+[ { "factor.lean.demo-dep" "factor.lean.demo-user" } ]
+[ "factor.lean.demo-user" (vocab-closure) ]
+unit-test
+
+! verify-factor-vocab on the user alone pulls the
+! dependency's source, types, law and case in: both laws
+! proved, both cases passed, no errors.
+[ { 2 0 2 0 0 } ]
+[ "factor.lean.demo-user" { 2 0 2 0 0 } (guarded-summary-or) ]
+unit-test
+
+! Ordering-symbol demo: length-preservation law proved,
+! twelve boundary cases passed (descending/inv-sort-with,
+! stability on duplicate keys, empty/singleton, <=>
+! less/equal/greater on numbers and strings, <=> +lt+ =).
+[ { 1 0 12 0 0 } ]
+[ "factor.lean.demo-sort" { 1 0 12 0 0 } (guarded-summary-or) ]
+unit-test
+
+! A type-environment conflict across the closure is
+! reported, not silently resolved, and nothing translates.
+! No Lean invocation needed: the merge fails first.
+[ t ]
+[ "factor.lean.demo-conflict" verify-factor-vocab
+  dup "translation" of f =
+  swap "errors" of first
+  "conflicting Lean type for slot" head? and ]
+unit-test
+
+! An unsupported word's error is attributed to the
+! vocabulary that defines it.
+[ t ]
+[ "factor.lean.demo-unsupported" verify-factor-vocab
+  "errors" of first
+  "(in vocabulary factor.lean.demo-unsupported)" subseq-of? ]
+unit-test
+
 ! ---------- Stage 6 Phase 2: type-inference proposals ----------
 ! Proposals are a reading of usage only: declared types are
 ! ignored, structure types come out wrong (note -> List Rat)
@@ -1101,6 +1207,12 @@ unit-test
 [ "factor.lean.demo" propose-types
   dup "LEAN-TYPES: {" subseq-of? swap
   "{ \"x\" \"Rat\" }" subseq-of? and ]
+unit-test
+
+! Ordering slots are proposed as Ordering from <=> usage.
+[ "Ordering" ]
+[ { "factor/lean/demo-sort/demo-sort.factor" } "o"
+  (proposal-type) ]
 unit-test
 
 ! Match rate against the known-good music+forms environment:
@@ -1163,6 +1275,23 @@ unit-test
 [ "factor.lean.demo-word" require
   "quadruple" "factor.lean.demo-word" lookup-word
   { 1 0 1 0 0 } (guarded-word-summary-or) ]
+unit-test
+
+! The V::-defined demo word (locals form) verifies the
+! same way: its LAW: proves and its CASE: passes.
+[ { 1 0 1 0 0 } ]
+[ "factor.lean.demo-word" require
+  "octuple" "factor.lean.demo-word" lookup-word
+  { 1 0 1 0 0 } (guarded-word-summary-or) ]
+unit-test
+
+! The definition splitter recognises V:: lines, so
+! whole-vocabulary translation includes V:: words.
+[ t ]
+[ "V:: scaled ( x k -- y ) x k * ;"
+  { { "x" "Rat" } { "k" "Rat" } { "y" "Rat" } }
+  { "math" } factor>lean-defs
+  "def scaled" subseq-of? ]
 unit-test
 
 ! A word not defined with V: is reported, not verified.

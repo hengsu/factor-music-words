@@ -405,6 +405,66 @@ theorem sortedBy_cons_cons {α : Type} {le : α → α → Bool}
       ↔ le a b = true ∧ SortedBy le (b :: rest) :=
   Iff.rfl
 
+/-! ## Ordering symbols (Factor `<=>`, `+lt+` / `+eq+` / `+gt+`)
+
+    Factor's `<=>` returns an order symbol; the bridge model is
+    Lean's `Ordering` (`Ordering.lt` / `.eq` / `.gt`).  A
+    three-way comparison is derived from the same Bool-valued ≤
+    the sort comparator table uses, so `<=>`, `sort`, `sort-by`
+    and `min`/`max` all agree on the order.  Conversely
+    `sort-with`'s comparator quotation returns an `Ordering`,
+    and the ≤ `List.mergeSort` needs is "not greater", which
+    keeps equal elements in their original order (Factor's
+    `sort-with` and `inv-sort-with` are stable, measured).
+    Booleans have no `<=>` in Factor (measured: `f t <=>` and
+    sorting booleans both error), so the bridge reports Bool
+    ordering instead of modelling it. -/
+
+/-- Three-way comparison from a Bool-valued ≤: `lt` when `le`
+    holds only one way, `eq` when it holds both ways, `gt`
+    when it does not hold. -/
+def ordOfLe {α : Type} (le : α → α → Bool) (a b : α) : Ordering :=
+  if le a b then if le b a then Ordering.eq else Ordering.lt
+  else Ordering.gt
+
+/-- The ≤ derived from a three-way comparator: everything
+    except `gt` counts as ≤, so equal elements keep their
+    relative order under the stable `List.mergeSort`. -/
+def leOfCompare {α : Type} (cmp : α → α → Ordering) (a b : α) : Bool :=
+  match cmp a b with
+  | Ordering.gt => false
+  | _ => true
+
+theorem ordOfLe_self {α : Type} {le : α → α → Bool}
+    (hle : ∀ a, le a a = true) (a : α) :
+    ordOfLe le a a = Ordering.eq := by
+  simp [ordOfLe, hle a]
+
+theorem ordOfLe_lt_of_le_not_le {α : Type} {le : α → α → Bool}
+    {a b : α} (h1 : le a b = true) (h2 : le b a = false) :
+    ordOfLe le a b = Ordering.lt := by
+  simp [ordOfLe, h1, h2]
+
+theorem ordOfLe_gt_of_not_le {α : Type} {le : α → α → Bool}
+    {a b : α} (h : le a b = false) :
+    ordOfLe le a b = Ordering.gt := by
+  simp [ordOfLe, h]
+
+theorem leOfCompare_self {α : Type} {cmp : α → α → Ordering}
+    (h : ∀ a, cmp a a = Ordering.eq) (a : α) :
+    leOfCompare cmp a a = true := by
+  simp [leOfCompare, h a]
+
+theorem leOfCompare_of_lt {α : Type} {cmp : α → α → Ordering}
+    {a b : α} (h : cmp a b = Ordering.lt) :
+    leOfCompare cmp a b = true := by
+  simp [leOfCompare, h]
+
+theorem leOfCompare_of_gt {α : Type} {cmp : α → α → Ordering}
+    {a b : α} (h : cmp a b = Ordering.gt) :
+    leOfCompare cmp a b = false := by
+  simp [leOfCompare, h]
+
 /-! ## Association lists (Factor assocs, alist form)
 
     Factor assocs may be hashtables or association lists; the bridge
@@ -840,6 +900,9 @@ theorem parseRat_decimal_out_of_model :
 #print axioms ratRound_tie_nonneg
 #print axioms ratRound_tie_neg
 #print axioms lexLe_nat_total
+#print axioms ordOfLe_self
+#print axioms leOfCompare_self
+#print axioms leOfCompare_of_gt
 #print axioms assocKeys_length
 #print axioms findOpt_pred
 #print axioms str_length

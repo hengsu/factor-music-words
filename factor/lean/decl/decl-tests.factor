@@ -137,3 +137,39 @@ must-fail
     (triple-word) "lean-report" word-prop "proved" of ;
 
 [ { "stub" } ] [ (auto-verify-values) ] unit-test
+
+! ---------- Route B: V:: (locals form) ----------
+:: (scaled-word) ( -- word )
+    "scaled" "factor.lean.decl.testcase" lookup-word ;
+
+:: (load-scaled) ( -- )
+    "USING: factor.lean.decl kernel locals math ;\n"
+    "IN: factor.lean.decl.testcase\n"
+    "V:: scaled ( x k -- y ) x k * ;\n"
+    "LAW: H{ { \"name\" \"law_scaled\" }\n"
+    "        { \"statement\" \"∀ (x k : Rat), scaled x k = x * k\" } } ;\n"
+    "CASE: H{ { \"name\" \"scaled-case\" } { \"lean\" \"scaled 2 3\" }\n"
+    "         { \"factor\" [ 2 3 scaled ] } } ;\n"
+    7 narray concat eval( -- ) ;
+
+:: (scaled-values) ( -- values )
+    (load-scaled)
+    (scaled-word) "lean-source" word-prop
+    (scaled-word) "lean-laws" word-prop length
+    (scaled-word) "lean-cases" word-prop length 3array ;
+
+! V:: captures the source (normalised to ::) and LAW:/CASE:
+! attach to the word.
+[ { ":: scaled ( x k -- y ) x k * ;" 1 1 } ]
+[ (scaled-values) ]
+unit-test
+
+! Redefinition with V:: resets the attachments.
+[ { 0 0 } ]
+[ (load-scaled)
+  "USING: factor.lean.decl kernel locals math ;\n"
+  "IN: factor.lean.decl.testcase\n"
+  "V:: scaled ( x k -- y ) k x * ;\n" 3append eval( -- )
+  (scaled-word) "lean-laws" word-prop length
+  (scaled-word) "lean-cases" word-prop length 2array ]
+unit-test
