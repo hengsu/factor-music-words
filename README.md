@@ -42,7 +42,7 @@ triadic / fifth-chain / septimal / meantone の4種で、同じ引用を別の
 Factor 0.100 が必要です。リポジトリ直下が語彙ルートです。
 
 ```sh
-./run-tests.sh        # 全テスト（1030件）と同期・生成物チェック
+./run-tests.sh        # 全テスト（1356件）と同期・生成物チェック
 ```
 
 作曲エディタを Muse の外で動かす場合:
@@ -58,6 +58,9 @@ bun install && bun run build && bun run start   # http://localhost:3000
   BWV 244、ドヴォルザーク弦楽四重奏曲、モーツァルト KV 488、シューベルト、
   メンデルスゾーン。発音イベントが原典と一致することを確認しています
 - Lean 4 で音程代数・調律表・作曲代数の定理55件を証明（sorryなし）: [lean/](lean/)
+- Factor→Lean 橋（[factor/lean/](factor/lean/)）: 純粋計算サブセットの Factor
+  ワードを Lean 4 へ翻訳し、法則の証明と差分テストで検証する。ファイル内宣言
+  （`LEAN-TYPES:` 等）と `V:` / `V::` 定義ワードで、語彙・単語単位に検証できる
 - 調律分析: [TUNING-ANALYSIS.md](TUNING-ANALYSIS.md)
 
 ## 制限
