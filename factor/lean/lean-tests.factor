@@ -280,6 +280,35 @@ unit-test
   { "combinators" "kernel" "locals" "sequences" } factor>lean-defs ]
 unit-test
 
+! Direct call of a quotation-typed slot (companion Ch.3
+! §3.5 regression): the codomain must come out as a string,
+! not a slice, or the output-type check fails with
+! "got Phrase, want Phrase".
+[ "def applyQuot (phrase : Phrase) (quot : Phrase → Phrase) : Phrase := quot phrase" ]
+[ ":: apply-quot ( phrase quot -- phrase ) phrase quot call( a -- b ) ;"
+  { { "phrase" "Phrase" } { "quot" "Phrase → Phrase" }
+    { "a" "Phrase" } { "b" "Phrase" } }
+  { "kernel" "locals" } factor>lean-defs ]
+unit-test
+
+! A curried quotation keeps its remaining arrows: only the
+! first arrow separates domain from codomain.
+[ "def applyFirst (x : Rat) (quot : Rat → Rat → Rat) : Rat → Rat := quot x" ]
+[ ":: apply-first ( x quot -- f ) x quot call( a -- b ) ;"
+  { { "x" "Rat" } { "quot" "Rat → Rat → Rat" } { "f" "Rat → Rat" }
+    { "a" "Rat" } { "b" "Rat" } }
+  { "kernel" "locals" } factor>lean-defs ]
+unit-test
+
+! A genuinely wrong codomain still fails, naming both types.
+[ "output type mismatch in word: apply-quot (got Rat, want Phrase)" ]
+[ [ ":: apply-quot ( phrase quot -- phrase ) phrase quot call( a -- b ) ;"
+    { { "phrase" "Phrase" } { "quot" "Phrase → Rat" }
+      { "a" "Phrase" } { "b" "Rat" } }
+    { "kernel" "locals" } factor>lean-defs ]
+  [ ] recover ]
+unit-test
+
 [ "def hasNote (note : Note) (phrase : Phrase) : Bool := List.contains phrase note" ]
 [ ": has-note ( note phrase -- flag ) member? ;"
   { { "note" "Note" } { "phrase" "Phrase" } { "flag" "Bool" } }
@@ -1156,6 +1185,12 @@ unit-test
 [ "factor.lean.demo-user" { 2 0 2 0 0 } (guarded-summary-or) ]
 unit-test
 
+! Direct quotation-slot call demo: the law proves and the
+! differential case passes (the §3.5 slice regression).
+[ { 1 0 1 0 0 } ]
+[ "factor.lean.demo-apply-quot" { 1 0 1 0 0 } (guarded-summary-or) ]
+unit-test
+
 ! Ordering-symbol demo: length-preservation law proved,
 ! twelve boundary cases passed (descending/inv-sort-with,
 ! stability on duplicate keys, empty/singleton, <=>
@@ -1252,6 +1287,26 @@ unit-test
 
 [ { 14 26 } ]
 [ (proposal-match-count) 2array ]
+unit-test
+
+! Single-vocabulary propose-types on a vocabulary calling
+! external words (music.forms calling music pitch/seq/up):
+! the external-word note is recorded, not crashed on, and
+! the text is exactly the propose-types-files text over
+! the same single file.
+[ t ]
+[ "music.forms" propose-types
+  dup { "music/forms/forms.factor" } propose-types-files =
+  swap "! note: unknown word pitch; stack effect only"
+  subseq-of? and ]
+unit-test
+
+! Same regression on the small fixture, which also has a
+! word with no slots: proposal text with the pitch note.
+[ t ]
+[ "factor.lean.demo-propose" propose-types
+  dup "LEAN-TYPES: {" subseq-of?
+  swap "! note: unknown word pitch" subseq-of? and ]
 unit-test
 
 ! ---------- Stage 6 Phase 3: verify-word (Route B) ----------

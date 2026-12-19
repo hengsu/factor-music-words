@@ -1370,7 +1370,12 @@ DEFER: (exec-word)
       [ q (ekind) "var" =
         [ (pop!) :> arg
           arg 1array q (render)
-          q (etype) " → " split-subseq second app-expr (push!) ]
+          ! split1, not split-subseq: the result type must be a
+          ! string (a slice fails = against the declared output
+          ! type), and only the first arrow separates domain
+          ! from codomain (a curried quot keeps its remaining
+          ! arrows in the result type).
+          q (etype) " → " split1 nip app-expr (push!) ]
         [ "untranslatable: call on a computed function value" throw ]
         if ]
       [ "untranslatable: call on a non-quotation" throw ]
@@ -5086,12 +5091,12 @@ DEFER: (inf-exec-word)
         out-count [ inf inf (inf-node) (inf-push) drop ] times
         "unknown word " name append
         "; stack effect only, types unknown" append
-        inf i-notes>> swap push
+        inf i-notes>> push
         inf
     ] [
         "unknown word " name append
         "; no stack effect, assumed ( -- )" append
-        inf i-notes>> swap push
+        inf i-notes>> push
         inf
     ] if ;
 
