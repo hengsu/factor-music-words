@@ -66,6 +66,6 @@ IN: music.abc.tests
 [ "L:1/4\nK:C\n\"G\" C {D}E\n" abc>score ] unit-test
 
 ! Frere Jacques (traditional), each line repeated with |: :|;
-! ! the same tune the music.forms canon demo is built from
+! ! the same tune the music.forms.rest canon demo is built from
 { { { { { 0 60 384 } { 384 62 384 } { 768 64 384 } { 1152 60 384 } } { { 0 60 384 } { 384 62 384 } { 768 64 384 } { 1152 60 384 } } { { 0 64 384 } { 384 65 384 } { 768 67 768 } } { { 0 64 384 } { 384 65 384 } { 768 67 768 } } { { 0 67 192 } { 192 69 192 } { 384 67 192 } { 576 65 192 } { 768 64 384 } { 1152 60 384 } } { { 0 67 192 } { 192 69 192 } { 384 67 192 } { 576 65 192 } { 768 64 384 } { 1152 60 384 } } { { 0 60 384 } { 384 55 384 } { 768 60 768 } } { { 0 60 384 } { 384 55 384 } { 768 60 768 } } } } }
 [ "X:1\nT:Frere Jacques\nM:4/4\nL:1/4\nK:C\n|: C D E C :|\n|: E F G2 :|\n|: G/2 A/2 G/2 F/2 E C :|\n|: C G, C2 :|\n" abc>score ] unit-test

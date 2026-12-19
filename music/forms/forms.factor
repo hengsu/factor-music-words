@@ -4,10 +4,6 @@
 ! and it assembles a complete piece in a classical fixed form. The
 ! patterns implemented here are the standard textbook schemes:
 !
-!   canon       strict imitation: the same phrase enters voice after
-!               voice at a fixed delay, at the unison or at a fixed
-!               transposition interval (fifth, octave, ...).
-!               A round is a canon at the unison.
 !   rondo       ABACA, ABACABA, ... : a refrain returns after every
 !               episode. `rondo` takes the refrain and the array of
 !               episodes and interleaves them.
@@ -21,18 +17,24 @@
 !
 ! Forms are built from the `music` vocabulary's phrases, so every
 ! formatter composes freely with seq / par / up / augment / retro.
-USING: arrays combinators kernel locals math math.functions music
-    sequences ;
+!
+! This vocabulary holds the formatters that stay inside the Lean
+! bridge's verified subset: the declarations, laws and differential
+! cases below are checked by verify-factor-vocab (see
+! docs/proof-companion/, chapter 7). The formatters that touch
+! rests -- rest-note, rest-note?, delay-by and canon, whose rest
+! pitch f has no place in the bridge's Note model -- live in
+! music.forms.rest.
+USING: arrays combinators factor.lean.decl kernel locals math
+    math.functions music sequences ;
 IN: music.forms
 
-! --- rests and delay: the phrase model gains silence ---
-! A rest is a note whose pitch is f; renderers skip it, but its
-! duration still advances the voice's clock.
-: rest-note ( dur -- note ) f swap 2array ;
-: rest-note? ( note -- ? ) pitch not ;
-
-:: delay-by ( phrase beats -- phrase' )
-    beats zero? [ phrase ] [ beats rest-note 1array phrase seq ] if ;
+LEAN-TYPES: { { "n" "Nat" } { "k" "Nat" } { "ratio^k" "Rat" }
+              { "refrain" "Phrase" } { "episodes" "List Phrase" }
+              { "a" "Phrase" } { "b" "Phrase" } { "theme" "Phrase" }
+              { "quots" "List (Phrase → Phrase)" }
+              { "bass" "Phrase" } { "melody" "Phrase" }
+              { "step" "Rat" } } ;
 
 ! --- repetition ---
 :: rep ( phrase n -- phrase' )
@@ -41,18 +43,9 @@ IN: music.forms
 <PRIVATE
 : (ratio^) ( ratio k -- ratio^k )
     swap <array> 1 [ * ] reduce ;
-
-:: (canon-voice) ( phrase delay interval k -- voice )
-    phrase interval k (ratio^) up delay k * delay-by ;
 PRIVATE>
 
 ! --- the formatters ---
-
-! canon: voice k is the phrase transposed by interval^k and delayed
-! by k * delay beats. interval 1 gives a round (canon at the unison);
-! 3/2 gives a canon at the fifth, 2 at the octave.
-:: canon ( phrase delay interval n -- voices )
-    n <iota> [ [ phrase delay interval ] dip (canon-voice) ] map ;
 
 ! rondo: refrain, then each episode followed by the refrain.
 ! { B C } gives ABACA; { B C B } gives ABACABA (sonata rondo).
@@ -81,3 +74,54 @@ PRIVATE>
 ! k-th repetition transposed by step^k.
 :: steps ( phrase step n -- phrase' )
     n <iota> [ phrase swap step swap (ratio^) up ] map concat ;
+
+! --- laws and differential cases (Lean bridge) ---
+
+LAWS: {
+  H{ { "name" "law_rondo_empty" }
+     { "statement" "∀ (r : Phrase), rondo r [] = r" } }
+  H{ { "name" "law_rondo_length" }
+     { "statement" "∀ (r : Phrase) (es : List Phrase), (rondo r es).length = r.length * (es.length + 1) + (es.map List.length).sum" }
+     { "tactic" "intro r es\n  induction es with\n  | nil => simp [rondo, seq]\n  | cons e es ih => simp [rondo, seq, ih, Nat.mul_succ, Nat.succ_mul]; omega" } }
+  H{ { "name" "law_ternary_totalDur" }
+     { "statement" "∀ (a b : Phrase), totalDur (ternary a b) = totalDur a + totalDur b + totalDur a" }
+     { "tactic" "intro a b\n  simp only [ternary]\n  rw [law_totalDur_seq, law_totalDur_seq, Rat.add_assoc]" } }
+  H{ { "name" "law_binary_unfold" }
+     { "statement" "∀ (a b : Phrase), binary a b = seq (seq a a) (seq b b)" } }
+  H{ { "name" "law_rep_length" }
+     { "statement" "∀ (p : Phrase) (n : Nat), (rep p n).length = p.length * n" }
+     { "tactic" "intro p n\n  induction n with\n  | zero => simp [rep]\n  | succ n ih => simp [rep, List.replicate_succ, ih, Nat.mul_succ, Nat.add_comm, Nat.mul_comm]" } }
+  H{ { "name" "law_ostinato_voices" }
+     { "statement" "∀ (b m : Phrase), (ostinato b m).length = 2" } }
+  H{ { "name" "law_steps_length" }
+     { "statement" "∀ (p : Phrase) (s : Rat) (n : Nat), (steps p s n).length = p.length * n" }
+     { "tactic" "intro p s n\n  have h : ∀ (l : List Nat), (List.map (fun _ => p.length) l).sum = p.length * l.length := by\n    intro l\n    induction l with\n    | nil => simp\n    | cons x xs ih => simp [ih, Nat.mul_succ, Nat.add_comm]\n  simp only [steps, List.length_flatten, List.map_map]\n  have h2 : (List.map (List.length ∘ fun x => up p (ratioPow s x)) (List.range n))\n      = List.map (fun _ => p.length) (List.range n) := by\n    apply List.map_congr_left\n    intro x _\n    simp [up]\n  rw [h2, h]\n  simp" } }
+  H{ { "name" "law_variations_length" }
+     { "statement" "∀ (t : Phrase) (qs : List (Phrase → Phrase)), (variations t qs).length = t.length + (qs.map (fun q => (q t).length)).sum" }
+     { "tactic" "intro t qs\n  simp [variations, List.length_flatten, List.map_map, Function.comp_def]" } }
+} ;
+
+CASES: {
+  H{ { "name" "rondoPitches" }
+     { "lean" "(rondo [⟨1, 2⟩] [[⟨9/8, 1⟩], [⟨5/4, 3⟩, ⟨3/2, 1⟩]]).map pitch" }
+     { "factor" [ { { 1 2 } } { { { 9/8 1 } } { { 5/4 3 } { 3/2 1 } } } rondo [ pitch ] map ] } }
+  H{ { "name" "ternaryDurs" }
+     { "lean" "(ternary [⟨1, 2⟩, ⟨9/8, 1⟩] [⟨5/4, 3⟩]).map dur" }
+     { "factor" [ { { 1 2 } { 9/8 1 } } { { 5/4 3 } } ternary [ dur ] map ] } }
+  H{ { "name" "binaryPitches" }
+     { "lean" "(binary [⟨1, 2⟩] [⟨9/8, 1⟩, ⟨5/4, 1⟩]).map pitch" }
+     { "factor" [ { { 1 2 } } { { 9/8 1 } { 5/4 1 } } binary [ pitch ] map ] } }
+  H{ { "name" "repTotal" }
+     { "lean" "totalDur (rep [⟨1, 2⟩, ⟨9/8, 1⟩] 3)" }
+     { "factor" [ { { 1 2 } { 9/8 1 } } 3 rep total-dur ] } }
+  H{ { "name" "variationsPitches" }
+     { "lean" "(variations [⟨1, 2⟩, ⟨5/4, 1⟩] [retro, fun p => up p 2]).map pitch" }
+     { "factor" [ { { 1 2 } { 5/4 1 } } { [ retro ] [ 2 up ] } variations [ pitch ] map ] } }
+  H{ { "name" "ostinatoTotals" }
+     { "lean" "(ostinato [⟨1, 2⟩] [⟨1, 5⟩, ⟨9/8, 1⟩]).map totalDur" }
+     { "shape" "list" }
+     { "factor" [ { { 1 2 } } { { 1 5 } { 9/8 1 } } ostinato [ total-dur ] map ] } }
+  H{ { "name" "stepsPitches" }
+     { "lean" "(steps [⟨1, 2⟩, ⟨5/4, 1⟩] (3/2) 3).map pitch" }
+     { "factor" [ { { 1 2 } { 5/4 1 } } 3/2 3 steps [ pitch ] map ] } }
+} ;

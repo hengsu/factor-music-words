@@ -1251,9 +1251,10 @@ unit-test
 unit-test
 
 ! Match rate against the known-good music+forms environment:
-! 14 of 26 slots match exactly; the 12 misses are the
+! 10 of 21 slots match exactly; the 11 misses are the
 ! structure-derived slots (Note/Phrase and lists of them),
-! which usage alone cannot name.
+! which usage alone cannot name. (The rest-touching words
+! moved to music.forms.rest, taking their slots with them.)
 :: (known-music-forms-env) ( -- env )
     H{
         { "ratio" "Rat" } { "dur" "Rat" } { "factor" "Rat" }
@@ -1285,18 +1286,18 @@ unit-test
     ] each
     matched total ;
 
-[ { 14 26 } ]
+[ { 10 21 } ]
 [ (proposal-match-count) 2array ]
 unit-test
 
 ! Single-vocabulary propose-types on a vocabulary calling
-! external words (music.forms calling music pitch/seq/up):
+! external words (music.forms.rest calling music pitch/seq/up):
 ! the external-word note is recorded, not crashed on, and
 ! the text is exactly the propose-types-files text over
 ! the same single file.
 [ t ]
-[ "music.forms" propose-types
-  dup { "music/forms/forms.factor" } propose-types-files =
+[ "music.forms.rest" propose-types
+  dup { "music/forms/rest/rest.factor" } propose-types-files =
   swap "! note: unknown word pitch; stack effect only"
   subseq-of? and ]
 unit-test

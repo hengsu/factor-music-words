@@ -52,6 +52,9 @@ music/music-docs.factor     help documentation for the core words
 music/forms/forms.factor    formatters for fixed forms (IN: music.forms)
 music/forms/forms-tests.factor   unit tests for the formatters
 music/forms/forms-docs.factor    help documentation for the formatters
+music/forms/rest/rest.factor    rests, delayed entries, canon (IN: music.forms.rest)
+music/forms/rest/rest-tests.factor   unit tests for rests and canon
+music/forms/rest/rest-docs.factor    help documentation for rests and canon
 music/optimize/optimize.factor   automatic factorization (IN: music.optimize)
 music/optimize/optimize-tests.factor   unit tests for the optimizer
 music/optimize/optimize-docs.factor  help documentation for the optimizer
@@ -105,7 +108,7 @@ examples/demo.factor        a minimal end-to-end demo (phrase model)
 examples/demo.mp3           audio rendered from the demo
 examples/turkish-march.factor   Mozart's Rondo alla Turca, full piece (event model)
 examples/turkish-march.mp3      audio rendered from the program (2:17)
-examples/canon-demo.factor  Frere Jacques as a four-voice round (music.forms)
+examples/canon-demo.factor  Frere Jacques as a four-voice round (music.forms.rest)
 examples/canon-demo.mp3     audio rendered from the canon demo
 examples/rondo-demo.factor  a five-part rondo, ABACA (music.forms)
 examples/rondo-demo.mp3     audio rendered from the rondo demo
@@ -182,12 +185,16 @@ The demo builds a four-note motif (`1, 9/8, 5/4, 3/2`), sequences it with
 itself transposed up a fifth, and finishes with the retrograde — ten
 beats in all.
 
-## Formatters (`music.forms` vocabulary)
+## Formatters (`music.forms` and `music.forms.rest` vocabularies)
 
 A formatter is a higher-order combinator: give it thematic material
 and it assembles a complete piece in a classical fixed form. The
 phrase model gains rests — a note whose pitch is `f` — so voices can
-enter late.
+enter late. The words that touch rests (`canon`, `rest-note`,
+`rest-note?`, `delay-by`) live in `music.forms.rest`; the rest stay
+in `music.forms`, which carries Lean bridge declarations, laws and
+differential cases and verifies as a whole (see
+`docs/proof-companion/`, chapter 7).
 
 | Word | Stack effect | Form |
 | --- | --- | --- |

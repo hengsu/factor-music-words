@@ -80,6 +80,6 @@ ARTICLE: "music" "Factor Music Words: core combinators"
 { $subsections total-dur freq-of freqs }
 "Per-note helpers:"
 { $subsections transpose-note stretch-note }
-"Formatters that assemble whole pieces in fixed forms live in the " { $vocab-link "music.forms" } " vocabulary; automatic factorization lives in " { $vocab-link "music.optimize" } "." ;
+"Formatters that assemble whole pieces in fixed forms live in the " { $vocab-link "music.forms" } " and " { $vocab-link "music.forms.rest" } " vocabularies; automatic factorization lives in " { $vocab-link "music.optimize" } "." ;
 
 ABOUT: "music"

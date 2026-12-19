@@ -1,8 +1,9 @@
 ! Factor Music Words -- canon demo: a round in four voices
 !
-! A self-contained demo script: the music and music.forms
-! vocabularies are inlined above the demo (generated from
-! music/music.factor and music/forms/forms.factor), so this file
+! A self-contained demo script: the music, music.forms and
+! music.forms.rest vocabularies are inlined above the demo
+! (generated from music/music.factor, music/forms/forms.factor
+! and music/forms/rest/rest.factor), so this file
 ! runs directly:  factor canon-demo.factor
 USING: arrays combinators io kernel locals math math.functions
     prettyprint sequences ;

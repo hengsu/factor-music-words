@@ -26,27 +26,6 @@ unit-test
 [ { { 1 1 } } 3 rep [ pitch ] map ]
 unit-test
 
-! canon at the unison: two voices; the follower is delayed by
-! 2 beats, so its total duration grows by the delay
-{ 2 }
-[ { { 1 1 } { 5/4 1 } } 2 1 2 canon length ]
-unit-test
-
-{ 4 }
-[ { { 1 1 } { 5/4 1 } } 2 1 2 canon second total-dur ]
-unit-test
-
-! canon at the fifth: the follower's first sounding note is the
-! leader's first note transposed by 3/2
-{ 3/2 }
-[ { { 1 1 } { 5/4 1 } } 2 3/2 2 canon second second pitch ]
-unit-test
-
-! delay-by prepends a rest (pitch f)
-{ f }
-[ { { 1 1 } } 3 delay-by first pitch ]
-unit-test
-
 ! steps: a sequence transposed by 2, then 4
 { { 1 2 4 } }
 [ { { 1 1 } } 2 3 steps [ pitch ] map ]
