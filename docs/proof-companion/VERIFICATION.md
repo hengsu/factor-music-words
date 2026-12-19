@@ -601,3 +601,13 @@ chapter1.md 524行、chapter6.md 611行。
 | 22対26スロットの差 | repo 直下で "music.forms" propose-types と { "music/music.factor" "music/forms/forms.factor" } propose-types-files を実行し、スロット名・型を抽出して比較 | PASS。単一語彙22、依存込み26。増えた4件は music 側の base/factor/freq/freqs。forms 側は型が改善 (phrase/theme List Rat→List List Rat、melody 仮置き Rat→List List Rat、episodes List Rat→List List List Rat 等11件)。第7章 §7.2 に反映 |
 | 古い記述の残存 | 未反映・判断待ち・作業ツリーにあり等を grep | PASS。残存なし |
 | インラインコード跨ぎ | フェンス外の行のバッククォート奇数行を機械検査 | PASS。0行。コードフェンス均衡 |
+
+## 分割実施の反映（2026-12-20）
+
+| 項目 | 方法 | 結果 |
+|---|---|---|
+| 語彙分割の公開 | GitHub main head 確認後、11ファイルを push-files | PASS。56289ba→448458e、11ファイル SHA-256 一致 |
+| 実物検証 | リポジトリ直下、Lean を PATH に入れて "music.forms" verify-factor-vocab | PASS。proved 13件、passed 15件、未証明は law_totalDur_up のみ、failed/unsupported 空。PATH に Lean が無いと全件未証明・不合格に見えることも確認 |
+| 型提案の一致数 | factor/lean/lean-tests.factor の固定値を確認 | 10/21、外れ11件は構造体由来 |
+| (ratio^) 複製 | forms.factor と rest/rest.factor の定義を確認 | 両側に定義あり、複製コメント明記 |
+| 第7章更新 | 原稿とリポジトリ内コピーに同一編集、diff | PASS。884行、両コピー一致。§7.8 追加 |
