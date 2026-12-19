@@ -1,6 +1,6 @@
 # 作曲エディタ (zuo-qu-edeita)
 
-フレーズ提案・Pushパッド入力・手入力・展開支援・視聴・楽譜PDF/HTML出力を備えた作曲エディタ。
+フレーズ提案・演奏パッド入力・手入力・展開支援・視聴・楽譜PDF/HTML出力を備えた作曲エディタ。
 打楽器記譜にも対応します (下記「打楽器」)。
 Muse の Web アーティファクト (Space) として動作する TypeScript アプリです。
 正本は Factor DSL (cmn 記法の部分集合) で、ABC 記譜法でも作成・修正できます。
@@ -11,10 +11,10 @@ Muse の Web アーティファクト (Space) として動作する TypeScript �
 ## 構成
 
 - `client/` — React クライアント
-  - `client/src/App.tsx` — 画面全体 (提案・Push・展開・案比較・チェック・出力・ヘルプ)
-  - `client/src/push.ts` — Pushシミュレータの純粋ロジック (8×8配置・声部末尾追記・
+  - `client/src/App.tsx` — 画面全体 (提案・演奏パッド・展開・案比較・チェック・出力・ヘルプ)
+  - `client/src/push.ts` — 演奏パッドの純粋ロジック (8×8配置・声部末尾追記・
     小節またぎタイ分割・クオンタイズ)。React/DOM/WebAudio非依存
-  - `client/src/pushPanel.tsx` — PushタブUI (支援パネル2番目)
+  - `client/src/pushPanel.tsx` — 演奏パッドタブUI (支援パネル2番目)
   - `client/src/push.test.ts` — 純粋関数とDSL往復不変条件のテスト (`bun test`)
   - `client/src/percussion.test.ts` — 打楽器のDSL/ABC往復・配置・再生展開のテスト (`bun test`)
   - `client/src/music.ts` — Factor DSL パーサ、調律表、フレーズ生成、展開、和声チェック、LilyPond 出力
@@ -28,7 +28,7 @@ Muse の Web アーティファクト (Space) として動作する TypeScript �
 - `drizzle/` — DB マイグレーション SQL
 - `space.json` — Muse Space のメタデータ
 - `DATA-PLAN.md` — 設計・出典の記録
-- `PUSH-TAB-DESIGN.md` — Pushシミュレータタブの設計文書 (決定事項と確定15項目)
+- `PUSH-TAB-DESIGN.md` — 演奏パッドタブの設計文書 (決定事項と確定15項目)
 - `PERCUSSION-DESIGN.md` — 打楽器記譜の設計文書 (本体と共通)
 - `tools/generate-source-archive.mjs` — ソース書き出し用アーカイブの再生成スクリプト
 
@@ -92,7 +92,7 @@ emitは本名、GMドラムマップ番号、既定の譜面位置と符頭) は
   通常の音高+楽器指定です。
 - 再生はサンプル埋め込みなしの合成音 (膜のピッチ降下+フィルタ付き
   ノイズ+金属部分音) で、GMに対応のない楽器 (whip 等) も鳴ります。
-- Pushタブの「ドラム」配置は56楽器の全面配置で、同時打ち・
+- 演奏パッドタブの「ドラム」配置は56楽器の全面配置で、同時打ち・
   ステップ入力・リアルタイム録音がそのまま使えます。
   打楽器段がなければボタンで追加できます。
 - LilyPond出力は DrumStaff + `\drummode`。ABCでは

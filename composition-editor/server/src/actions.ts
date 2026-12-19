@@ -23,7 +23,7 @@ const settingsSchema = z.object({
   loop: z.boolean().optional(),
   volume: z.number().min(0).max(1).optional(),
   notation: z.string().max(16).optional(),
-  // Push シミュレータの状態 (遅延補正値は端末依存のため保存しない)
+  // 演奏パッドの状態 (遅延補正値は端末依存のため保存しない)
   pushLayout: z.enum(["scale", "lattice", "chromatic", "drums"]).optional(),
   pushMode: z.enum(["step", "realtime"]).optional(),
   pushDuration: z.enum(["w", "h", "q", "e", "s"]).optional(),

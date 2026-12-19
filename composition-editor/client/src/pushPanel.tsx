@@ -1,4 +1,4 @@
-// Push シミュレータタブの UI。配置・追記・クオンタイズの純粋ロジックは
+// 演奏パッドタブの UI。配置・追記・クオンタイズの純粋ロジックは
 // push.ts、発音は audio.ts の Player (Karplus-Strong) を使う。
 // 設計は PUSH-TAB-DESIGN.md の決定事項と未決事項の確定15項目に従う。
 
@@ -172,11 +172,11 @@ export function PushPanel({
     ];
     const nextScore = appendToVoice(score, voiceRef, { pitches, beats, marks });
     const names = pitches.map((p) => pitchName(p)).join(" ");
-    onCommit(nextScore, `Push入力 ${names} (${beats}拍) → ${voiceLabel}末尾`);
+    onCommit(nextScore, `演奏パッド入力 ${names} (${beats}拍) → ${voiceLabel}末尾`);
     const warned = pads.filter((p) => p.warning);
     if (warned.length > 0)
       addLog(
-        `Push警告: ${warned.map((p) => p.name).join(" ")} は調律表とのずれがコンマ指数で表せないため、最も近いコンマ指数で保持しました (残差 ${warned.map((p) => p.residualCents.toFixed(1)).join(", ")}セント)`,
+        `演奏パッド警告: ${warned.map((p) => p.name).join(" ")} は調律表とのずれがコンマ指数で表せないため、最も近いコンマ指数で保持しました (残差 ${warned.map((p) => p.residualCents.toFixed(1)).join(", ")}セント)`,
       );
     setAccentArm(false);
   };
@@ -199,7 +199,7 @@ export function PushPanel({
     });
     onCommit(
       nextScore,
-      `Pushドラム入力 ${instruments.join(" ")} (${beats}拍) → ${voiceLabel}末尾`,
+      `演奏パッド ドラム入力 ${instruments.join(" ")} (${beats}拍) → ${voiceLabel}末尾`,
     );
     setAccentArm(false);
   };
@@ -303,7 +303,7 @@ export function PushPanel({
       beats,
       marks: takePedalMarks(),
     });
-    onCommit(nextScore, `Push入力 休符 (${beats}拍) → ${voiceLabel}末尾`);
+    onCommit(nextScore, `演奏パッド入力 休符 (${beats}拍) → ${voiceLabel}末尾`);
   };
 
   const insertTie = () => {
@@ -311,7 +311,7 @@ export function PushPanel({
     const voice = getVoice(score, voiceRef);
     const last = voice?.notes[voice.notes.length - 1];
     if (!last || (last.pitches.length === 0 && !last.percussion?.length)) {
-      addLog("Push: タイで伸ばす音がありません");
+      addLog("演奏パッド: タイで伸ばす音がありません");
       return;
     }
     const pitches: Pitch[] = last.pitches.map((p) => ({ ...p }));
@@ -335,7 +335,7 @@ export function PushPanel({
     }
     onCommit(
       nextScore,
-      `Push入力 タイ ${[...pitches.map((p) => pitchName(p)), ...percussion].join(" ")} +${beats}拍`,
+      `演奏パッド入力 タイ ${[...pitches.map((p) => pitchName(p)), ...percussion].join(" ")} +${beats}拍`,
     );
   };
 
@@ -362,7 +362,7 @@ export function PushPanel({
     );
     eventsRef.current = [];
     if (items.length === 0) {
-      addLog("Pushリアルタイム録音: 音がなかったため何も追加しませんでした");
+      addLog("演奏パッド リアルタイム録音: 音がなかったため何も追加しませんでした");
       return;
     }
     if (pedal) {
@@ -377,7 +377,7 @@ export function PushPanel({
     ).length;
     onCommit(
       appendSequence(score, voiceRef, items),
-      `Pushリアルタイム録音 ${noteCount}音をクオンタイズして ${voiceLabel}末尾へ追加`,
+      `演奏パッド リアルタイム録音 ${noteCount}音をクオンタイズして ${voiceLabel}末尾へ追加`,
     );
   };
 
@@ -389,7 +389,7 @@ export function PushPanel({
     recordStartRef.current = countinStart + barBeats * beatMs;
     eventsRef.current = [];
     setPhase("countin");
-    addLog(`Pushリアルタイム録音: カウントイン ${barBeats}拍 (♩=${tempo})`);
+    addLog(`演奏パッド リアルタイム録音: カウントイン ${barBeats}拍 (♩=${tempo})`);
     let nextClick = 0;
     timerRef.current = window.setInterval(() => {
       const now = performance.now();
@@ -398,7 +398,7 @@ export function PushPanel({
         setBeatIndicator((nextClick % barBeats) + 1);
         if (nextClick === barBeats) {
           setPhase("recording");
-          addLog("Pushリアルタイム録音: 録音開始");
+          addLog("演奏パッド リアルタイム録音: 録音開始");
         }
         nextClick++;
       }
@@ -409,7 +409,7 @@ export function PushPanel({
     const nextPedal = !pedal;
     setPedal(nextPedal);
     pedalPendingRef.current = nextPedal ? "pedal-start" : "pedal-end";
-    addLog(nextPedal ? "Pushペダル: 踏む" : "Pushペダル: 離す");
+    addLog(nextPedal ? "演奏パッド ペダル: 踏む" : "演奏パッド ペダル: 離す");
   };
 
   const rows = [7, 6, 5, 4, 3, 2, 1, 0];
@@ -417,7 +417,7 @@ export function PushPanel({
   return (
     <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="font-serif-jp font-bold">Push</h3>
+        <h3 className="font-serif-jp font-bold">演奏パッド</h3>
         <span className="text-sm text-[var(--dim)]" role="status">
           {next
             ? `次は第${next.bar}小節 ${formatBeat(next.beatInBar)}拍目 (${voiceLabel}の末尾)`
@@ -442,13 +442,13 @@ export function PushPanel({
 
       {disabledReason && (
         <p className="pt-2 text-sm text-[var(--danger)]" role="alert">
-          Push入力は無効です: {disabledReason}
+          演奏パッド入力は無効です: {disabledReason}
         </p>
       )}
 
       <div className="flex flex-wrap items-center gap-1 pt-3">
         <span className={labelCls}>配置</span>
-        <div className="flex gap-1" role="group" aria-label="Push配置">
+        <div className="flex gap-1" role="group" aria-label="演奏パッド配置">
           {PUSH_LAYOUTS.map((l) => (
             <button
               key={l.id}
@@ -480,7 +480,7 @@ export function PushPanel({
           ))}
         </div>
         <span className={labelCls}>方式</span>
-        <div className="flex gap-1" role="group" aria-label="Push入力方式">
+        <div className="flex gap-1" role="group" aria-label="演奏パッド入力方式">
           <button
             type="button"
             className={mode === "step" ? btnAccent : btn}
@@ -503,7 +503,7 @@ export function PushPanel({
         </label>
         <select
           id="push-voice"
-          aria-label="Push声部"
+          aria-label="演奏パッド声部"
           className={inputCls}
           value={`${voiceRef.staffIndex}:${voiceRef.voiceIndex}`}
           onChange={(e) => onSettingsChange({ pushVoice: e.target.value })}
@@ -521,7 +521,7 @@ export function PushPanel({
           type="button"
           className={record ? btnAccent : btn}
           aria-pressed={record}
-          aria-label="Push入力の有効無効"
+          aria-label="演奏パッド入力の有効無効"
           onClick={() => onSettingsChange({ pushRecord: !record })}
         >
           {record ? "入力: する" : "入力: 演奏のみ"}
@@ -538,7 +538,7 @@ export function PushPanel({
                 onSettingsChange({
                   pushVoice: `${nextScore.staves.length - 1}:0`,
                 });
-                onCommit(nextScore, "Push: 打楽器段 (5線) を追加");
+                onCommit(nextScore, "演奏パッド: 打楽器段 (5線) を追加");
               }}
             >
               打楽器段を追加 (5線)
@@ -553,7 +553,7 @@ export function PushPanel({
                 onSettingsChange({
                   pushVoice: `${nextScore.staves.length - 1}:0`,
                 });
-                onCommit(nextScore, "Push: 打楽器段 (1線) を追加");
+                onCommit(nextScore, "演奏パッド: 打楽器段 (1線) を追加");
               }}
             >
               打楽器段を追加 (1線)
@@ -565,7 +565,7 @@ export function PushPanel({
       <div
         className="grid grid-cols-8 gap-1 pt-3 select-none [touch-action:none]"
         role="group"
-        aria-label="Push 8×8パッド"
+        aria-label="演奏パッド 8×8"
         onPointerMove={handlePointerMove}
         onPointerUp={(e) => releasePointer(e.pointerId)}
         onPointerCancel={(e) => releasePointer(e.pointerId)}
@@ -638,7 +638,7 @@ export function PushPanel({
                   key={pad.index}
                   type="button"
                   data-pad-index={pad.index}
-                  aria-label={`Pushパッド ${pad.name} 度数${pad.degreeLabel}${pad.isOrigin ? " 原点" : ""}${pad.warning ? " 警告: コンマ指数で表せないずれ" : ""}`}
+                  aria-label={`演奏パッド ${pad.name} 度数${pad.degreeLabel}${pad.isOrigin ? " 原点" : ""}${pad.warning ? " 警告: コンマ指数で表せないずれ" : ""}`}
                   title={
                     pad.warning
                       ? `調律表とのずれがコンマ指数で表せません (残差 ${pad.residualCents.toFixed(1)}セント)。入力時は最も近いコンマ指数で保持します`
@@ -684,7 +684,7 @@ export function PushPanel({
 
       <div className="flex flex-wrap items-center gap-1 pt-3">
         <span className={labelCls}>音価</span>
-        <div className="flex gap-1" role="group" aria-label="Push音価">
+        <div className="flex gap-1" role="group" aria-label="演奏パッド音価">
           {PUSH_DURATIONS.map((d) => (
             <button
               key={d.tok}
@@ -714,13 +714,13 @@ export function PushPanel({
           タイで伸ばす
         </button>
         <button type="button" className={btn} disabled={!canUndo} onClick={onUndo}>
-          Push取り消し
+          演奏パッド取り消し
         </button>
       </div>
 
       <div className="flex flex-wrap items-center gap-1 pt-2">
         <span className={labelCls}>強弱</span>
-        <div className="flex gap-1" role="group" aria-label="Push強弱">
+        <div className="flex gap-1" role="group" aria-label="演奏パッド強弱">
           {PUSH_DYNAMICS.map((d) => (
             <button
               key={d}

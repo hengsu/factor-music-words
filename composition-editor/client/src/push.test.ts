@@ -1,4 +1,4 @@
-// Push 純粋ロジックと DSL 往復不変条件のテスト (bun test)。
+// 演奏パッド純粋ロジックと DSL 往復不変条件のテスト (bun test)。
 // 設計 PUSH-TAB-DESIGN.md の確定15項目のうち、自動検証できるものを覆う。
 
 import { describe, expect, test } from "bun:test";

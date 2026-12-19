@@ -1,4 +1,4 @@
-// Push シミュレータの純粋ロジック。React / DOM / WebAudio には依存せず、
+// 演奏パッドの純粋ロジック。React / DOM / WebAudio には依存せず、
 // 配置計算・声部末尾への追記・小節またぎタイ分割・クオンタイズだけを
 // 扱う (standalone 版でもそのまま再利用でき、bun test で検証できる)。
 // 設計は PUSH-TAB-DESIGN.md の決定事項と未決事項の確定15項目に従う。
@@ -557,7 +557,7 @@ export function appendSequence(
 
 /**
  * 空の打楽器段 (5線または1線) を末尾へ足した新しい Score。
- * Push ドラム配置の入力先を作るためのもの。
+ * 演奏パッドのドラム配置の入力先を作るためのもの。
  */
 export function addPercussionStaff(
   score: Score,

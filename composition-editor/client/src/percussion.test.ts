@@ -2,7 +2,7 @@
 // 設計 PERCUSSION-DESIGN.md: 楽器表56件 (本体と同期)、本名/短縮語の
 // 両著述・emitは本名、既定位置・符頭と上書き、ロール/フラム/ドラッグ、
 // ハイハット開閉は別楽器、5線/1線の打楽器段、DSL往復、ABC保持、
-// LilyPond \drummode、再生イベント展開、Pushドラム配置と追記。
+// LilyPond \drummode、再生イベント展開、演奏パッドのドラム配置と追記。
 
 import { describe, expect, test } from "bun:test";
 import {
@@ -319,7 +319,7 @@ describe("再生イベント", () => {
   });
 });
 
-describe("Pushドラム配置", () => {
+describe("演奏パッドのドラム配置", () => {
   test("56楽器すべてが8×8に1回ずつ、最上段は空き", () => {
     const grid = buildDrumGrid();
     expect(grid.length).toBe(64);

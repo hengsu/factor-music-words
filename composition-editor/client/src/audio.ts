@@ -730,7 +730,7 @@ export class Player {
   }
 
   /**
-   * Push パッドの即時発音。同じ Karplus-Strong 弦モデルを使い、
+   * 演奏パッドの即時発音。同じ Karplus-Strong 弦モデルを使い、
    * 強弱 (velocity) で明るさと大きさが変わる。ペダル中はダンパーが
    * 上がったまま長く鳴り、離すと自然減衰する (設計11)。
    */
@@ -751,7 +751,7 @@ export class Player {
     );
   }
 
-  /** Push ドラム配置の即時発音。 */
+  /** 演奏パッドのドラム配置の即時発音。 */
   playDrum(instrument: string, volume: number, velocity: number): void {
     const ctx = this.ensureCtx();
     void ctx.resume();

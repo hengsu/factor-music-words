@@ -65,3 +65,8 @@
 - 出力: LilyPondは DrumStaff+\\drummode (LilyPondに語がない楽器は注釈付き sn、1線は line-count 上書き。LilyPond 2.24.4でコンパイル確認)。ABCは !factor-percussion:…! 装飾+x と clef=percussion/percussion1 で保持し、本体ABCの "^kick"x も読める
 - 検証: `client/src/percussion.test.ts` 22件 (楽器表・DSL/ABC往復・描画・LilyPond・再生展開・Push配置/追記/クオンタイズ) と既存 push.test.ts 21件が全通過。「夜の窓辺」と全例のDSL/ABC往復も不変を確認
 - ソース書き出しに percussion.test.ts / PERCUSSION-DESIGN.md を追加し再生成 (39ファイル、exportSource説明も実数に合わせた)
+
+## 「演奏パッド」への改名 (2026-12-20 編集)
+- 「『演奏パッド』に改名する」(利用者 2026-12-20)。「Push」タブ名・画面内の表示文言 (見出し・ログ・aria-label・取り消しボタン)・ヘルプ・README・設計文書 (`PUSH-TAB-DESIGN.md`、`PERCUSSION-DESIGN.md`)・`space.json` の説明を「演奏パッド」にそろえた
+- Ableton Push への言及は設計の背景として残し、機能名としては使わない。内部のファイル名・識別子 (`push.ts`、`pushPanel.tsx`、`pushLayout` 等の設定キー) は変更していないため、既存プロジェクトと機能に影響はない
+- ソース書き出しアーカイブを再生成した (ファイル数は不変)
