@@ -3787,7 +3787,69 @@ TUPLE: closure-walk visited order ;
         { "diff-output" "" }
     } ;
 
-:: verify-factor-vocab ( vocab-name -- report )
+! Re-entrancy guard: verification reloads the vocabulary's
+! source files, executing their top-level code.  A file that
+! calls verify-factor-vocab (on its own vocabulary) or
+! verify-word (on one of its V: / V:: words) at top level
+! therefore re-enters the same verification during the
+! reload, recursing until the retain stack overflows
+! (measured 2026-12-19).  The guard tracks in-progress
+! verification keys -- { "vocab" name } or
+! { "word" vocab-name word-name } -- in a global (the
+! declaration registry is global too, so concurrent
+! verification of the same target was never supported); a
+! re-entrant call for a key already in progress does not
+! recurse: it returns a report marked "reentrant" with the
+! skip named in "errors", and the outer call -- which
+! reloads the file and verifies the fresh declarations --
+! produces the real report.  Different keys still nest
+! (verify-word inside verify-factor-vocab's reload, or the
+! auto-verify hook firing during a reload), and each such
+! nesting is bounded by the same guard one level down.
+
+SYMBOL: (verify-in-progress)
+
+:: (reentrant-report) ( vocab-name description -- report )
+    "re-entrant verification skipped: " description append
+    " is already in progress; this call was re-executed by"
+    append " the outer call's reload, and the outer call's"
+    append " report is the result" append :> message
+    H{
+        { "vocab" vocab-name }
+        { "reentrant" t }
+        { "dependencies" { } }
+        { "paths" { } }
+        { "types" { } }
+        { "prelude" "" }
+        { "laws" { } }
+        { "cases" { } }
+        { "translation" f }
+        { "source" "" }
+        { "proved" { } }
+        { "unproved" { } }
+        { "passed" { } }
+        { "failed" { } }
+        { "details" { } }
+        { "errors" { } }
+        { "unsupported" { } }
+        { "output" "" }
+        { "diff-output" "" }
+    } clone :> report
+    message 1array "errors" report set-at
+    report ;
+
+:: (with-verify-guard) ( key vocab-name description quot -- report )
+    (verify-in-progress) get-global { } or :> active
+    key active member? [
+        vocab-name description (reentrant-report)
+    ] [
+        active key suffix (verify-in-progress) set-global
+        [ quot call( -- report ) ]
+        [ active (verify-in-progress) set-global ]
+        finally
+    ] if ;
+
+:: (verify-factor-vocab) ( vocab-name -- report )
     vocab-name lean-declaration-record :> record0
     vocab-name record0 (vocab-source-files) :> own-paths
     own-paths empty? record0 not and [
@@ -3817,6 +3879,13 @@ TUPLE: closure-walk visited order ;
         vocab-name dependencies paths own-types own-laws
         own-cases message (vocab-error-report)
     ] recover ;
+
+:: verify-factor-vocab ( vocab-name -- report )
+    "vocab" vocab-name 2array vocab-name
+    "verify-factor-vocab on vocabulary \"" vocab-name append
+    "\"" append
+    [ vocab-name (verify-factor-vocab) ]
+    (with-verify-guard) ;
 
 ! ---------- Stage 6 Phase 2: type-inference proposals ----------
 ! Constraint collection plus proposals (design §13.2 item 7,
@@ -5372,7 +5441,7 @@ DEFER: (inf-exec-word)
 ! search vocabularies, so it must be self-contained apart
 ! from library words.
 
-:: verify-word ( word -- report )
+:: (verify-word) ( word -- report )
     word "lean-source" word-prop :> source
     source [
         "verify-word: " word name>> append
@@ -5411,6 +5480,15 @@ DEFER: (inf-exec-word)
         word name>> "word" report set-at
         report
     ] recover ;
+
+:: verify-word ( word -- report )
+    "word" word vocabulary>> word name>> 3array
+    word vocabulary>>
+    "verify-word on " word name>> append
+    [ word (verify-word) ]
+    (with-verify-guard) :> report
+    word name>> "word" report set-at
+    report ;
 
 ! Install the auto-verify hook factor.lean.decl calls after a
 ! V: definition when lean-auto-verify is set true (default

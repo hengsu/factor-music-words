@@ -1298,3 +1298,52 @@ unit-test
 [ "factor.lean.demo-word" require
   "double" "factor.lean.demo-word" lookup-word verify-word ]
 must-fail
+
+! ---------- Re-entrancy guard ----------
+! Verification reloads the vocabulary's files, executing
+! top-level code, so a file calling verify-word /
+! verify-factor-vocab on itself at top level re-enters
+! during the reload (as a script this recursed to retain
+! stack overflow).  The guard returns a report marked
+! "reentrant" for the inner call instead.  These tests
+! simulate the nested call by seeding the in-progress set
+! with the call's key, which is exactly the state the
+! reload re-entry sees; no Lean invocation is needed
+! because the re-entrant call is skipped before any work.
+
+:: (seeded-reentrant-word) ( -- values )
+    { { "word" "factor.lean.demo-word" "quadruple" } }
+    (verify-in-progress) set-global
+    "factor.lean.demo-word" require
+    "quadruple" "factor.lean.demo-word" lookup-word
+    verify-word :> report
+    { } (verify-in-progress) set-global
+    report "reentrant" of
+    report "word" of
+    report "errors" of length
+    report "proved" of length 4array ;
+
+[ { t "quadruple" 1 0 } ] [ (seeded-reentrant-word) ]
+unit-test
+
+:: (seeded-reentrant-vocab) ( -- values )
+    { { "vocab" "factor.lean.demo-unsupported" } }
+    (verify-in-progress) set-global
+    "factor.lean.demo-unsupported" verify-factor-vocab
+    :> report
+    { } (verify-in-progress) set-global
+    report "reentrant" of
+    report "vocab" of
+    report "errors" of length 3array ;
+
+[ { t "factor.lean.demo-unsupported" 1 } ]
+[ (seeded-reentrant-vocab) ]
+unit-test
+
+! The guard does not stick: after the seeded call, the
+! same vocabulary verifies normally again (unsupported
+! word reported, no reentrant mark).
+[ { { "set-nth" } f } ]
+[ "factor.lean.demo-unsupported" verify-factor-vocab
+  dup "unsupported" of swap "reentrant" of 2array ]
+unit-test
