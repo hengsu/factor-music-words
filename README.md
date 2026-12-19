@@ -10,6 +10,9 @@ MIDI・ABC・Markdownノートなどへ投影します。
 ## まず読む
 
 - 概要書・入門書（グラフブック）: [book/](book/) — 背骨15ページと証拠グラフ
+- 『Factor の機械証明：Lean への橋のコンパニオン』:
+  [docs/proof-companion/preface.md](docs/proof-companion/preface.md) —
+  Factor→Lean 橋で法則を証明し差分テストで確かめる方法と、その境界
 - 設計書: [NOTATION-DESIGN.md](NOTATION-DESIGN.md)
 - 投影の対応・損失表: [CORRESPONDENCE.md](CORRESPONDENCE.md)
 - 詳細版README（従来の長い版）: [README-full.md](README-full.md)

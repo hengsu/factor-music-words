@@ -1423,6 +1423,12 @@ code/bold/italic/links), not full CommonMark.
 
 ## Lean translation (`factor.lean` vocabulary)
 
+A book-length companion (in Japanese),
+『Factor の機械証明：Lean への橋のコンパニオン』, explains how to
+prove laws about Factor words through this bridge and check the
+translation by differential testing, including where the boundary
+lies: [docs/proof-companion/preface.md](docs/proof-companion/preface.md).
+
 A prototype translator from Factor to Lean 4, built as Stage 1 of
 the design in `LEAN-BRIDGE-DESIGN.md`. It takes word definitions as
 strings and produces Lean definitions by symbolic stack execution:
