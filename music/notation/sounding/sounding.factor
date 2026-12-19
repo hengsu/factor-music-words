@@ -2,6 +2,9 @@
 !
 ! Projects the notation model to sounding events
 ! { onset-beats ratio beats }, exact rationals throughout.
+! A percussion head sounds as { onset-beats instrument
+! beats } with the instrument name string in place of
+! the ratio; ties do not merge percussion hits.
 ! Ties merge (per chord head), tuplets scale real time, grace
 ! notes are excluded, repeats expand with their alternatives,
 ! rests (spacer rests included) advance the clock. A
@@ -70,10 +73,16 @@ DEFER: (walk-events)
             state dup onset>> event scale (beats) + >>onset drop ] }
         { [ event chord-event? ]
           [ event heads>> [| head |
-                state head pitch>> ratio>> state factor>> *
-                event scale (beats)
-                head marks>> "tie" has-mark?
-                event marks>> "tie" has-mark? or (sound-pitch)
+                head percussion-head? [
+                    state onset>> head instrument>>
+                    event scale (beats) 3array
+                    state results>> push
+                ] [
+                    state head pitch>> ratio>> state factor>> *
+                    event scale (beats)
+                    head marks>> "tie" has-mark?
+                    event marks>> "tie" has-mark? or (sound-pitch)
+                ] if
             ] each
             state dup onset>> event scale (beats) + >>onset drop ] }
         { [ event rest-event? ]
@@ -138,7 +147,9 @@ DEFER: (item-voice-factors)
 :: (pairs>sounding) ( pairs -- sounding )
     pairs [ first ] map voices-performance-plan :> plan
     pairs [ first2 plan swap (voice-plan>sounding) ] map
-    concat sort ;
+    concat
+    [ dup first swap second dup number?
+      [ >float ] [ drop 0 ] if 2array ] sort-by ;
 
 :: (voices>sounding) ( voices -- sounding )
     voices [ 1 2array ] map (pairs>sounding) ;

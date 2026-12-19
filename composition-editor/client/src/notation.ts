@@ -5,6 +5,8 @@ import {
 barBeatsOf,
 barCount,
 keySignatureAlters,
+percussionNotehead,
+percussionPosition,
 pitchAlter,
 type NoteEv,
 type Score,
@@ -75,18 +77,31 @@ export function layoutScore(score: Score, opts?: { title?: string }): Layout {
 
     score.staves.forEach((staff, si) => {
       const topY = sysY + si * (STAFF_H + staffGap);
-      const topStep = staff.clef === "treble" ? 38 : 26;
-      const midStep = staff.clef === "treble" ? 34 : 22;
-      // staff lines
-      for (let l = 0; l < 5; l++)
-        ops.push({ t: "line", x1: MARGIN, y1: topY + l * LINE, x2: W - MARGIN, y2: topY + l * LINE, w: 0.8, sys });
-      // clef
-      ops.push({
-        t: "text", x: MARGIN + 2, y: topY + STAFF_H - 2,
-        s: staff.clef === "treble" ? "𝄞" : "𝄢",
-        size: staff.clef === "treble" ? 46 : 34, sys,
-      });
-      if (sys === 0) {
+      const isPercussion =
+        staff.clef === "percussion" || staff.clef === "percussion-1";
+      const oneLine = staff.clef === "percussion-1";
+      // 打楽器5線はト音記号と同じ段位置 (既定位置27..40が収まる)。
+      const topStep = staff.clef === "bass" ? 26 : 38;
+      const midStep = staff.clef === "bass" ? 22 : 34;
+      // staff lines (1線譜は中央の1本だけ)
+      if (oneLine) {
+        ops.push({ t: "line", x1: MARGIN, y1: topY + STAFF_H / 2, x2: W - MARGIN, y2: topY + STAFF_H / 2, w: 0.8, sys });
+      } else {
+        for (let l = 0; l < 5; l++)
+          ops.push({ t: "line", x1: MARGIN, y1: topY + l * LINE, x2: W - MARGIN, y2: topY + l * LINE, w: 0.8, sys });
+      }
+      // clef (打楽器記号は2本の太い縦棒)
+      if (isPercussion) {
+        for (const dx of [4, 12])
+          ops.push({ t: "rect", x: MARGIN + dx, y: topY + LINE, w: 4.5, h: STAFF_H - LINE * 2, fill: true, sys });
+      } else {
+        ops.push({
+          t: "text", x: MARGIN + 2, y: topY + STAFF_H - 2,
+          s: staff.clef === "treble" ? "𝄞" : "𝄢",
+          size: staff.clef === "treble" ? 46 : 34, sys,
+        });
+      }
+      if (sys === 0 && !isPercussion) {
         // key signature
         let kx = MARGIN + 40;
         const order = [3, 0, 4, 1, 5, 2, 6];
@@ -108,6 +123,10 @@ export function layoutScore(score: Score, opts?: { title?: string }): Layout {
           kx += 11;
         }
         // time signature
+        ops.push({ t: "text", x: barsX - 16, y: topY + LINE * 1.8, s: String(score.time[0]), size: 19, bold: true, anchor: "middle", sys });
+        ops.push({ t: "text", x: barsX - 16, y: topY + LINE * 3.8, s: String(score.time[1]), size: 19, bold: true, anchor: "middle", sys });
+      }
+      if (sys === 0 && isPercussion) {
         ops.push({ t: "text", x: barsX - 16, y: topY + LINE * 1.8, s: String(score.time[0]), size: 19, bold: true, anchor: "middle", sys });
         ops.push({ t: "text", x: barsX - 16, y: topY + LINE * 3.8, s: String(score.time[1]), size: 19, bold: true, anchor: "middle", sys });
       }
@@ -140,11 +159,17 @@ export function layoutScore(score: Score, opts?: { title?: string }): Layout {
           if (note.bar < firstBar || note.bar > lastBar) continue;
           const barIdx = note.bar - firstBar;
           const x = barsX + barIdx * barW + 20 + (note.beatInBar / barBeats) * (barW - 34);
-          const ys = note.pitches.map((p) => stepY(topY, topStep, p.step));
+          const headSteps = [
+            ...note.pitches.map((p) => p.step),
+            ...(note.percussion ?? []).map((h) =>
+              oneLine ? midStep : percussionPosition(h),
+            ),
+          ];
+          const ys = headSteps.map((step) => stepY(topY, topStep, step));
           const yTop = ys.length ? Math.min(...ys) : topY + STAFF_H / 2;
           const yBot = ys.length ? Math.max(...ys) : topY + STAFF_H / 2;
-          const avgStep = note.pitches.length
-            ? note.pitches.reduce((s, p) => s + p.step, 0) / note.pitches.length
+          const avgStep = headSteps.length
+            ? headSteps.reduce((s, step) => s + step, 0) / headSteps.length
             : midStep;
           const stemUp = avgStep < midStep;
           notePos.set(note, {
@@ -157,7 +182,9 @@ export function layoutScore(score: Score, opts?: { title?: string }): Layout {
         let group: NoteEv[] = [];
         for (const note of voice.notes) {
           if (note.bar < firstBar || note.bar > lastBar) continue;
-          const beamable = note.beats <= 0.5 && note.pitches.length > 0;
+          const beamable =
+            note.beats <= 0.5 &&
+            (note.pitches.length > 0 || (note.percussion?.length ?? 0) > 0);
           if (beamable) {
             const prev = group[group.length - 1];
             if (prev && (prev.bar !== note.bar || Math.floor(prev.beatInBar) !== Math.floor(note.beatInBar))) {
@@ -202,20 +229,27 @@ export function layoutScore(score: Score, opts?: { title?: string }): Layout {
           const { x } = pos;
           if (note.spacer) {
             // nothing
-          } else if (note.rest || note.pitches.length === 0) {
+          } else if (
+            note.rest ||
+            (note.pitches.length === 0 && (note.percussion?.length ?? 0) === 0)
+          ) {
             const glyph = note.beats >= 4 ? "𝄻" : note.beats >= 2 ? "𝄼" : note.beats >= 1 ? "𝄽" : "𝄾";
             ops.push({ t: "text", x, y: topY + STAFF_H / 2 + 8, s: glyph, size: 26, anchor: "middle", sys });
           } else {
             // ledger lines + accidentals + noteheads
             const sorted = [...note.pitches].sort((a, b) => a.step - b.step);
+            const ledgerFor = (step: number) => {
+              if (oneLine) return;
+              if (step > topStep)
+                for (let ls = topStep + 2; ls <= step; ls += 2)
+                  ops.push({ t: "line", x1: x - 9, y1: stepY(topY, topStep, ls), x2: x + 9, y2: stepY(topY, topStep, ls), w: 0.9, sys });
+              if (step < topStep - 8)
+                for (let ls = topStep - 10; ls >= step; ls -= 2)
+                  ops.push({ t: "line", x1: x - 9, y1: stepY(topY, topStep, ls), x2: x + 9, y2: stepY(topY, topStep, ls), w: 0.9, sys });
+            };
             for (const p of sorted) {
               const y = stepY(topY, topStep, p.step);
-              if (p.step > topStep)
-                for (let s = topStep + 2; s <= p.step; s += 2)
-                  ops.push({ t: "line", x1: x - 9, y1: stepY(topY, topStep, s), x2: x + 9, y2: stepY(topY, topStep, s), w: 0.9, sys });
-              if (p.step < topStep - 8)
-                for (let s = topStep - 10; s >= p.step; s -= 2)
-                  ops.push({ t: "line", x1: x - 9, y1: stepY(topY, topStep, s), x2: x + 9, y2: stepY(topY, topStep, s), w: 0.9, sys });
+              ledgerFor(p.step);
               const alter = pitchAlter(p);
               const letter = ((p.step % 7) + 7) % 7;
               const keyAlter = keyAlters.get(letter) ?? 0;
@@ -231,6 +265,50 @@ export function layoutScore(score: Score, opts?: { title?: string }): Layout {
                 fill: note.beats < 2, sys,
               });
             }
+            // 打楽器の符頭: 既定符頭 (通常 / x / ダイヤ / ハーモニクス)
+            for (const head of note.percussion ?? []) {
+              const step = oneLine ? midStep : percussionPosition(head);
+              const y = stepY(topY, topStep, step);
+              ledgerFor(step);
+              const kind = percussionNotehead(head);
+              if (kind === "x") {
+                ops.push({ t: "line", x1: x - 4.5, y1: y - 4, x2: x + 4.5, y2: y + 4, w: 1.4, sys });
+                ops.push({ t: "line", x1: x - 4.5, y1: y + 4, x2: x + 4.5, y2: y - 4, w: 1.4, sys });
+              } else if (kind === "diamond" || kind === "harmonic") {
+                ops.push({
+                  t: "path",
+                  d: `M ${x} ${y - 5} L ${x + 6} ${y} L ${x} ${y + 5} L ${x - 6} ${y} Z`,
+                  fill: kind === "diamond" && note.beats < 2, sys,
+                });
+              } else {
+                ops.push({
+                  t: "ellipse", x, y, rx: 5.4, ry: 3.8,
+                  fill: note.beats < 2, sys,
+                });
+              }
+              if (head.instrument === "hihat-open")
+                ops.push({ t: "text", x, y: y - 10, s: "o", size: 13, anchor: "middle", sys });
+            }
+            // flam / drag の装飾打撃 (小さい符頭を主音の前に)
+            if (
+              (note.percussion?.length ?? 0) > 0 &&
+              (note.marks.includes("flam") || note.marks.includes("drag"))
+            ) {
+              const graceCount = note.marks.includes("drag") ? 2 : 1;
+              const head = (note.percussion ?? [])[0];
+              const step = oneLine
+                ? midStep
+                : head
+                  ? percussionPosition(head)
+                  : midStep;
+              const gy = stepY(topY, topStep, step);
+              for (let g = 0; g < graceCount; g++) {
+                const gx = x - 13 - (graceCount - 1 - g) * 10;
+                ops.push({ t: "ellipse", x: gx, y: gy, rx: 3.4, ry: 2.4, fill: true, sys });
+                ops.push({ t: "line", x1: gx + 3, y1: gy, x2: gx + 3, y2: gy - 16, w: 0.9, sys });
+                ops.push({ t: "line", x1: gx - 1, y1: gy - 6, x2: gx + 7, y2: gy - 13, w: 1, sys });
+              }
+            }
             // stem
             if (note.beats < 4) {
               const stemX = pos.stemUp ? x + 5 : x - 5;
@@ -244,6 +322,18 @@ export function layoutScore(score: Score, opts?: { title?: string }): Layout {
                   fill: true, sys,
                 });
               }
+            }
+            if (note.marks.includes("roll") && note.beats < 4) {
+              // ロール: 符幹を横切るトレモロの斜線3本
+              const stemX = pos.stemUp ? x + 5 : x - 5;
+              const midY = (pos.stemEndY + (pos.stemUp ? pos.yTop : pos.yBot)) / 2;
+              for (let r = -1; r <= 1; r++)
+                ops.push({
+                  t: "line",
+                  x1: stemX - 6, y1: midY + r * 6 + 3,
+                  x2: stemX + 6, y2: midY + r * 6 - 3,
+                  w: 1.8, sys,
+                });
             }
             if (note.durTok.includes(".")) {
               const dots = note.durTok.split(".").length - 1;
@@ -291,11 +381,20 @@ export function layoutScore(score: Score, opts?: { title?: string }): Layout {
                 t: "text", x, y: pos.yTop - 12,
                 s: ">", size: 16, bold: true, anchor: "middle", sys,
               });
-            } else if (m === "tie-start" && note.pitches.length > 0) {
+            } else if (
+              m === "tie-start" &&
+              (note.pitches.length > 0 || (note.percussion?.length ?? 0) > 0)
+            ) {
               const nextNote = voice.notes[noteIdx + 1];
               const nextPos = nextNote ? notePos.get(nextNote) : undefined;
-              for (const pitch of note.pitches) {
-                const y = stepY(topY, topStep, pitch.step) + (pos.stemUp ? 7 : -7);
+              const tieSteps = [
+                ...note.pitches.map((pitch) => pitch.step),
+                ...(note.percussion ?? []).map((head) =>
+                  oneLine ? midStep : percussionPosition(head),
+                ),
+              ];
+              for (const tieStep of tieSteps) {
+                const y = stepY(topY, topStep, tieStep) + (pos.stemUp ? 7 : -7);
                 const x2 = nextPos ? nextPos.x - 6 : x + 26;
                 const dir = pos.stemUp ? 1 : -1;
                 ops.push({

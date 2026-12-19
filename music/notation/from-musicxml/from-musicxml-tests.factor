@@ -266,7 +266,7 @@ IN: music.notation.from-musicxml.tests
       "<type>quarter</type></note>"
       "</measure></part></score-partwise>" } concat
     musicxml>notation-score voices-of first bars>> first
-    events>> length 1 =
+    events>> length 2 =
     [ "<score-opus/>" musicxml>notation-score ]
     [ drop t ] recover ;
 
@@ -633,3 +633,10 @@ unit-test
     corpus-xml voices-of second bars>> first bar-total 1 = ;
 
 { t t } [ corpus-padding-check ] unit-test
+
+USING: music.notation.musicxml music.notation.percussion
+       music.notation.sounding ;
+{ { { 0 "kick" 1 } { 1 "snare" 1 } } }
+[ [ kick q , snare q , ] voice 1array percussion-staff
+  1array <score> >musicxml musicxml>notation-score
+  >sounding ] unit-test

@@ -634,3 +634,10 @@ unit-test
   dup >midi-bytes
   swap 112 H{ { "humanize-seed" 42 } }
   score>midi-bytes/options = ] unit-test
+
+USING: music.notation.percussion ;
+! kick sounds on channel 10 (0x99) at GM key 36;
+! whip has no GM sound and is dropped
+{ t } [ [ kick q , whip q , ] voice 1array
+        percussion-staff 1array <score> 120 score>midi-bytes
+        { 0x99 36 } swap subseq? ] unit-test

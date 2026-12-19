@@ -7,6 +7,10 @@
 // 調律は %%factor-tuning ディレクティブで保持する (他のABCツールでは無視される)。
 // コンマ指数 (comma-up/down) は !factor-comma:1,-1! 装飾で保持する
 // (音符の各音高に対応する指数の並び。他のABCツールでは無視される想定)。
+// 打楽器も同様に !factor-percussion:kick+hihat-closed! 装飾 + x で保持し、
+// ロール/フラム/ドラッグ/ティンパニは !factor-roll! 等で保持する。
+// 本体ABC出力の "^kick"x (注釈+スペーサ) も打楽器として読み取る。
+// 打楽器段は V:n clef=percussion (1線は clef=percussion1)。
 // 和音記号 "F"・装飾音 {..}・歌詞は DSL に対応物がないため、警告を出して落とす。
 
 import {
@@ -14,13 +18,16 @@ import {
   beatsToFraction,
   keySignatureAlters,
   naturalSemi,
+  percussionInstrument,
   pitchAlter,
   pitchName,
   type DslError,
   type NoteEv,
+  type PercussionHead,
   type Pitch,
   type Score,
   type Staff,
+  type StaffClef,
 } from "./music";
 
 export interface AbcParseResult {
@@ -86,7 +93,7 @@ const MODE_ALIASES: Record<string, string> = {
 
 interface VoiceState {
   id: string;
-  clef: "treble" | "bass";
+  clef: StaffClef;
   clefExplicit: boolean;
   notes: NoteEv[];
   bar: number;
@@ -95,6 +102,7 @@ interface VoiceState {
   accidentalMemory: Map<number, number>; // step -> alter (小節内)
   pendingMarks: string[];
   pendingComma: number[] | null;
+  pendingPercussion: PercussionHead[] | null;
   lastNote: NoteEv | null;
   tupletRemaining: number;
   tupletFactor: number;
@@ -114,6 +122,7 @@ function newVoice(id: string): VoiceState {
     accidentalMemory: new Map(),
     pendingMarks: [],
     pendingComma: null,
+    pendingPercussion: null,
     lastNote: null,
     tupletRemaining: 0,
     tupletFactor: 1,
@@ -252,7 +261,13 @@ export function parseAbc(src: string): AbcParseResult {
     } else if (c.startsWith("bass") || c === "f") {
       voice.clef = "bass";
       voice.clefExplicit = true;
-    } else if (c.startsWith("alto") || c.startsWith("tenor") || c.startsWith("perc")) {
+    } else if (c === "percussion1" || c === "perc1") {
+      voice.clef = "percussion-1";
+      voice.clefExplicit = true;
+    } else if (c.startsWith("perc")) {
+      voice.clef = "percussion";
+      voice.clefExplicit = true;
+    } else if (c.startsWith("alto") || c.startsWith("tenor")) {
       warn(`${line}行目: 音部記号 ${clefWord} はト音記号として扱います`);
       voice.clef = "treble";
       voice.clefExplicit = true;
@@ -280,12 +295,19 @@ export function parseAbc(src: string): AbcParseResult {
       });
       voice.pendingComma = null;
     }
-    if (voice.tiePending && pitches.length > 0 && !marks.includes("tie-end"))
+    const percussion = voice.pendingPercussion ?? undefined;
+    voice.pendingPercussion = null;
+    if (
+      voice.tiePending &&
+      (pitches.length > 0 || (percussion?.length ?? 0) > 0) &&
+      !marks.includes("tie-end")
+    )
       marks.push("tie-end");
     voice.tiePending = false;
     const note: NoteEv = {
       pitches,
-      rest: opts.rest ?? pitches.length === 0,
+      ...(percussion && percussion.length > 0 ? { percussion } : {}),
+      rest: opts.rest ?? (pitches.length === 0 && !percussion?.length),
       spacer: opts.spacer ?? false,
       beats,
       durTok: beatsToDurTok(beats),
@@ -501,7 +523,13 @@ export function parseAbc(src: string): AbcParseResult {
         const text = s.slice(i + 1, close);
         if (/^[~^_<>@]/.test(text)) {
           const body = text.slice(1).toLowerCase();
-          if (body.includes("rit")) addPending(voice, "ritardando");
+          const inst = percussionInstrument(body);
+          if (inst) {
+            voice.pendingPercussion = [
+              ...(voice.pendingPercussion ?? []),
+              { instrument: inst },
+            ];
+          } else if (body.includes("rit")) addPending(voice, "ritardando");
           else if (body.includes("a tempo")) addPending(voice, "ritardando-end");
           else if (body.includes("accel")) addPending(voice, "accel");
           else warn("注釈はDSL変換で保持されません (rit. / a tempo / accel. のみ保持)");
@@ -521,9 +549,30 @@ export function parseAbc(src: string): AbcParseResult {
         }
         const name = s.slice(i + 1, close).toLowerCase();
         const commaMatch = /^factor-comma:(-?\d+(?:,-?\d+)*)$/.exec(name);
+        const percMatch = /^factor-percussion:(.+)$/.exec(name);
         const mark = DECORATION_MARKS[name];
         if (commaMatch)
           voice.pendingComma = (commaMatch[1] ?? "0").split(",").map(Number);
+        else if (percMatch) {
+          const heads: PercussionHead[] = [];
+          for (const part of (percMatch[1] ?? "").split("+")) {
+            const [word, pos] = part.split("@");
+            const inst = word ? percussionInstrument(word) : null;
+            if (inst)
+              heads.push({
+                instrument: inst,
+                ...(pos !== undefined && /^-?\d+$/.test(pos)
+                  ? { position: Number(pos) }
+                  : {}),
+              });
+            else warn(`装飾 !${name}! の楽器 ${part} が不明です`);
+          }
+          if (heads.length > 0) voice.pendingPercussion = heads;
+        } else if (name === "factor-roll") addPending(voice, "roll");
+        else if (name === "factor-flam") addPending(voice, "flam");
+        else if (name === "factor-drag") addPending(voice, "drag");
+        else if (name === "factor-timpani")
+          addPending(voice, "instrument:timpani");
         else if (mark) addPending(voice, mark);
         else warn(`装飾 !${name}! には対応していないため落とします`);
         i = close + 1;
@@ -582,9 +631,10 @@ export function parseAbc(src: string): AbcParseResult {
       if (c === "z" || c === "x") {
         const dur = readDuration(s, i + 1);
         i = dur.next;
+        const hasPercussion = (voice.pendingPercussion?.length ?? 0) > 0;
         pushNote(voice, [], unit() * dur.ratio * durationFactor(voice), {
-          rest: c === "z",
-          spacer: c === "x",
+          rest: c === "z" && !hasPercussion,
+          spacer: c === "x" && !hasPercussion,
         });
         continue;
       }
@@ -904,7 +954,11 @@ function abcNote(
     else if (mark.startsWith("tempo:")) {
       const t = Number(mark.slice(6));
       if (t) before.push(`[Q:1/4=${t}]`);
-    } else if (mark === "slur-start") slurStart = true;
+    } else if (mark === "roll") before.push("!factor-roll!");
+    else if (mark === "flam") before.push("!factor-flam!");
+    else if (mark === "drag") before.push("!factor-drag!");
+    else if (mark === "instrument:timpani") before.push("!factor-timpani!");
+    else if (mark === "slur-start") slurStart = true;
     else if (mark === "slur-end") slurEnd = true;
     else if (mark === "tie-start") tie = true;
     else if (mark === "tie-end" || mark === "repeat-start" || mark === "repeat-end" || mark.startsWith("volta:")) {
@@ -915,8 +969,20 @@ function abcNote(
     before.push(
       `!factor-comma:${n.pitches.map((p) => p.comma ?? 0).join(",")}!`,
     );
+  if ((n.percussion?.length ?? 0) > 0)
+    before.push(
+      `!factor-percussion:${(n.percussion ?? [])
+        .map(
+          (h) =>
+            h.instrument +
+            (h.position !== undefined ? `@${h.position}` : ""),
+        )
+        .join("+")}!`,
+    );
   let body: string;
   if (n.spacer) body = `x${abcDuration(n.beats)}`;
+  else if ((n.percussion?.length ?? 0) > 0 && n.pitches.length === 0)
+    body = `x${abcDuration(n.beats)}`;
   else if (n.rest || n.pitches.length === 0) body = `z${abcDuration(n.beats)}`;
   else if (n.pitches.length === 1)
     body = `${abcPitch(n.pitches[0] as Pitch, keyAlters, memory)}${abcDuration(n.beats)}`;
@@ -951,7 +1017,10 @@ export function scoreToAbc(score: Score): string {
     `K:${abcKeyName(score)}`,
     `%%factor-tuning ${score.tuning}`,
   ];
-  for (const v of voiceIds) out.push(`V:${v.id} clef=${v.clef}`);
+  for (const v of voiceIds)
+    out.push(
+      `V:${v.id} clef=${v.clef === "percussion-1" ? "percussion1" : v.clef}`,
+    );
   if (voiceIds.length > 1) {
     out.push(
       score.staves.length === 2

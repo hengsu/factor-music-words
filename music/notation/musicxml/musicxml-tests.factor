@@ -531,3 +531,12 @@ unit-test
   [ c4 q , ] voice 1array "tab" swap make-staff 1array <score>
   >musicxml "<sign>TAB</sign><line>5</line>" contains? ]
 unit-test
+
+USING: music.notation.percussion ;
+{ t } [ [ kick q , snare q drum-roll , ] voice 1array
+        percussion-staff 1array <score> >musicxml
+        "<unpitched>" contains? ] unit-test
+{ t } [ [ kick q , ] voice 1array percussion-staff
+        1array <score> >musicxml
+        "<midi-unpitched>36</midi-unpitched>" contains? ]
+    unit-test

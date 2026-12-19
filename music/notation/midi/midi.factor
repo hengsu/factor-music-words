@@ -640,6 +640,44 @@ DEFER: (perf-events)
     state dup onset>> state breath>> + >>onset
     0 >>breath drop ;
 
+! One percussion hit as a perf-note whose ratio slot
+! holds the instrument name string; perf-note>midi-note
+! turns it into a GM key on channel 10, or drops it
+! when the instrument has no GM sound. A roll repeats
+! the hit every 32nd note; flam/drag add grace hits at
+! the onset and delay the main hit by an eighth/sixteenth
+! of a beat, shortened to end with the event.
+:: (sound-percussion)
+    ( state head marks beats boost -- )
+    marks "roll" has-mark? :> roll?
+    marks "flam" has-mark? :> flam?
+    marks "drag" has-mark? :> drag?
+    flam? [ 1 ] [ drag? [ 2 ] [ 0 ] if ] if :> graces
+    graces 8 / :> delay
+    graces <iota> [| i |
+        state onset>> i 16 / +
+        1/16 head instrument>>
+        state velocity>> boost + 20 - 1 max
+        0 f state voice>> t t 0 f perf-note boa
+        state notes>> push
+    ] each
+    roll? [
+        beats delay - 8 * ceiling >integer 1 max :> hits
+        hits <iota> [| i |
+            state onset>> delay + i 8 / +
+            1/8 head instrument>>
+            state velocity>> boost +
+            0 f state voice>> t t 0 f perf-note boa
+            state notes>> push
+        ] each
+    ] [
+        state onset>> delay +
+        beats delay - 1/16 max head instrument>>
+        state velocity>> boost +
+        0 f state voice>> t t 0 f perf-note boa
+        state notes>> push
+    ] if ;
+
 :: (perf-event) ( state event scale -- )
     {
         { [ event grace-event? ] [ ] }
@@ -673,16 +711,22 @@ DEFER: (perf-events)
                 beats nheads 1 - 2 * / min
             ] [ 0 ] if :> stagger
             event heads>>
-            [ pitch>> semi>> ] sort-by :> sorted-heads
+            [ head-pitch [ semi>> ] [ 0 ] if* ]
+            sort-by :> sorted-heads
             sorted-heads [| head index |
                 head marks>> event marks>> append :> head-marks
                 state head-marks marks "fermata" has-mark?
                 (head-performance) :> staccato? :> boost
-                state head pitch>> head-marks beats boost
-                staccato?
-                head marks>> "tie" has-mark?
-                event marks>> "tie" has-mark? or
-                index stagger * (sound-head)
+                head percussion-head? [
+                    state head head-marks beats boost
+                    (sound-percussion)
+                ] [
+                    state head pitch>> head-marks beats boost
+                    staccato?
+                    head marks>> "tie" has-mark?
+                    event marks>> "tie" has-mark? or
+                    index stagger * (sound-head)
+                ] if
             ] each-index
             state state onset>> beats + >>onset drop
             state marks (breath-after) ] }
@@ -839,9 +883,16 @@ DEFER: (perf-events)
 
 ! humanize is f or { seed timing-beats velocity }.
 :: (perf-note>midi-note)
-    ( note score fermatas swing humanize -- midi-note )
-    note ratio>> score (midi-float) (float>note-bend)
+    ( note score fermatas swing humanize -- midi-note/f )
+    note ratio>> string? :> percussion?
+    percussion? [
+        note ratio>> percussion-gm-note :> gm
+        gm [ gm 8192 ] [ f f ] if
+    ] [
+        note ratio>> score (midi-float) (float>note-bend)
+    ] if
     :> bend :> note-number
+    note-number not [ f ] [
     note swing (swing-adjust) :> beats :> raw-onset
     raw-onset note onset-shift?>>
     [ fermatas raw-onset (onset-shift) + ] when :> onset
@@ -862,10 +913,14 @@ DEFER: (perf-events)
         (humanize-unit) hvel * round >integer
         velocity + (clamp-velocity) velocity!
     ] when
-    onset-tick end-tick note-number bend f note voice>> f
+    onset-tick end-tick note-number bend
+    percussion? 9 f ? note voice>> f
     velocity note program>> f
-    note ratio>> score (midi-float) 69 - 12 / 2 swap ^ 440 *
-    midi-note boa ;
+    percussion? [ 0 ] [
+        note ratio>> score (midi-float) 69 - 12 / 2 swap ^
+        440 *
+    ] if
+    midi-note boa ] if ;
 
 :: (all-notes)
     ( score performance? humanize
@@ -877,7 +932,7 @@ DEFER: (perf-events)
     perf-notes [| note |
         note score merged swing humanize
         (perf-note>midi-note)
-    ] map
+    ] map sift
     [ [ onset>> ] [ voice>> ] [ note>> ] tri 3array ] sort-by
     pedals merged tempos
     perf-notes [ [ onset>> ] [ beats>> ] bi + ] map
@@ -939,8 +994,12 @@ DEFER: (perf-events)
     channel-pool [ 8192 V{ } clone -1 0 channel-state boa ]
     H{ } map>assoc ;
 
-: (allocate-channels) ( notes -- notes )
-    dup (fresh-states) swap [ dupd (allocate-note) ] each drop ;
+:: (allocate-channels) ( notes -- notes )
+    (fresh-states) :> states
+    notes [| note |
+        note channel>> [ states note (allocate-note) ]
+        unless
+    ] each notes ;
 
 ! --- track encoding ---
 

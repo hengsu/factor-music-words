@@ -33,6 +33,7 @@ triadic / fifth-chain / septimal / meantone の4種で、同じ引用を別の
 
 - 記譜DSL: 声部・小節・反復・ジャンプ、歌詞、移調楽器、パート抽出とキュー音符
 - 投影: LilyPond組版、MusicXML入出力（.mxl含む）、MIDI（純正律ピッチベンドと演奏層）、ABC、Factorプログラム再生成
+- 打楽器: ドラムキット＋管弦楽打楽器の楽器表、DrumStaff組版、MusicXML unpitched、MIDI 10ch（GM）
 - 作曲支援: 動機展開候補、和声・純正律チェック、ローマ数字分析、伴奏・テクスチャ生成、形式の骨格生成
 - Markdown埋め込み: DSLブロックから楽譜画像・音声・分析表つきHTMLを生成（FluidSynth任意）
 - 作曲エディタ: [composition-editor/](composition-editor/)（Space版と、Muse外で動くstandalone版）

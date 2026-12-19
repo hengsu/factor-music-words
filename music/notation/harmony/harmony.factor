@@ -294,7 +294,7 @@ DEFER: (walk-events)
             walk dup onset>> event mult (beats) + >>onset
             drop ] }
         { [ event chord-event? ]
-          [ event heads>> [| head |
+          [ event heads>> [ note-head? ] filter [| head |
                 walk head pitch>>
                 head pitch>> ratio>> walk factor>> *
                 event mult (beats)

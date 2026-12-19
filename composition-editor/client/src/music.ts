@@ -12,9 +12,13 @@ import {
   JUST_RATIOS,
   LETTER_NAMES,
   NATURAL_SEMI,
+  PERCUSSION_INSTRUMENTS,
   SYNTONIC_COMMA,
   TUNING_TABLES,
+  type PercussionInstrumentData,
 } from "./generated/musicData";
+
+export type { PercussionInstrumentData };
 
 export interface Pitch {
   step: number; // diatonic index, C4 = 28
@@ -27,8 +31,24 @@ export interface Pitch {
   comma?: number;
 }
 
+/**
+ * 無音高打楽器の頭部 (本体の percussion-head に対応)。
+ * instrument は楽器表の本名 (kick 等)、position は譜面位置の
+ * 上書き (五線の段、C4 = 28。省略時は楽器表の既定位置)。
+ * ハイハットの開閉は別楽器 (hihat-closed / hihat-open /
+ * hihat-pedal)。有音高打楽器 (ティンパニ) は通常の音高に
+ * instrument:timpani mark を付けて表す。
+ */
+export interface PercussionHead {
+  instrument: string;
+  position?: number;
+  marks?: string[];
+}
+
 export interface NoteEv {
   pitches: Pitch[];
+  /** 打楽器の頭部。同時打ちは複数。音高との混在も可。 */
+  percussion?: PercussionHead[];
   rest: boolean;
   spacer: boolean;
   beats: number;
@@ -43,8 +63,10 @@ export interface Voice {
   notes: NoteEv[];
 }
 
+export type StaffClef = "treble" | "bass" | "percussion" | "percussion-1";
+
 export interface Staff {
-  clef: "treble" | "bass";
+  clef: StaffClef;
   voices: Voice[];
 }
 
@@ -102,6 +124,47 @@ export function parsePitchToken(tok: string): Pitch | null {
   const alter =
     acc === "is" ? 1 : acc === "isis" ? 2 : acc === "es" ? -1 : acc === "eses" ? -2 : 0;
   return { step, semi: naturalSemi(step) + alter };
+}
+
+// ------------------------------------------------------------- percussion
+// 楽器表は本体 (music.notation.model の percussion-instruments) が
+// 正本で、generated/musicData.ts 経由で同期する。著述は本名
+// (kick) と短縮語 (bd) の両方を受け付け、emit は本名で統一する。
+
+export const PERCUSSION_TABLE: readonly PercussionInstrumentData[] =
+  PERCUSSION_INSTRUMENTS;
+
+const PERCUSSION_BY_NAME = new Map(
+  PERCUSSION_INSTRUMENTS.map((e) => [e.name, e]),
+);
+const PERCUSSION_BY_SHORT = new Map(
+  PERCUSSION_INSTRUMENTS.map((e) => [e.short, e.name]),
+);
+
+/** 楽器語 (本名・短縮語) を本名へ。楽器でなければ null。 */
+export function percussionInstrument(word: string): string | null {
+  if (PERCUSSION_BY_NAME.has(word)) return word;
+  return PERCUSSION_BY_SHORT.get(word) ?? null;
+}
+
+export function percussionEntry(
+  name: string,
+): PercussionInstrumentData | null {
+  return PERCUSSION_BY_NAME.get(name) ?? null;
+}
+
+/** 頭部の譜面位置: 上書きがあればそれ、なければ楽器表の既定。 */
+export function percussionPosition(head: PercussionHead): number {
+  return head.position ?? percussionEntry(head.instrument)?.position ?? 35;
+}
+
+export function percussionNotehead(head: PercussionHead): string {
+  return percussionEntry(head.instrument)?.notehead ?? "normal";
+}
+
+/** 音符が打楽器を含むか。 */
+export function noteHasPercussion(n: NoteEv): boolean {
+  return (n.percussion?.length ?? 0) > 0;
 }
 
 export const DUR_BEATS: Record<string, number> = DURATION_BEATS;
@@ -315,6 +378,8 @@ const MARKS = new Set([
   "ritardando", "ritardando-end", "accel", "accel-end",
   "tie-start", "tie-end", "staccato", "accent", "tenuto",
   "arpeggio", "glissando", "repeat-start", "repeat-end",
+  // 打楽器奏法 (DSL語は drum-roll / flam / drag、mark名は本体と同じ)
+  "roll", "flam", "drag",
 ]);
 
 function parseVoiceItems(items: Node[], ctx: Ctx): Voice {
@@ -332,6 +397,7 @@ function parseVoiceItems(items: Node[], ctx: Ctx): Voice {
   for (const group of groups) {
     if (group.length === 0) continue;
     const pitches: Pitch[] = [];
+    const percussion: PercussionHead[] = [];
     const marks: string[] = [];
     let durTok: string | null = null;
     let rest = false;
@@ -341,24 +407,46 @@ function parseVoiceItems(items: Node[], ctx: Ctx): Voice {
     while (i < group.length) {
       const n = group[i];
       if (Array.isArray(n)) {
-        // chord pitch list [ a2 , c3 comma-up , ]
-        for (const inner of n) {
-          if (typeof inner === "string" && inner !== ",") {
-            if (inner === "comma-up" || inner === "comma-down") {
-              const last = pitches[pitches.length - 1];
-              if (last)
-                last.comma = (last.comma ?? 0) + (inner === "comma-up" ? 1 : -1);
-              else
-                ctx.errors.push({
-                  message: `${inner} の前に音高が必要です`,
-                  token: inner,
-                });
-              continue;
-            }
-            const p = parsePitchToken(inner);
-            if (p) pitches.push(p);
-            else ctx.errors.push({ message: `和音内の未知のトークン: ${inner}`, token: inner });
+        // chord head list [ a2 , c3 comma-up , kick , snare 33 staff-position , ]
+        for (let k = 0; k < n.length; k++) {
+          const inner = n[k];
+          if (typeof inner !== "string" || inner === ",") continue;
+          if (inner === "comma-up" || inner === "comma-down") {
+            const last = pitches[pitches.length - 1];
+            if (last)
+              last.comma = (last.comma ?? 0) + (inner === "comma-up" ? 1 : -1);
+            else
+              ctx.errors.push({
+                message: `${inner} の前に音高が必要です`,
+                token: inner,
+              });
+            continue;
           }
+          if (
+            /^-?\d+$/.test(inner) &&
+            n[k + 1] === "staff-position"
+          ) {
+            const last = percussion[percussion.length - 1];
+            if (last) last.position = Number(inner);
+            else
+              ctx.errors.push({
+                message: "staff-position の前に打楽器が必要です",
+                token: inner,
+              });
+            k++;
+            continue;
+          }
+          const p = parsePitchToken(inner);
+          if (p) {
+            pitches.push(p);
+            continue;
+          }
+          const inst = percussionInstrument(inner);
+          if (inst) {
+            percussion.push({ instrument: inst });
+            continue;
+          }
+          ctx.errors.push({ message: `和音内の未知のトークン: ${inner}`, token: inner });
         }
         i++;
         continue;
@@ -386,6 +474,22 @@ function parseVoiceItems(items: Node[], ctx: Ctx): Voice {
       const p = parsePitchToken(tok);
       if (p) {
         pitches.push(p);
+        i++;
+        continue;
+      }
+      const inst = percussionInstrument(tok);
+      if (inst) {
+        percussion.push({ instrument: inst });
+        i++;
+        continue;
+      }
+      if (tok === "drum-roll" || tok === "flam" || tok === "drag") {
+        marks.push(tok === "drum-roll" ? "roll" : tok);
+        i++;
+        continue;
+      }
+      if (tok === "timpani") {
+        marks.push("instrument:timpani");
         i++;
         continue;
       }
@@ -419,6 +523,18 @@ function parseVoiceItems(items: Node[], ctx: Ctx): Voice {
         continue;
       }
       if (/^\d+\/\d+$/.test(tok) || /^-?\d+$/.test(tok)) {
+        // staff-position: snare 33 staff-position (譜面位置の上書き)
+        if (/^-?\d+$/.test(tok) && group[i + 1] === "staff-position") {
+          const last = percussion[percussion.length - 1];
+          if (last) last.position = Number(tok);
+          else
+            ctx.errors.push({
+              message: "staff-position の前に打楽器が必要です",
+              token: tok,
+            });
+          i += 2;
+          continue;
+        }
         // metronome: 1/4 56 metronome
         const n1 = group[i + 1];
         const n2 = group[i + 2];
@@ -434,12 +550,18 @@ function parseVoiceItems(items: Node[], ctx: Ctx): Voice {
       ctx.errors.push({ message: `未知のトークン: ${tok}`, token: tok });
       i++;
     }
-    if (isBarline && pitches.length === 0 && !rest && !spacer) {
+    if (
+      isBarline &&
+      pitches.length === 0 &&
+      percussion.length === 0 &&
+      !rest &&
+      !spacer
+    ) {
       bar++;
       barStart = cursor;
       continue;
     }
-    if (pitches.length === 0 && !rest && !spacer) {
+    if (pitches.length === 0 && percussion.length === 0 && !rest && !spacer) {
       if (marks.length > 0 && notes.length > 0) {
         const last = notes[notes.length - 1];
         if (last) last.marks.push(...marks);
@@ -451,6 +573,7 @@ function parseVoiceItems(items: Node[], ctx: Ctx): Voice {
     const beats = durBeats(dt) ?? 1;
     notes.push({
       pitches,
+      ...(percussion.length > 0 ? { percussion } : {}),
       rest,
       spacer,
       beats,
@@ -600,16 +723,23 @@ function evalSeq(nodes: Node[], ctx: Ctx, stack: Value[]): void {
         break;
       }
       case "treble-staff":
-      case "bass-staff": {
+      case "bass-staff":
+      case "percussion-staff":
+      case "percussion-1-staff": {
         const v = pop();
         const voices: Voice[] = [];
         if (v && v.kind === "array")
           for (const it of v.items) if (it.kind === "voice") voices.push(it.voice);
         if (v && v.kind === "voice") voices.push(v.voice);
-        stack.push({
-          kind: "staff",
-          staff: { clef: tok === "treble-staff" ? "treble" : "bass", voices },
-        });
+        const clef: StaffClef =
+          tok === "treble-staff"
+            ? "treble"
+            : tok === "bass-staff"
+              ? "bass"
+              : tok === "percussion-staff"
+                ? "percussion"
+                : "percussion-1";
+        stack.push({ kind: "staff", staff: { clef, voices } });
         break;
       }
       case "piano-staff": {
@@ -862,7 +992,14 @@ export function parseDsl(src: string): ParseResult {
     if (v.kind === "score") score = v.score;
     else if (v.kind === "voice") {
       const s = emptyScore(ctx);
-      s.staves = [{ clef: "treble", voices: [v.voice] }];
+      const hasPercussion = v.voice.notes.some(noteHasPercussion);
+      const hasPitch = v.voice.notes.some((n) => n.pitches.length > 0);
+      s.staves = [
+        {
+          clef: hasPercussion && !hasPitch ? "percussion" : "treble",
+          voices: [v.voice],
+        },
+      ];
       score = s;
     }
   }
@@ -892,6 +1029,14 @@ export function cloneVoice(v: Voice): Voice {
     notes: v.notes.map((n) => ({
       ...n,
       pitches: n.pitches.map((p) => ({ ...p })),
+      ...(n.percussion
+        ? {
+            percussion: n.percussion.map((h) => ({
+              ...h,
+              ...(h.marks ? { marks: [...h.marks] } : {}),
+            })),
+          }
+        : {}),
       marks: [...n.marks],
     })),
   };
@@ -1011,7 +1156,37 @@ export function validateScore(score: Score): Finding[] {
           });
         }
       }
-      for (const n of voice.notes)
+      for (const n of voice.notes) {
+        for (const head of n.percussion ?? []) {
+          const entry = percussionEntry(head.instrument);
+          if (!entry)
+            findings.push({
+              kind: "unknown-percussion-instrument",
+              severity: "error",
+              bar: n.bar,
+              beat: n.beatInBar,
+              message: `第${n.bar}小節: 未知の打楽器 ${head.instrument}`,
+            });
+          else if (entry.gm === null)
+            findings.push({
+              kind: "percussion-no-gm-sound",
+              severity: "warning",
+              bar: n.bar,
+              beat: n.beatInBar,
+              message: `第${n.bar}小節: ${head.instrument} はGMドラムマップに対応がありません (MIDIでは無音、エディタの合成音では鳴ります)`,
+            });
+          if (
+            head.position !== undefined &&
+            !Number.isInteger(head.position)
+          )
+            findings.push({
+              kind: "invalid-percussion-position",
+              severity: "error",
+              bar: n.bar,
+              beat: n.beatInBar,
+              message: `第${n.bar}小節: ${head.instrument} の譜面位置が整数ではありません`,
+            });
+        }
         for (const p of n.pitches)
           if (Math.abs(pitchAlter(p)) > 2)
             findings.push({
@@ -1021,6 +1196,7 @@ export function validateScore(score: Score): Finding[] {
               beat: n.beatInBar,
               message: `第${n.bar}小節: ${pitchName(p)} は変化記号が多すぎます`,
             });
+      }
     });
   });
   return findings;
@@ -1543,19 +1719,32 @@ export function pitchToDsl(p: Pitch): string {
   return `${pitchName(p)}${suffix}`;
 }
 
+/** 打楽器頭部のDSL表記。emitは本名で統一し、位置上書きを添える。 */
+export function percussionToDsl(head: PercussionHead): string {
+  return head.position !== undefined
+    ? `${head.instrument} ${head.position} staff-position`
+    : head.instrument;
+}
+
 function noteToDsl(n: NoteEv): string {
   const parts: string[] = [];
+  const heads = [
+    ...n.pitches.map((p) => pitchToDsl(p)),
+    ...(n.percussion ?? []).map((h) => percussionToDsl(h)),
+  ];
   if (n.spacer) parts.push("spacer");
-  else if (n.rest || n.pitches.length === 0) parts.push("rest");
-  else if (n.pitches.length === 1) parts.push(pitchToDsl(n.pitches[0] as Pitch));
+  else if (n.rest || heads.length === 0) parts.push("rest");
+  else if (heads.length === 1) parts.push(heads[0] as string);
   else
     parts.push(
-      `[ ${n.pitches.map((p) => `${pitchToDsl(p)} ,`).join(" ")} ] cmn-raw chord`,
+      `[ ${heads.map((h) => `${h} ,`).join(" ")} ] cmn-raw chord`,
     );
   parts.push(n.durTok);
   for (const m of n.marks) {
     if (m.startsWith("rehearsal:")) parts.push(`"${m.slice(10)}" rehearsal-mark`);
     else if (m.startsWith("tempo:")) parts.push(`1/4 ${m.slice(6)} metronome`);
+    else if (m === "roll") parts.push("drum-roll");
+    else if (m === "instrument:timpani") parts.push("timpani");
     else parts.push(m);
   }
   return parts.join(" ");
@@ -1685,6 +1874,17 @@ const LILY_MARKS: Record<string, string> = {
   accent: "->", tenuto: "--", arpeggio: "\\arpeggio",
 };
 
+function lilyPercussionHead(head: PercussionHead): string {
+  const entry = percussionEntry(head.instrument);
+  let word = entry?.lilypond ?? "sn";
+  if (!entry?.lilypond) word += `^\\markup { "${head.instrument}" }`;
+  if (head.position !== undefined)
+    word =
+      `\\tweak NoteHead.staff-position #${percussionPosition(head) - 34} ` +
+      word;
+  return word;
+}
+
 export function scoreToLilypond(score: Score): string {
   const tonicName = pitchName(score.tonic).replace(/\d+$/, "");
   const alters = [...keySignatureAlters(score.tonic, score.mode).values()];
@@ -1696,6 +1896,10 @@ export function scoreToLilypond(score: Score): string {
       : `${["c", "g", "d", "a", "e", "b", "fs", "cs"][sharpCount] ?? "c"} \\major`;
   const key = KEY_SIG[`${tonicName} ${score.mode}`] ?? sigKey;
   const staffBlocks = score.staves.map((staff, si) => {
+    const isPercussion =
+      staff.clef === "percussion" ||
+      staff.clef === "percussion-1" ||
+      staff.voices.some((voice) => voice.notes.some(noteHasPercussion));
     const voiceBlocks = staff.voices.map((voice) => {
       const bars = new Map<number, NoteEv[]>();
       for (const n of voice.notes) {
@@ -1708,11 +1912,22 @@ export function scoreToLilypond(score: Score): string {
         const parts: string[] = [];
         for (const n of bars.get(bar) ?? []) {
           let s: string;
+          const headWords = [
+            ...n.pitches.map(lilyPitch),
+            ...(n.percussion ?? []).map(lilyPercussionHead),
+          ];
           if (n.spacer) s = `s${lilyDur(n.beats)}`;
-          else if (n.rest || n.pitches.length === 0) s = `r${lilyDur(n.beats)}`;
-          else if (n.pitches.length === 1)
-            s = `${lilyPitch(n.pitches[0] as Pitch)}${lilyDur(n.beats)}`;
-          else s = `<${n.pitches.map(lilyPitch).join(" ")}>${lilyDur(n.beats)}`;
+          else if (n.rest || headWords.length === 0) s = `r${lilyDur(n.beats)}`;
+          else if (headWords.length === 1)
+            s = `${headWords[0]}${lilyDur(n.beats)}`;
+          else s = `<${headWords.join(" ")}>${lilyDur(n.beats)}`;
+          if (n.marks.includes("roll") && headWords.length > 0) s += ":32";
+          // flam / drag は装飾音の打撃として主音の前に置く
+          const graceHeads = (n.percussion ?? []).map(lilyPercussionHead);
+          if (graceHeads.length > 0 && n.marks.includes("flam"))
+            s = `\\grace { ${graceHeads[0]}16 } ${s}`;
+          else if (graceHeads.length > 0 && n.marks.includes("drag"))
+            s = `\\grace { ${graceHeads[0]}32 ${graceHeads[0]}32 } ${s}`;
           for (const m of n.marks) {
             if (m.startsWith("rehearsal:")) parts.push(`\\mark "${m.slice(10)}"`);
             else if (m === "ritardando") s += "^\\markup { \\italic rit. }";
@@ -1732,11 +1947,18 @@ export function scoreToLilypond(score: Score): string {
       }
       return lines.join("\n");
     });
-    const clef = staff.clef === "treble" ? "treble" : "bass";
     const inner =
       voiceBlocks.length === 1
         ? voiceBlocks[0]
         : voiceBlocks.map((v) => `  \\\\\n${v}`).join("\n");
+    if (isPercussion) {
+      const lineCount =
+        staff.clef === "percussion-1"
+          ? " \\with { \\override StaffSymbol.line-count = #1 }"
+          : "";
+      return `  \\new DrumStaff = "staff${si}"${lineCount} {\n    \\clef percussion\n    \\time ${score.time[0]}/${score.time[1]}\n    \\tempo 4 = ${score.tempo}\n    \\drummode {\n${inner}\n    }\n  }`;
+    }
+    const clef = staff.clef === "treble" ? "treble" : "bass";
     return `  \\new Staff = "staff${si}" {\n    \\clef ${clef}\n    \\key ${key}\n    \\time ${score.time[0]}/${score.time[1]}\n    \\tempo 4 = ${score.tempo}\n${inner}\n  }`;
   });
   const isPiano =
@@ -2179,6 +2401,33 @@ f4 >>tonic "major" >>mode { 3 4 } >>time
   },
 ];
 
+EXAMPLES.push({
+  name: "打楽器デモ (キット+管弦楽)",
+  note: "ドラムキットのグルーヴと管弦楽打楽器、ティンパニ。本名 kick と短縮語 bd の両著述、フラムとロール、1線譜の例。",
+  dsl: `c4 [
+[ [ kick , hihat-closed , ] cmn-raw chord e mf ,
+  hihat-closed e , snare e , hihat-closed e ,
+  [ kick , hihat-open , ] cmn-raw chord e ,
+  hihat-closed e , snare e flam , hihat-closed e , barline ,
+  bd q , sd q drum-roll , crash h , barline ,
+  [ kick , crash , ] cmn-raw chord q , r q , snare q drag , r q , ] voice
+1array percussion-staff
+[ triangle q , r q , tamtam h , barline ,
+  triangle q , r q , cymbal h , barline ,
+  triangle q , r q , tamtam h , barline ,
+  triangle q , r q , cymbal h , ] voice
+1array percussion-1-staff
+[ r w , barline ,
+  c2 q timpani , g2 q timpani , c3 h timpani , barline ,
+  r w , barline ,
+  c2 q timpani , g2 q timpani , c3 h timpani , ] voice
+1array bass-staff
+3array <score>
+c4 >>tonic "major" >>mode { 4 4 } >>time
+"打楽器デモ" score-title
+] with-tonic`,
+});
+
 export const SNIPPETS: { name: string; text: string }[] = [
   { name: "スラー句", text: "a4 q pp slur-start , c5 h , barline ,\n  bes4 q , a4 q , g4 q slur-end , barline ," },
   { name: "バス+和音の刻み", text: "f2 q pedal-start , [ a2 , c3 , ] cmn-raw chord e ,\n  [ a2 , c3 , ] cmn-raw chord e , [ f3 , a3 , ] cmn-raw chord q pedal-end , barline ," },
@@ -2188,4 +2437,6 @@ export const SNIPPETS: { name: string; text: string }[] = [
   { name: "完全終止", text: "bes4 q dim-start , a4 q , g4 q , barline ,\n  f4 h. dim-end pp , barline ," },
   { name: "装飾", text: "c5 h prall , barline ," },
   { name: "フェルマータ終止", text: "f4 h. fermata , barline ,\n  spacer h. , barline ," },
+  { name: "ドラムグルーヴ", text: "[ kick , hihat-closed , ] cmn-raw chord e mf , hihat-closed e , snare e , hihat-closed e ,\n  [ kick , hihat-open , ] cmn-raw chord e , hihat-closed e , snare e flam , hihat-closed e , barline ," },
+  { name: "管弦楽打楽器", text: "triangle q , r q , tamtam h , barline ," },
 ];

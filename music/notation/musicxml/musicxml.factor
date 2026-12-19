@@ -145,6 +145,7 @@ CONSTANT: clef-signs
        { "baritone" { "F" 3 } } { "french" { "G" 1 } }
        { "tab" { "TAB" 5 } }
        { "percussion" { "percussion" 2 } }
+       { "percussion-1" { "percussion" 2 } }
        { "none" { "none" 2 } } }
 
 :: (clef>xml) ( clef number staves -- string )
@@ -869,7 +870,7 @@ CONSTANT: accidental-names
         out marks "grace" find-mark value>> "acciaccatura" =
         "<grace slash=\"yes\"/>" "<grace/>" ? append out!
     ] when
-    chord? [ out "<chord/>" append out! ] when
+    out chord? "<chord/>" "" ? append out!
     out pitch (pitch>xml) append out!
     grace? not [
         out "duration" duration vctx scale>> (units)
@@ -956,19 +957,70 @@ DEFER: (jump-direction>xml)
     event duration>> event marks>> display? f
     event grace-event? (note>xml) append ;
 
+! One unpitched percussion <note>: display step/octave
+! from the head's staff position, the instrument
+! reference, and the table's default notehead unless
+! the head marks another. Roll is a tremolo notation.
+:: (percussion-note>xml)
+    ( ctx vctx head duration marks chord? -- string )
+    head percussion-head-position :> step
+    "<note>" :> out!
+    out chord? "<chord/>" "" ? append out!
+    out "<unpitched>" append out!
+    out "display-step"
+    step 7 floored-mod { "C" "D" "E" "F" "G" "A" "B" } nth
+    (el) append out!
+    out "display-octave" step 7 /i (num-el) append out!
+    out "</unpitched>" append out!
+    out "duration" duration vctx scale>> (units)
+    (num-el) append out!
+    out "<instrument id=\"" append
+    head instrument>> append "\"/>" append out!
+    out "voice" vctx voice>> voice-num>> (num-el)
+    append out!
+    duration (type-dots) :> dots :> type
+    out "type" type (el) append out!
+    out dots "<dot/>" <repetition> concat append out!
+    marks "notehead" find-mark
+    [ value>> ] [ head instrument>>
+      percussion-default-notehead ] if*
+    :> head-kind
+    out head-kind "normal" = [ "" ]
+    [ "notehead" head-kind (el) ] if append out!
+    out "staff" ctx vctx (current-staff) (num-el)
+    append out!
+    out marks (beam>xml) append out!
+    out marks "roll" has-mark? [
+        "<notations><ornaments>"
+        "<tremolo type=\"single\">3</tremolo>" append
+        "</ornaments></notations>" append
+    ] [ "" ] if append out!
+    out "</note>" append ;
+
 :: (chord-event>xml) ( ctx vctx event -- string )
     ctx vctx event marks>> (directions>xml) :> directions
     ctx vctx (ottava-level) :> level
     event heads>> [| head |
-        ctx vctx head pitch>> head marks>>
-        (accidental-display?)
+        head percussion-head? [ f ] [
+            ctx vctx head pitch>> head marks>>
+            (accidental-display?)
+        ] if
     ] map :> displays
     event heads>> [| head |
-        ctx vctx head pitch>> (remember-accidental)
+        head percussion-head? [
+            ctx vctx head pitch>> (remember-accidental)
+        ] unless
     ] each
     directions event heads>> displays zip
     [| pair index |
         pair first :> head pair second :> display?
+        head percussion-head? [
+            ctx vctx head event duration>>
+            head marks>>
+            index 0 = [ event marks>> ]
+            [ event marks>> [ lyric-mark? not ] filter ] if
+            append index 0 > (percussion-note>xml)
+        ] [
         ctx vctx head pitch>> level (display-pitch)
         event duration>>
         ! Event marks duplicate onto every head (the
@@ -979,6 +1031,7 @@ DEFER: (jump-direction>xml)
         [ event marks>> [ lyric-mark? not ] filter ] if
         append
         display? index 0 > f (note>xml)
+        ] if
     ] map-index concat append ;
 
 :: (tuplet>xml) ( ctx vctx event -- string )
@@ -1368,10 +1421,54 @@ DEFER: (last-staff-marker)
 :: (part-name) ( part index -- string )
     part name>> [ ] [ "Staff " index 1 + number>string append ] if* ;
 
+DEFER: (events-instruments)
+
+: (event-instruments) ( event -- names )
+    {
+        { [ dup chord-event? ]
+          [ event-percussion-heads [ instrument>> ] map ] }
+        { [ dup tuplet-group? ]
+          [ events>> (events-instruments) ] }
+        { [ dup repeat-section? ]
+          [ [ body>> (events-instruments) ]
+            [ alternatives>> [ (events-instruments) ] map
+              concat ] bi append ] }
+        [ drop { } ]
+    } cond ;
+
+: (events-instruments) ( events -- names )
+    [ (event-instruments) ] map concat ;
+
+! Percussion instruments used in a part, first-use order.
+:: (part-instruments) ( part -- names )
+    part staves>> [| staff |
+        staff voices>> [ bars>> [ events>>
+            (events-instruments) ] map concat ] map concat
+    ] map concat :> all
+    { } :> kept!
+    all [| name |
+        name kept member? [ kept name suffix kept! ]
+        unless
+    ] each kept ;
+
+:: (score-instrument>xml) ( name -- string )
+    "<score-instrument id=\"" name append "\">"
+    append "instrument-name" name (escape) (el) append
+    "</score-instrument>" append
+    "<midi-instrument id=\"" append name append "\">"
+    append "midi-channel" 10 (num-el) append
+    name percussion-gm-note [
+        "midi-unpitched" swap (num-el) append
+    ] when*
+    "</midi-instrument>" append ;
+
 :: (score-part>xml) ( part index -- string )
     "<score-part id=\"P" index 1 + number>string append "\">"
     append "part-name" part index (part-name) (escape) (el)
-    append "</score-part>\n" append ;
+    append
+    part (part-instruments)
+    [ (score-instrument>xml) ] map concat append
+    "</score-part>\n" append ;
 
 ! An ensemble group as part-group start/stop around its
 ! parts: group-symbol from the delimiter (none when f),

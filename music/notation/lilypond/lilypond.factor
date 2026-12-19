@@ -297,7 +297,7 @@ pickup-duration [ f ] initialize
 ! after its duration naming each deviating head by letter:
 ! <c' e' g'>4^\markup { "e -14¢" }.
 :: (chord-cents-markup) ( heads -- string )
-    heads [| head |
+    heads [ note-head? ] filter [| head |
         head pitch>> (display-pitch) (cents-label) :> label
         label [
             head pitch>> (display-pitch) pitch-letter
@@ -331,12 +331,37 @@ pickup-duration [ f ] initialize
         " = " append bpm number>string append " " append
     ] [ "" ] if* ;
 
-:: (head>lilypond) ( head -- string )
+! A percussion head in \drummode: the LilyPond drum
+! word, a staff-position tweak when the head overrides
+! the default position, and for instruments LilyPond
+! has no word for, a snare head at the default position
+! carrying the instrument name as markup.
+:: (percussion-head>lilypond) ( head -- string )
     head marks>> (notehead-tweak)
-    head marks>> t (parenthesized-prefix) append
-    head pitch>> (display-pitch) pitch>lilypond append
-    head marks>> (accidental-sign) append
+    head position>> [
+        "\\tweak NoteHead.staff-position #"
+        head percussion-head-position 34 - number>string
+        append " " append append
+    ] [ ] if
+    head instrument>> percussion-lilypond-name [
+        append
+    ] [
+        "sn" append
+        "^\\markup { \"" append
+        head instrument>> append "\" }" append
+    ] if*
     head marks>> (marks>lilypond) append ;
+
+:: (head>lilypond) ( head -- string )
+    head percussion-head? [
+        head (percussion-head>lilypond)
+    ] [
+        head marks>> (notehead-tweak)
+        head marks>> t (parenthesized-prefix) append
+        head pitch>> (display-pitch) pitch>lilypond append
+        head marks>> (accidental-sign) append
+        head marks>> (marks>lilypond) append
+    ] if ;
 
 DEFER: (event>lilypond)
 DEFER: (jump>lilypond)
@@ -411,14 +436,32 @@ staff-names [ f ] initialize
         map " " join append " }" append
     ] if ;
 
+! Flam/drag grace strokes before a percussion hit, and
+! the roll tremolo suffix after its duration.
+:: (percussion-grace>lilypond) ( event -- string )
+    event event-percussion-heads :> heads
+    heads empty? [ "" ] [
+        heads first (percussion-head>lilypond) :> drum
+        event marks>> "flam" has-mark? [
+            "\\grace { " drum append "16 } " append
+        ] [
+            event marks>> "drag" has-mark? [
+                "\\grace { " drum append "32 " append
+                drum append "32 } " append
+            ] [ "" ] if
+        ] if
+    ] if ;
+
 :: (chord>lilypond) ( event -- string )
-    event marks>> (rehearsal-prefix)
+    event (percussion-grace>lilypond)
+    event marks>> (rehearsal-prefix) append
     event marks>> (ottava-prefix) append
     event marks>> (tempo-prefix) append
     event (cue-prefix) append "<" append
     event heads>> [ (head>lilypond) ] map " " join append
     ">" append
     event duration>> (duration>lilypond) append
+    event marks>> "roll" has-mark? [ ":32" append ] when
     event heads>> (chord-cents-markup) append
     event marks>> (marks>lilypond) append ;
 
@@ -990,6 +1033,27 @@ DEFER: (item-voices)
         " }" append
     ] [ group (instrument>lilypond) ] if ;
 
+DEFER: (events-percussion?)
+
+: (event-percussion-deep?) ( event -- ? )
+    {
+        { [ dup chord-event? ] [ event-percussion? ] }
+        { [ dup tuplet-group? ]
+          [ events>> (events-percussion?) ] }
+        { [ dup repeat-section? ]
+          [ [ body>> (events-percussion?) ]
+            [ alternatives>> [ (events-percussion?) ] any? ]
+            bi or ] }
+        [ drop f ]
+    } cond ;
+
+: (events-percussion?) ( events -- ? )
+    [ (event-percussion-deep?) ] any? ;
+
+: (staff-percussion?) ( staff -- ? )
+    voices>> [ bars>> [ events>> (events-percussion?) ]
+               any? ] any? ;
+
 :: (staff>lilypond/inner)
     ( staff name prefix context initial time-union effective key
       -- string )
@@ -999,12 +1063,20 @@ DEFER: (item-voices)
     ! replacing the score key in the staff prefix; the
     ! voice then suppresses it as the state in force.
     0 union at dup [ key>> ] when key or :> initial-key
-    "\\new Staff"
+    staff (staff-percussion?) :> percussion?
+    percussion? "\\new DrumStaff" "\\new Staff" ?
     name [ " = \"" append name append "\"" append ] when
     staff (instrument>lilypond) append
-    " { \\clef " append staff clef>> append " " append
+    staff clef>> "percussion-1" = [
+        " \\with { \\override StaffSymbol.line-count = #1 }"
+        append
+    ] when
+    " { \\clef " append
+    percussion? "percussion" staff clef>> ? append " " append
     effective (transposition>lilypond) append
-    initial-key [ (key-signature>lilypond) ] [ "" ] if* append
+    percussion? [ "" ] [
+        initial-key [ (key-signature>lilypond) ] [ "" ] if*
+    ] if append
     context append :> staff-prefix
     initial clone staff clef>> >>clef
     initial-key >>key :> initial'
@@ -1056,7 +1128,9 @@ DEFER: (item-voices)
             map concat append " >>" append
         ] if ""
     ] if :> suffix :> body
-    staff-prefix body append " }" append suffix append ;
+    staff-prefix
+    percussion? [ "\\drummode " append ] when
+    body append " }" append suffix append ;
 
 :: (staff>lilypond)
     ( staff name prefix context initial time-union inherited key

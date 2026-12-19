@@ -559,3 +559,15 @@ unit-test
   >lilypond
   dup "R1*2" swap subseq?
   swap "\\mark \\default r1" swap subseq? ] unit-test
+
+USING: music.notation.percussion ;
+{ t } [ [ kick q , snare e , ] voice 1array
+        percussion-staff 1array <score> >lilypond
+        "\\new DrumStaff" swap subseq? ] unit-test
+{ t } [ [ kick q , snare e , ] voice 1array
+        percussion-staff 1array <score> >lilypond
+        "\\drummode" swap subseq? ] unit-test
+{ t } [ [ snare q drum-roll , ] cmn >lilypond
+        ":32" swap subseq? ] unit-test
+{ t } [ [ tamtam w , ] cmn >lilypond
+        "tamtam" swap subseq? ] unit-test

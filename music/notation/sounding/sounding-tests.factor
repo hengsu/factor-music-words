@@ -171,3 +171,8 @@ unit-test
 { { { 0 1 4 } { 4 10/9 4 } } }
 [ [ c4 w rehearsal "x" notehead ,
     d4 w "harmonic" notehead , ] cmn >sounding ] unit-test
+
+! percussion heads sound with the instrument name
+USING: music.notation.percussion ;
+{ { { 0 "kick" 1 } { 1 "snare" 1/2 } } }
+[ [ kick q , snare e , ] cmn >sounding ] unit-test

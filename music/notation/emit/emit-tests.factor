@@ -437,3 +437,9 @@ unit-test
      program "\"x\" notehead" contains?
      program run-emitted >lilypond original >lilypond = ]
 unit-test
+
+USING: music.notation.percussion ;
+{ t } [ [ kick q , snare e , ] voice 1array
+        percussion-staff 1array <score>
+        score>factor-program "kick" swap subseq? ]
+    unit-test

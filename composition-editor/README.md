@@ -1,6 +1,7 @@
 # 作曲エディタ (zuo-qu-edeita)
 
 フレーズ提案・Pushパッド入力・手入力・展開支援・視聴・楽譜PDF/HTML出力を備えた作曲エディタ。
+打楽器記譜にも対応します (下記「打楽器」)。
 Muse の Web アーティファクト (Space) として動作する TypeScript アプリです。
 正本は Factor DSL (cmn 記法の部分集合) で、ABC 記譜法でも作成・修正できます。
 純正律 (septimal / triadic / fifth-chain / meantone) で再生し、和声チェックと
@@ -15,6 +16,7 @@ Muse の Web アーティファクト (Space) として動作する TypeScript �
     小節またぎタイ分割・クオンタイズ)。React/DOM/WebAudio非依存
   - `client/src/pushPanel.tsx` — PushタブUI (支援パネル2番目)
   - `client/src/push.test.ts` — 純粋関数とDSL往復不変条件のテスト (`bun test`)
+  - `client/src/percussion.test.ts` — 打楽器のDSL/ABC往復・配置・再生展開のテスト (`bun test`)
   - `client/src/music.ts` — Factor DSL パーサ、調律表、フレーズ生成、展開、和声チェック、LilyPond 出力
   - `client/src/abc.ts` — ABC 記譜法 (2.1 の部分集合) の読み書きと DSL との相互変換
   - `client/src/notation.ts` — 譜面レイアウト、SVG / PDF 描画
@@ -27,6 +29,7 @@ Muse の Web アーティファクト (Space) として動作する TypeScript �
 - `space.json` — Muse Space のメタデータ
 - `DATA-PLAN.md` — 設計・出典の記録
 - `PUSH-TAB-DESIGN.md` — Pushシミュレータタブの設計文書 (決定事項と確定15項目)
+- `PERCUSSION-DESIGN.md` — 打楽器記譜の設計文書 (本体と共通)
 - `tools/generate-source-archive.mjs` — ソース書き出し用アーカイブの再生成スクリプト
 
 ## ソースコード書き出しについて
@@ -49,7 +52,7 @@ bun tools/generate-source-archive.mjs   # node でも可
 ## 本体 (Factor) との同期
 
 調律表・純正音程表・正確な和音パターン・展開の罰点係数・和声
-finding の種別と重大度・音価・綴り定数は、Factor 本体
+finding の種別と重大度・音価・綴り定数・打楽器の楽器表は、Factor 本体
 (`music/notation/` の各語彙) が正本です。`client/src/music.ts` は
 手写しせず、本体から生成した `client/src/generated/musicData.ts`
 を読みます。
@@ -66,6 +69,35 @@ python3 tools/sync-space-data.py --check   # ドリフトがあれば失敗
 アルゴリズムは移植版のままです。既定の調律が septimal であること、
 調律表の表示順、短七・減・増三和音のテンプレートは Space 側の
 選択・拡張で、本体にはありません。
+
+## 打楽器
+
+本体 `music.notation.percussion` と同じモデルです。楽器表56件
+(ドラムキット+管弦楽打楽器、本名 `kick` と短縮語 `bd` の両著述、
+emitは本名、GMドラムマップ番号、既定の譜面位置と符頭) は
+`tools/sync-space-data.py` で本体から生成して同期します。
+
+```factor
+[ [ kick , hihat-closed , ] cmn-raw chord e ,
+  hihat-closed e , snare e flam , hihat-open e , barline ,
+  bd q , sd q drum-roll , crash h , ] voice
+1array percussion-staff
+```
+
+- 段は `percussion-staff` (5線) と `percussion-1-staff` (1線)。
+  譜面位置は `snare 33 staff-position` で上書きできます。
+- ロール `drum-roll`、フラム `flam`、ドラッグ `drag`。
+  ハイハットの開閉は別楽器 (`hihat-closed` / `hihat-open` /
+  `hihat-pedal`)。ティンパニは `c2 q timpani` のように
+  通常の音高+楽器指定です。
+- 再生はサンプル埋め込みなしの合成音 (膜のピッチ降下+フィルタ付き
+  ノイズ+金属部分音) で、GMに対応のない楽器 (whip 等) も鳴ります。
+- Pushタブの「ドラム」配置は56楽器の全面配置で、同時打ち・
+  ステップ入力・リアルタイム録音がそのまま使えます。
+  打楽器段がなければボタンで追加できます。
+- LilyPond出力は DrumStaff + `\drummode`。ABCでは
+  `!factor-percussion:kick+hihat-closed!` 装飾+x で保持します
+  (本体ABC出力の `"^kick"x` も読み取れます)。
 
 ## Muse の外で動かす (standalone)
 

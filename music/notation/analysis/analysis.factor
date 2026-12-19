@@ -75,9 +75,13 @@ DEFER: (clone-value)
     [ step>> ] [ semi>> ] bi spelled ;
 
 :: (retune-head) ( head -- head' )
-    head clone
-    head pitch>> (respell) >>pitch
-    head marks>> (clone-marks) >>marks ;
+    head percussion-head? [
+        head clone head marks>> (clone-marks) >>marks
+    ] [
+        head clone
+        head pitch>> (respell) >>pitch
+        head marks>> (clone-marks) >>marks
+    ] if ;
 
 DEFER: (retune-event)
 
@@ -331,7 +335,7 @@ PRIVATE>
 ! so sustained harmony after a voice drops out contributes
 ! only its first slice.
 :: score-sonorities ( score -- seq )
-    score >sounding :> events
+    score >sounding [ second number? ] filter :> events
     events (boundaries) :> boundaries
     events [ first ] map (dedupe) sort
     [| onset | events boundaries onset (sonority-at) ]

@@ -243,3 +243,8 @@ unit-test
   voice one-voice-score >abc
   dup "(^F)2" swap subseq?
   swap "G2" swap subseq? ] unit-test
+
+USING: music.notation.percussion ;
+{ t } [ [ kick q , ] voice 1array percussion-staff
+        1array <score> >abc "kick" swap subseq? ]
+    unit-test

@@ -7,6 +7,8 @@ import type { Player } from "./audio";
 import { barBeatsOf, pitchName, type Pitch, type Score } from "./music";
 import {
   DYNAMIC_VELOCITY,
+  addPercussionStaff,
+  buildDrumGrid,
   PUSH_DURATIONS,
   PUSH_DYNAMICS,
   PUSH_LAYOUTS,
@@ -22,6 +24,7 @@ import {
   normalizeChord,
   originLabel,
   quantizeEvents,
+  type DrumPad,
   type PushInputMode,
   type PushLayout,
   type PushPad,
@@ -118,6 +121,7 @@ export function PushPanel({
   const [beatIndicator, setBeatIndicator] = useState(0);
 
   const pendingChordRef = useRef(new Map<number, PushPad>());
+  const pendingDrumsRef = useRef(new Map<number, DrumPad>());
   const activePointersRef = useRef(new Map<number, number>());
   const pedalPendingRef = useRef<"pedal-start" | "pedal-end" | null>(null);
   const eventsRef = useRef<RecordedEvent[]>([]);
@@ -139,6 +143,8 @@ export function PushPanel({
         : [],
     [score, layout, tuning, octaveShift],
   );
+  const isDrums = layout === "drums";
+  const drumGrid = useMemo(() => buildDrumGrid(), []);
   const next = score ? nextPosition(score, voiceRef) : null;
   const origin = score
     ? originLabel({ layout, tonic: score.tonic, mode: score.mode, tuning, octaveShift })
@@ -173,6 +179,54 @@ export function PushPanel({
         `Push警告: ${warned.map((p) => p.name).join(" ")} は調律表とのずれがコンマ指数で表せないため、最も近いコンマ指数で保持しました (残差 ${warned.map((p) => p.residualCents.toFixed(1)).join(", ")}セント)`,
       );
     setAccentArm(false);
+  };
+
+  const commitDrums = (pads: DrumPad[]) => {
+    if (!score || pads.length === 0) return;
+    const instruments = pads
+      .map((pad) => pad.instrument)
+      .filter((name): name is string => name !== null);
+    if (instruments.length === 0) return;
+    const marks = [
+      ...dynamicMarks(score, voiceRef, dynamic, accentArm),
+      ...takePedalMarks(),
+    ];
+    const nextScore = appendToVoice(score, voiceRef, {
+      pitches: [],
+      percussion: instruments,
+      beats,
+      marks,
+    });
+    onCommit(
+      nextScore,
+      `Pushドラム入力 ${instruments.join(" ")} (${beats}拍) → ${voiceLabel}末尾`,
+    );
+    setAccentArm(false);
+  };
+
+  const pressDrum = (pad: DrumPad, pointerId: number) => {
+    if (disabled || pad.disabled || !pad.instrument) return;
+    const velocity =
+      (DYNAMIC_VELOCITY[dynamic] ?? 0.72) * (accentArm ? 1.3 : 1);
+    playerRef.current?.playDrum(pad.instrument, volume, velocity);
+    activePointersRef.current.set(pointerId, pad.index);
+    setActivePads((prev) => new Set(prev).add(pad.index));
+    if (mode === "realtime") {
+      if (phase === "recording") {
+        const beatMs = 60000 / tempo;
+        eventsRef.current.push({
+          pitches: [],
+          percussion: [pad.instrument],
+          beat:
+            (performance.now() - recordStartRef.current - latencyMs) / beatMs,
+          dynamic,
+          accent: accentArm,
+        });
+        setAccentArm(false);
+      }
+    } else {
+      pendingDrumsRef.current.set(pad.index, pad);
+    }
   };
 
   const pressPad = (pad: PushPad, pointerId: number) => {
@@ -213,7 +267,12 @@ export function PushPanel({
     if (mode === "step" && activePointersRef.current.size === 0) {
       const pads = [...pendingChordRef.current.values()];
       pendingChordRef.current.clear();
-      if (pads.length > 0) {
+      const drumPads = [...pendingDrumsRef.current.values()];
+      pendingDrumsRef.current.clear();
+      if (drumPads.length > 0) {
+        if (record) commitDrums(drumPads);
+        else setAccentArm(false);
+      } else if (pads.length > 0) {
         if (record) commitChord(pads);
         else setAccentArm(false);
       }
@@ -227,8 +286,13 @@ export function PushPanel({
     if (!padEl) return;
     const index = Number(padEl.dataset.padIndex);
     if (activePointersRef.current.get(e.pointerId) === index) return;
-    const pad = grid[index];
     // 滑走はグリッサンドとして新しいパッドを鳴らす (設計11)
+    if (isDrums) {
+      const drumPad = drumGrid[index];
+      if (drumPad && !drumPad.disabled) pressDrum(drumPad, e.pointerId);
+      return;
+    }
+    const pad = grid[index];
     if (pad && !pad.disabled) pressPad(pad, e.pointerId);
   };
 
@@ -246,20 +310,32 @@ export function PushPanel({
     if (!score || disabled) return;
     const voice = getVoice(score, voiceRef);
     const last = voice?.notes[voice.notes.length - 1];
-    if (!last || last.pitches.length === 0) {
+    if (!last || (last.pitches.length === 0 && !last.percussion?.length)) {
       addLog("Push: タイで伸ばす音がありません");
       return;
     }
     const pitches: Pitch[] = last.pitches.map((p) => ({ ...p }));
+    const percussion = (last.percussion ?? []).map((h) => h.instrument);
+    // 打楽器のタイは再発音なしで伸ばす (小節またぎ分割と同じ扱い)
+    const marks = takePedalMarks();
+    const percTie = percussion.length > 0 && pitches.length === 0;
+    if (percTie) marks.push("tie-end");
     const nextScore = appendToVoice(score, voiceRef, {
       pitches,
+      ...(percussion.length > 0 ? { percussion } : {}),
       beats,
-      marks: takePedalMarks(),
+      marks,
       tieFromPrevious: true,
     });
+    if (percTie) {
+      const nextVoice = getVoice(nextScore, voiceRef);
+      const prevNote = nextVoice?.notes[(voice?.notes.length ?? 1) - 1];
+      if (prevNote && !prevNote.marks.includes("tie-start"))
+        prevNote.marks.push("tie-start");
+    }
     onCommit(
       nextScore,
-      `Push入力 タイ ${pitches.map((p) => pitchName(p)).join(" ")} +${beats}拍`,
+      `Push入力 タイ ${[...pitches.map((p) => pitchName(p)), ...percussion].join(" ")} +${beats}拍`,
     );
   };
 
@@ -290,11 +366,15 @@ export function PushPanel({
       return;
     }
     if (pedal) {
-      const firstPitched = items.find((item) => item.pitches.length > 0);
+      const firstPitched = items.find(
+        (item) => item.pitches.length > 0 || (item.percussion?.length ?? 0) > 0,
+      );
       if (firstPitched)
         firstPitched.marks = [...(firstPitched.marks ?? []), "pedal-start"];
     }
-    const noteCount = items.filter((item) => item.pitches.length > 0).length;
+    const noteCount = items.filter(
+      (item) => item.pitches.length > 0 || (item.percussion?.length ?? 0) > 0,
+    ).length;
     onCommit(
       appendSequence(score, voiceRef, items),
       `Pushリアルタイム録音 ${noteCount}音をクオンタイズして ${voiceLabel}末尾へ追加`,
@@ -343,10 +423,16 @@ export function PushPanel({
             ? `次は第${next.bar}小節 ${formatBeat(next.beatInBar)}拍目 (${voiceLabel}の末尾)`
             : "声部がありません"}
         </span>
-        <span className="text-sm text-[var(--dim)]">
-          原点 {origin}
-          {layout === "lattice" ? " (左から4列目・下から4段目)" : " (左下)"}
-        </span>
+        {isDrums ? (
+          <span className="text-sm text-[var(--dim)]">
+            楽器表56件を全面配置 (最上段は空き)
+          </span>
+        ) : (
+          <span className="text-sm text-[var(--dim)]">
+            原点 {origin}
+            {layout === "lattice" ? " (左から4列目・下から4段目)" : " (左下)"}
+          </span>
+        )}
         {phase !== "idle" && (
           <span className="text-sm font-bold text-[var(--danger)]" role="status">
             {phase === "countin" ? "カウントイン" : "● 録音中"} {beatIndicator}拍目
@@ -369,7 +455,25 @@ export function PushPanel({
               type="button"
               className={layout === l.id ? btnAccent : btn}
               aria-pressed={layout === l.id}
-              onClick={() => onSettingsChange({ pushLayout: l.id })}
+              onClick={() => {
+                if (l.id === "drums" && score) {
+                  const percVoice = voices.find((v) =>
+                    (score.staves[v.ref.staffIndex]?.clef ?? "").startsWith(
+                      "percussion",
+                    ),
+                  );
+                  onSettingsChange({
+                    pushLayout: l.id,
+                    ...(percVoice
+                      ? {
+                          pushVoice: `${percVoice.ref.staffIndex}:${percVoice.ref.voiceIndex}`,
+                        }
+                      : {}),
+                  });
+                } else {
+                  onSettingsChange({ pushLayout: l.id });
+                }
+              }}
             >
               {l.label}
             </button>
@@ -422,6 +526,40 @@ export function PushPanel({
         >
           {record ? "入力: する" : "入力: 演奏のみ"}
         </button>
+        {isDrums && (
+          <>
+            <button
+              type="button"
+              className={btn}
+              disabled={disabled}
+              onClick={() => {
+                if (!score) return;
+                const nextScore = addPercussionStaff(score, "percussion");
+                onSettingsChange({
+                  pushVoice: `${nextScore.staves.length - 1}:0`,
+                });
+                onCommit(nextScore, "Push: 打楽器段 (5線) を追加");
+              }}
+            >
+              打楽器段を追加 (5線)
+            </button>
+            <button
+              type="button"
+              className={btn}
+              disabled={disabled}
+              onClick={() => {
+                if (!score) return;
+                const nextScore = addPercussionStaff(score, "percussion-1");
+                onSettingsChange({
+                  pushVoice: `${nextScore.staves.length - 1}:0`,
+                });
+                onCommit(nextScore, "Push: 打楽器段 (1線) を追加");
+              }}
+            >
+              打楽器段を追加 (1線)
+            </button>
+          </>
+        )}
       </div>
 
       <div
@@ -433,10 +571,62 @@ export function PushPanel({
         onPointerCancel={(e) => releasePointer(e.pointerId)}
         onContextMenu={(e) => e.preventDefault()}
       >
-        {rows.map((row) =>
-          grid
-            .filter((pad) => pad.row === row)
-            .map((pad) => {
+        {isDrums
+          ? rows.map((row) =>
+              drumGrid
+                .filter((pad) => pad.row === row)
+                .map((pad) => {
+                  const active = activePads.has(pad.index);
+                  return (
+                    <button
+                      key={pad.index}
+                      type="button"
+                      data-pad-index={pad.index}
+                      aria-label={
+                        pad.instrument
+                          ? `ドラムパッド ${pad.instrument} (${pad.short})${pad.gm === null ? " GM対応なし" : ` GM${pad.gm}`}`
+                          : "空きパッド"
+                      }
+                      title={
+                        pad.instrument
+                          ? `${pad.instrument} (${pad.short})${pad.gm === null ? " — GMドラムマップに対応なし" : ` — GM ${pad.gm}`}`
+                          : ""
+                      }
+                      disabled={disabled || pad.disabled}
+                      className={`flex aspect-square min-h-11 flex-col items-center justify-center rounded-lg border border-[var(--border)] px-0.5 py-1 leading-tight ${
+                        pad.row <= 1
+                          ? "bg-[var(--surface2)] text-[var(--text)]"
+                          : "bg-[var(--bg)] text-[var(--text)]"
+                      } ${active ? "brightness-125 ring-2 ring-[var(--text)] ring-inset" : ""} disabled:opacity-30`}
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        pressDrum(pad, e.pointerId);
+                      }}
+                      onClick={(e) => {
+                        if (e.detail !== 0 || disabled || pad.disabled || !pad.instrument)
+                          return;
+                        const velocity =
+                          (DYNAMIC_VELOCITY[dynamic] ?? 0.72) *
+                          (accentArm ? 1.3 : 1);
+                        playerRef.current?.playDrum(pad.instrument, volume, velocity);
+                        if (mode === "step" && record) commitDrums([pad]);
+                        else setAccentArm(false);
+                      }}
+                    >
+                      <span className="text-[11px] font-bold break-all sm:text-xs">
+                        {pad.short}
+                      </span>
+                      <span className="max-w-full truncate text-[9px] opacity-70">
+                        {pad.instrument ?? ""}
+                      </span>
+                    </button>
+                  );
+                }),
+            )
+          : rows.map((row) =>
+              grid
+                .filter((pad) => pad.row === row)
+                .map((pad) => {
               const active = activePads.has(pad.index);
               const base = pad.isTonic
                 ? "bg-[var(--accent)] text-[var(--on-accent)]"
@@ -488,8 +678,8 @@ export function PushPanel({
                   </span>
                 </button>
               );
-            }),
-        )}
+                }),
+            )}
       </div>
 
       <div className="flex flex-wrap items-center gap-1 pt-3">
@@ -562,28 +752,33 @@ export function PushPanel({
         >
           ペダル
         </button>
-        <span className={labelCls}>オクターブ</span>
-        <button
-          type="button"
-          className={btn}
-          aria-label="原点をオクターブ下げる"
-          disabled={octaveShift <= -3}
-          onClick={() => onSettingsChange({ pushOctave: octaveShift - 1 })}
-        >
-          −
-        </button>
-        <span className="text-sm" role="status">
-          {octaveShift > 0 ? `+${octaveShift}` : octaveShift}
-        </span>
-        <button
-          type="button"
-          className={btn}
-          aria-label="原点をオクターブ上げる"
-          disabled={octaveShift >= 3}
-          onClick={() => onSettingsChange({ pushOctave: octaveShift + 1 })}
-        >
-          ＋
-        </button>
+        {!isDrums && (
+          <>
+          {!isDrums && <span className={labelCls}>オクターブ</span>}
+          <button
+            type="button"
+            className={btn}
+            aria-label="原点をオクターブ下げる"
+            disabled={octaveShift <= -3}
+            onClick={() => onSettingsChange({ pushOctave: octaveShift - 1 })}
+          >
+            −
+          </button>
+          <span className="text-sm" role="status">
+            {octaveShift > 0 ? `+${octaveShift}` : octaveShift}
+          </span>
+          <button
+            type="button"
+            className={btn}
+            aria-label="原点をオクターブ上げる"
+            disabled={octaveShift >= 3}
+            onClick={() => onSettingsChange({ pushOctave: octaveShift + 1 })}
+          >
+            ＋
+          </button>
+
+          </>
+        )}
       </div>
 
       {mode === "realtime" && (
@@ -652,6 +847,8 @@ export function PushPanel({
           "純正律格子: 右へ五度 (3/2)、上へ長三度 (5/4)。和音が長方形になり、コンマ違いの音は別の場所に見えます。+1c / −1c はシントニックコンマのずれで、DSLに comma-up / comma-down として保持されます。⚠ は調律表とのずれがコンマ指数で表せない点です。"}
         {layout === "chromatic" &&
           "半音階配置: 右へ半音、上へ四度。調の外の音も弾け、綴りは調律表を優先して決めます。"}
+        {layout === "drums" &&
+          "ドラム配置: 楽器表56件 (ドラムキット+管弦楽打楽器) の全面配置。下段がキットの中心で、ハイハットの開閉は別パッドです。入力先に打楽器段がなければ「打楽器段を追加」で作れます。"}
         {mode === "step"
           ? " パッドを押すと鳴り、指を全部離すと選んだ音価で声部の末尾へ入ります (複数同時押しは和音、滑走はグリッサンド)。"
           : " カウントインの後、メトロノームに合わせて弾き、停止時にクオンタイズして一括で入れます。音価は次の発音までの間隔です。"}

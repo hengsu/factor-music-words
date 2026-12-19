@@ -199,7 +199,9 @@ CONSTANT: mark-words
        { "sfz" "sfz" }
        { "ritardando-end" "ritardando-end" }
        { "accelerando-end" "accelerando-end" }
-       { "a-tempo" "a-tempo" } }
+       { "a-tempo" "a-tempo" }
+       { "roll" "drum-roll" } { "flam" "flam" }
+       { "drag" "drag" } }
 
 :: (check-plain-mark) ( mark -- )
     mark value>> mark placement>> or
@@ -212,6 +214,10 @@ CONSTANT: mark-words
     {
         { [ kind mark-words key? ]
           [ mark (check-plain-mark) kind mark-words at ] }
+        { [ kind "instrument" = ]
+          [ mark value>> "timpani" =
+            [ "timpani" ]
+            [ "instrument mark cannot be emitted" throw ] if ] }
         { [ kind "grace" = ]
           [ mark placement>>
             [ "grace mark placement cannot be emitted" throw ]
@@ -383,7 +389,17 @@ DEFER: (event>factor)
     head marks>> lyric-marks empty?
     [ "lyric on a chord head cannot be emitted exactly"
       throw ] unless
-    head pitch>> (pitch>factor)
+    head percussion-head? [
+        head instrument>> dup percussion-instrument?
+        [ "unknown percussion instrument cannot be emitted"
+          throw ] unless
+        head position>> [
+            " " append head position>> number>string append
+            " staff-position" append
+        ] when
+    ] [
+        head pitch>> (pitch>factor)
+    ] if
     head marks>> (marks>factor) append ;
 
 :: (chord>factor) ( event indent -- string )
@@ -1582,13 +1598,13 @@ DEFER: (item>factor)
     "USING: accessors arrays kernel locals make math music.notation\n"
     append
     definitions [ kind>> ] any? [
-        "       music.notation.forms music.notation.microtonal\n"
+        "       music.notation.forms music.notation.microtonal\n       music.notation.percussion\n"
         "       music.notation.model music.notation.pitches\n"
         "       music.notation.tuning sequences\n"
         "       sequences.generalizations ;\n"
         append append append
     ] [
-        "       music.notation.microtonal music.notation.model\n"
+        "       music.notation.microtonal music.notation.model\n       music.notation.percussion\n"
         "       music.notation.pitches music.notation.tuning\n"
         "       sequences sequences.generalizations ;\n"
         append append

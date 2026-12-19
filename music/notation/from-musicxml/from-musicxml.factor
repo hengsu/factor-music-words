@@ -680,9 +680,13 @@ CONSTANT: ornament-names
                   [ "fermata" <mark> marks push ] }
                 { [ name "ornaments" = ]
                   [ el children-tags [| orn |
-                        orn (tag-name) ornament-names at [
-                            <mark> marks push
-                        ] when*
+                        orn (tag-name) "tremolo" = [
+                            "roll" <mark> marks push
+                        ] [
+                            orn (tag-name) ornament-names at [
+                                <mark> marks push
+                            ] when*
+                        ] if
                     ] each ] }
                 { [ name "arpeggiate" = ]
                   [ "arpeggio" <mark> marks push ] }
@@ -842,6 +846,58 @@ CONSTANT: ornament-names
         state key (measure-events) push
     ] when ;
 
+! One unpitched percussion note: instrument from the
+! instrument reference id (a table name, a short name,
+! else snare at the printed position), position from
+! display-step/octave (f when it is the default).
+:: (parse-unpitched-note)
+    ( state key tag unpitched-el duration marks
+      tm tstart tstop pending chord-el -- )
+        tag "instrument" (child) [
+            "id" attr
+        ] [ f ] if* :> instrument-id
+        instrument-id percussion-instrument? [
+            instrument-id
+        ] [
+            instrument-id [ percussion-full-name ] [ f ] if*
+            "snare" or
+        ] if :> instrument
+        unpitched-el "display-step" (child-text)
+        "C" or >upper :> display-step
+        unpitched-el "display-octave" (child-number)
+        4 or :> display-octave
+        display-octave 7 *
+        { "C" "D" "E" "F" "G" "A" "B" } display-step
+        index 0 or + :> position
+        position instrument
+        percussion-default-position = [ f ] [ position ]
+        if :> head-position
+        instrument head-position
+        tag (notehead-mark) [ 1array ] [ { } ] if*
+        percussion-head boa :> head
+        chord-el key state "last" (state-get) at and [
+            key state "last" (state-get) at :> last
+            last second last first nth first :> event
+            event note-event? [
+                event pitch>> { } note-head boa
+                head 2array event duration>>
+                event marks>> chord-event boa :> chord
+                chord 1array
+                last second last first nth rest append
+                last first last second set-nth
+            ] [
+                event heads>> head suffix event swap >>heads
+                drop
+            ] if
+        ] [
+            head 1array duration marks chord-event boa
+            tm tstart tstop 4array :> wrapped
+            state key (measure-events) :> events
+            wrapped events push
+            events events length 1 - pending length
+            3array key state "last" (state-get) set-at
+        ] if ;
+
 :: (parse-note) ( state measure tag -- )
     tag "voice" (child-number) 1 or :> voice
     tag "staff" (child-number) 1 or :> staff
@@ -938,6 +994,13 @@ CONSTANT: ornament-names
             key state "last" (state-get) set-at
         ] if
     ] [
+        tag "unpitched" (child) :> unpitched-el
+        unpitched-el [
+            state key tag unpitched-el duration
+            pending nmarks append bmarks append
+            tm tstart tstop pending chord-el
+            (parse-unpitched-note)
+        ] [
         rest-el [
             pending nmarks append bmarks append
             tag (lyric-marks) append :> marks!
@@ -951,9 +1014,10 @@ CONSTANT: ornament-names
             events events length 1 - pending length 3array
             key state "last" (state-get) set-at
         ] [
-            ! unpitched and other note kinds: time passes,
-            ! nothing enters the model
+            ! other note kinds: time passes, nothing
+            ! enters the model
             f key state "last" (state-get) set-at
+        ] if
         ] if
     ] if
     grace-el chord-el or not [

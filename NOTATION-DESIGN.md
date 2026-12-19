@@ -750,7 +750,8 @@ ottava-start/end、grace、forced-accidental、cautionary-accidental、
 parenthesized-accidental、rehearsal、notehead、fingering、text、
 lyric、spacer、強弱（pp／p／mp／mf／f／ff／sfz）、metronome、
 ritardando-start/end、accelerando-start/end、a-tempo、pizzicato、
-arco、down-bow、up-bow、cue、breath、con-sordino、senza-sordino。未知の種類は検証
+arco、down-bow、up-bow、cue、breath、con-sordino、senza-sordino、
+roll、flam、drag、instrument。未知の種類は検証
 warning になり、emit はエラーにする（黙って落とさない）。
 
 検証例：
@@ -926,6 +927,33 @@ velocity を正弦弧（中点 +8、両端 0）で膨らませる。
 （開始・長さ・周波数・velocity・program）を公開し、
 Markdown 埋め込みの音声合成はこれを使うため、奏法の
 音色・スウィング・ブレスが埋め込み再生でも聞こえる。
+
+### 打楽器（2026-12-19 実装）
+
+無音高打楽器は別タプル `percussion-head { instrument position marks }`
+として和音イベントの頭部に入る（単打は1頭部の和音）。音高演算に
+混入しないよう型で分ける。楽器表 `percussion-instruments`
+（model が正本）はドラムキットと管弦楽打楽器を一表で持ち、各楽器に
+短縮名・既定譜面位置（音高 step と同じ尺度、C4=28）・既定符頭・
+GM 番号（無ければ近い音への対応、対応も無ければ f で MIDI 無音＋
+検証 warning）・LilyPond ドラム語（無ければ f）を持つ。
+著述は `music.notation.percussion` の楽器語（本名 `kick` と短縮語
+`bd` の両方、`emit` は本名）で、音価継承・同時打ち・修飾は通常の
+仕組みに乗る。位置上書きは `staff-position`、五線本数は
+`percussion-staff`（5線）と `percussion-1-staff`（1線）。
+奏法は mark：`drum-roll`（roll）、`flam`、`drag`。有音高打楽器は
+通常の音高に `timpani` mark（instrument 種類）を付ける。
+
+射影：LilyPond は打楽器を含む譜表を DrumStaff＋`\drummode` で出し、
+LilyPond 語の無い楽器はスネア頭部＋楽器名 markup。MusicXML は
+unpitched＋instrument 参照、part-list に score-instrument /
+midi-instrument（10ch、midi-unpitched）を宣言し、読み込みは
+instrument id を表の名前として復元する（未知 id は印刷位置の
+スネア）。MIDI は GM 番号を 10ch へ、ロールは32分反復、
+フラム／ドラッグは装飾打＋本打遅延。sounding は
+`{ onset instrument beats }`。ABC は不可視休符＋楽器名注釈で
+音は失われる（対応表に記録）。和声・調律分析は打楽器を素通りする。
+実証は `examples/percussion-demo.factor`。
 
 ## 11. 実装記録と未決事項
 

@@ -276,8 +276,13 @@ DEFER: (events>abc)
     tied [ ] all? tied empty? not and :> all-tied?
     event marks>> state (decorations>abc) "[" append
     event heads>> tied zip [| pair |
-        pair first pitch>> pair first marks>> state (pitch>abc)
-        pair second all-tied? not and [ "-" append ] when
+        pair first percussion-head? [
+            "\"^" pair first instrument>> append "\"x" append
+        ] [
+            pair first pitch>> pair first marks>> state
+            (pitch>abc)
+            pair second all-tied? not and [ "-" append ] when
+        ] if
     ] map "" join append "]" append
     event duration>> (length>abc) append
     all-tied? [ "-" append ] when ;

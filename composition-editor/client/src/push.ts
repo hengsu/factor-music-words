@@ -11,23 +11,26 @@ import {
   keySignatureAlters,
   naturalSemi,
   pitchAlter,
+  percussionEntry,
   pitchName,
   ratioFor,
   tuningHasSpelling,
   type NoteEv,
+  type PercussionHead,
   type Pitch,
   type Score,
   type Voice,
 } from "./music";
 import { SYNTONIC_COMMA } from "./generated/musicData";
 
-export type PushLayout = "scale" | "lattice" | "chromatic";
+export type PushLayout = "scale" | "lattice" | "chromatic" | "drums";
 export type PushInputMode = "step" | "realtime";
 
 export const PUSH_LAYOUTS: { id: PushLayout; label: string }[] = [
   { id: "scale", label: "スケール" },
   { id: "lattice", label: "純正律格子" },
   { id: "chromatic", label: "半音階" },
+  { id: "drums", label: "ドラム" },
 ];
 
 export const PUSH_DYNAMICS = ["pp", "p", "mp", "mf", "f", "ff"] as const;
@@ -187,6 +190,7 @@ export interface PushGridOptions {
  * - lattice: 右へ五度 3/2、上へ長三度 5/4。原点は (3,3)。
  */
 export function buildPushGrid(opts: PushGridOptions): PushPad[] {
+  if (opts.layout === "drums") return []; // ドラム配置は buildDrumGrid
   const { layout, tonic, mode, tuning, octaveShift } = opts;
   const origin: Pitch = {
     step: tonic.step + octaveShift * 7,
@@ -266,6 +270,83 @@ export function originLabel(opts: PushGridOptions): string {
   return pitchName(origin);
 }
 
+// ------------------------------------------------------------ ドラム配置
+// 楽器表56件が8×8に収まるので全面配置にする (最上段は空き)。
+// 下段ほどキットの中心: キック・スネア・ハイハット・タム・
+// シンバルを手の届く位置に置き、管弦楽打楽器を上段へ。
+
+export const DRUM_PAD_ORDER: readonly (string | null)[] = [
+  // row 0 (最下段)
+  "kick", "snare", "side-stick", "clap",
+  "hihat-closed", "hihat-pedal", "hihat-open", "crash",
+  // row 1
+  "tom-floor-low", "tom-floor-high", "tom-low", "tom-mid-low",
+  "tom-mid-high", "tom-high", "ride", "ride-bell",
+  // row 2
+  "china", "splash", "crash-2", "ride-2",
+  "tambourine", "cowbell", "vibraslap", "triangle",
+  // row 3
+  "bongo-high", "bongo-low", "conga-mute", "conga-open",
+  "conga-low", "timbale-high", "timbale-low", "agogo-high",
+  // row 4
+  "agogo-low", "cabasa", "maracas", "claves",
+  "woodblock-high", "woodblock-low", "cuica-mute", "cuica-open",
+  // row 5
+  "guiro-short", "guiro-long", "whistle-short", "whistle-long",
+  "triangle-open", "bass-drum", "snare-drum", "cymbal",
+  // row 6
+  "suspended-cymbal", "tamtam", "gong", "temple-block",
+  "castanets", "whip", "anvil", "brake-drum",
+  // row 7 (空き)
+  null, null, null, null, null, null, null, null,
+];
+
+export interface DrumPad {
+  index: number;
+  row: number;
+  col: number;
+  /** 楽器の本名。空きパッドは null。 */
+  instrument: string | null;
+  short: string;
+  /** GMドラムマップ番号。対応なしは null。 */
+  gm: number | null;
+  disabled: boolean;
+}
+
+export function buildDrumGrid(): DrumPad[] {
+  return DRUM_PAD_ORDER.map((instrument, index) => {
+    const entry = instrument ? percussionEntry(instrument) : null;
+    return {
+      index,
+      row: Math.floor(index / 8),
+      col: index % 8,
+      instrument,
+      short: entry?.short ?? "",
+      gm: entry?.gm ?? null,
+      disabled: instrument === null,
+    };
+  });
+}
+
+/** 同時打ちの重複除去と譜面位置順の整列。 */
+export function normalizePercussion(
+  instruments: string[],
+): PercussionHead[] {
+  const seen = new Set<string>();
+  const heads: PercussionHead[] = [];
+  for (const instrument of instruments) {
+    if (seen.has(instrument)) continue;
+    seen.add(instrument);
+    heads.push({ instrument });
+  }
+  return heads.sort(
+    (a, b) =>
+      (percussionEntry(a.instrument)?.position ?? 35) -
+        (percussionEntry(b.instrument)?.position ?? 35) ||
+      a.instrument.localeCompare(b.instrument),
+  );
+}
+
 // ------------------------------------------------------------ 声部への追記
 
 export interface VoiceRef {
@@ -279,7 +360,14 @@ export function listVoices(
   const out: { ref: VoiceRef; label: string; voice: Voice }[] = [];
   score.staves.forEach((staff, si) => {
     staff.voices.forEach((voice, vi) => {
-      const clef = staff.clef === "treble" ? "ト音" : "ヘ音";
+      const clef =
+        staff.clef === "treble"
+          ? "ト音"
+          : staff.clef === "bass"
+            ? "ヘ音"
+            : staff.clef === "percussion"
+              ? "打楽器"
+              : "打楽器1線";
       out.push({
         ref: { staffIndex: si, voiceIndex: vi },
         label: `第${si + 1}段 (${clef}) 第${vi + 1}声部`,
@@ -335,6 +423,9 @@ export function cloneScore(score: Score): Score {
         notes: voice.notes.map((n) => ({
           ...n,
           pitches: n.pitches.map((p) => ({ ...p })),
+          ...(n.percussion
+            ? { percussion: n.percussion.map((h) => ({ ...h })) }
+            : {}),
           marks: [...n.marks],
         })),
       })),
@@ -343,8 +434,10 @@ export function cloneScore(score: Score): Score {
 }
 
 export interface AppendItem {
-  /** 空なら休符。 */
+  /** 空なら休符 (percussion も空のとき)。 */
   pitches: Pitch[];
+  /** 打楽器の本名の並び。同時打ちは複数。 */
+  percussion?: string[];
   beats: number;
   marks?: string[];
   /** 直前の音符とタイでつなぐ (同じ音高のときだけ有効)。 */
@@ -395,7 +488,8 @@ export function appendToVoice(
   if (!voice || item.beats <= 0) return next;
   const barBeats = barBeatsOf(next);
   const pitches = normalizeChord(item.pitches);
-  const rest = pitches.length === 0;
+  const percussion = normalizePercussion(item.percussion ?? []);
+  const rest = pitches.length === 0 && percussion.length === 0;
   let pos = nextPosition(next, ref);
 
   const previous = voice.notes[voice.notes.length - 1];
@@ -424,6 +518,9 @@ export function appendToVoice(
     if (!rest && !isLastSegment) marks.push("tie-start");
     const note: NoteEv = {
       pitches: pitches.map((p) => ({ ...p })),
+      ...(percussion.length > 0
+        ? { percussion: percussion.map((h) => ({ ...h })) }
+        : {}),
       rest,
       spacer: false,
       beats: segment,
@@ -456,6 +553,19 @@ export function appendSequence(
   let current = score;
   for (const item of items) current = appendToVoice(current, ref, item);
   return current;
+}
+
+/**
+ * 空の打楽器段 (5線または1線) を末尾へ足した新しい Score。
+ * Push ドラム配置の入力先を作るためのもの。
+ */
+export function addPercussionStaff(
+  score: Score,
+  clef: "percussion" | "percussion-1",
+): Score {
+  const next = cloneScore(score);
+  next.staves.push({ clef, voices: [{ notes: [] }] });
+  return next;
 }
 
 /** 声部で最後に現れた強弱 mark。なければ null。 */
@@ -496,6 +606,7 @@ export function dynamicMarks(
 
 export interface RecordedEvent {
   pitches: Pitch[];
+  percussion?: string[];
   /** 録音開始 (カウントイン後) からの拍位置。 */
   beat: number;
   dynamic: string;
@@ -521,17 +632,26 @@ export function quantizeEvents(
       at: Math.max(0, Math.round(e.beat / gridBeats) * gridBeats),
     }))
     .sort((a, b) => a.at - b.at);
-  const groups: { at: number; pitches: Pitch[]; dynamic: string; accent: boolean }[] =
-    [];
+  const groups: {
+    at: number;
+    pitches: Pitch[];
+    percussion: string[];
+    dynamic: string;
+    accent: boolean;
+  }[] = [];
   for (const e of snapped) {
     const last = groups[groups.length - 1];
     if (last && Math.abs(last.at - e.at) < 1e-9) {
       last.pitches = normalizeChord([...last.pitches, ...e.pitches]);
+      last.percussion = [
+        ...new Set([...last.percussion, ...(e.percussion ?? [])]),
+      ];
       last.accent = last.accent || e.accent;
     } else {
       groups.push({
         at: e.at,
         pitches: normalizeChord(e.pitches),
+        percussion: [...new Set(e.percussion ?? [])],
         dynamic: e.dynamic,
         accent: e.accent,
       });
@@ -554,6 +674,9 @@ export function quantizeEvents(
     prevDynamic = group.dynamic;
     items.push({
       pitches: group.pitches,
+      ...(group.percussion.length > 0
+        ? { percussion: group.percussion }
+        : {}),
       beats: Math.max(gridBeats, nextAt - group.at),
       marks,
     });

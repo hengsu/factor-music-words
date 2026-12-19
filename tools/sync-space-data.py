@@ -3,8 +3,8 @@
 
 The Factor vocabularies are the source of truth for the tuning
 tables, just intervals, exact sonority patterns, develop penalty
-coefficients, harmony finding severities, duration values, and
-pitch spelling constants. The Space (composition-editor/) used to
+coefficients, harmony finding severities, duration values, pitch
+spelling constants, and the percussion instrument table. The Space (composition-editor/) used to
 hand-copy them into client/src/music.ts; this script instead runs
 Factor to dump the canonical values and writes them as TypeScript
 to composition-editor/client/src/generated/musicData.ts, which
@@ -41,6 +41,7 @@ OUTPUT = ROOT / "composition-editor/client/src/generated/musicData.ts"
 #   just <num/den>                  (order preserved)
 #   pattern <name> <num/den>...     penalty <name> <value>
 #   severity <kind> <severity>      constant <name> <num/den>
+#   percussion <name> <short> <position> <notehead> <gm|-> <lily|->
 DUMP_PROGRAM = r"""
 USING: arrays assocs io kernel locals math math.parser
        music.notation music.notation.analysis
@@ -100,6 +101,17 @@ IN: sync-space-data-dump
         "severity" kind severity 3 narray emit
     ] assoc-each ;
 
+:: emit-percussion ( -- )
+    percussion-instruments [| name entry |
+        "percussion" name
+        entry first
+        entry second number>string
+        entry third
+        entry fourth [ number>string ] [ "-" ] if*
+        entry 4 swap nth [ ] [ "-" ] if*
+        7 narray emit
+    ] assoc-each ;
+
 :: emit-constant ( name ratio -- )
     "constant" name ratio ratio>string 3 narray emit ;
 
@@ -110,7 +122,8 @@ IN: sync-space-data-dump
 
 : main ( -- )
     emit-tunings emit-spelling emit-durations emit-just
-    emit-patterns emit-penalty emit-severities emit-constants ;
+    emit-patterns emit-penalty emit-severities emit-constants
+    emit-percussion ;
 
 main
 """
@@ -155,6 +168,7 @@ def dump() -> dict:
         "penalty": {},
         "severities": {},
         "constants": {},
+        "percussion": [],
     }
     for line in result.stdout.splitlines():
         fields = line.split("\t")
@@ -182,9 +196,19 @@ def dump() -> dict:
             data["severities"][fields[1]] = fields[2]
         elif kind == "constant":
             data["constants"][fields[1]] = Fraction(fields[2])
+        elif kind == "percussion":
+            _, name, short, position, notehead, gm, lily = fields
+            data["percussion"].append({
+                "name": name,
+                "short": short,
+                "position": int(position),
+                "notehead": notehead,
+                "gm": None if gm == "-" else int(gm),
+                "lilypond": None if lily == "-" else lily,
+            })
         elif line.strip():
             raise SystemExit(f"sync-space-data: bad dump line {line!r}")
-    if not data["tunings"] or not data["just"]:
+    if not data["tunings"] or not data["just"] or not data["percussion"]:
         raise SystemExit("sync-space-data: dump came back empty")
     return data
 
@@ -280,6 +304,43 @@ def render(data: dict) -> str:
     for kind in sorted(data["severities"]):
         lines.append(f'  "{kind}": "{data["severities"][kind]}",')
     lines.append("};")
+    lines.append("")
+    lines.append("// Percussion instruments (drum kit and orchestral in one")
+    lines.append("// table): short authoring word, default staff position")
+    lines.append("// (staff step, C4 = 28), default notehead, General MIDI")
+    lines.append("// percussion key (channel 10, null = no GM sound), and")
+    lines.append("// the LilyPond \\drummode word (null = none). Sorted by")
+    lines.append("// GM key, then name; GM-less instruments last.")
+    lines.append("export interface PercussionInstrumentData {")
+    lines.append("  name: string;")
+    lines.append("  short: string;")
+    lines.append("  position: number;")
+    lines.append("  notehead: string;")
+    lines.append("  gm: number | null;")
+    lines.append("  lilypond: string | null;")
+    lines.append("}")
+    lines.append("")
+    lines.append(
+        "export const PERCUSSION_INSTRUMENTS: readonly "
+        "PercussionInstrumentData[] = ["
+    )
+    ordered = sorted(
+        data["percussion"],
+        key=lambda e: (e["gm"] is None, e["gm"] or 0, e["name"]),
+    )
+    for entry in ordered:
+        gm = "null" if entry["gm"] is None else str(entry["gm"])
+        lily = (
+            "null" if entry["lilypond"] is None
+            else f'"{entry["lilypond"]}"'
+        )
+        lines.append(
+            f'  {{ name: "{entry["name"]}", short: "{entry["short"]}", '
+            f'position: {entry["position"]}, '
+            f'notehead: "{entry["notehead"]}", gm: {gm}, '
+            f"lilypond: {lily} }},"
+        )
+    lines.append("];")
     lines.append("")
     return "\n".join(lines)
 

@@ -49,6 +49,16 @@ TUPLE: mark kind value placement ;
 ! (f). See parse-lyric-text for the authoring conventions.
 TUPLE: lyric-syllable verse text syllabic extend ;
 TUPLE: note-head pitch marks ;
+! An unpitched percussion head: instrument is a key of
+! percussion-instruments below, position the staff step
+! it prints on (same diatonic index as pitch step,
+! C4 = 28; f means the instrument's default position),
+! marks as on a note-head. A percussion head lives in a
+! chord-event's heads (a single hit is a one-head chord),
+! never in a note-event, so pitch arithmetic never sees
+! it. Pitched percussion (timpani) is an ordinary pitch
+! carrying an "instrument" mark instead.
+TUPLE: percussion-head instrument position marks ;
 TUPLE: note-event pitch duration marks ;
 TUPLE: chord-event heads duration marks ;
 TUPLE: rest-event duration marks ;
@@ -197,6 +207,136 @@ CONSTANT: letter-names "cdefgab"
 : pitch-octave ( pitch -- n ) step>> step-octave ;
 
 ! --- key signatures ---
+
+
+! --- percussion instruments ---
+! One table for drum kit and orchestral percussion.
+! Each entry: { short-name default-position notehead
+! gm-note lilypond-name }. default-position is a staff
+! step (C4 = 28) on a five-line staff; notehead is
+! "normal", "x", "diamond" or "harmonic" (the
+! valid-notehead? kinds). gm-note is the General MIDI
+! percussion key number (channel 10) or f when GM has
+! no such sound: the entry then either maps to the
+! nearest GM sound (tamtam -> china cymbal, say, and
+! the mapping is the number written here) or is f,
+! meaning silent in MIDI with a validation warning
+! (whip, anvil, brake-drum). lilypond-name is the
+! \drummode word, or f when LilyPond has none (the
+! projection then prints the short name as a markup
+! note on the default position). Short names follow
+! LilyPond's drum mode where it has one.
+CONSTANT: percussion-instruments
+    H{
+      { "kick" { "bd" 31 "normal" 36 "bd" } }
+      { "snare" { "sd" 35 "normal" 38 "sn" } }
+      { "side-stick" { "ss" 35 "x" 37 "ss" } }
+      { "clap" { "cp" 35 "x" 39 "hc" } }
+      { "hihat-closed" { "hh" 39 "x" 42 "hh" } }
+      { "hihat-pedal" { "hhp" 27 "x" 44 "hhp" } }
+      { "hihat-open" { "hho" 39 "x" 46 "hho" } }
+      { "tom-floor-low" { "tomfl" 29 "normal" 41 "tomfl" } }
+      { "tom-floor-high" { "tomfh" 30 "normal" 43 "tomfh" } }
+      { "tom-low" { "toml" 32 "normal" 45 "toml" } }
+      { "tom-mid-low" { "tomml" 33 "normal" 47 "tomml" } }
+      { "tom-mid-high" { "tommh" 34 "normal" 48 "tommh" } }
+      { "tom-high" { "tomh" 36 "normal" 50 "tomh" } }
+      { "crash" { "cymc" 40 "x" 49 "cymc" } }
+      { "ride" { "cymr" 38 "x" 51 "cymr" } }
+      { "china" { "cymch" 40 "x" 52 "cymch" } }
+      { "ride-bell" { "rb" 38 "diamond" 53 "rb" } }
+      { "tambourine" { "tamb" 37 "x" 54 "tamb" } }
+      { "splash" { "cyms" 40 "x" 55 "cyms" } }
+      { "cowbell" { "cb" 37 "x" 56 "cb" } }
+      { "crash-2" { "cymc2" 40 "x" 57 "cymc" } }
+      { "vibraslap" { "vibs" 37 "x" 58 "vibs" } }
+      { "ride-2" { "cymr2" 38 "x" 59 "cymr" } }
+      { "bongo-high" { "boh" 36 "normal" 60 "boh" } }
+      { "bongo-low" { "bol" 34 "normal" 61 "bol" } }
+      { "conga-mute" { "cgm" 33 "normal" 62 "cgm" } }
+      { "conga-open" { "cgo" 33 "normal" 63 "cgo" } }
+      { "conga-low" { "cgl" 31 "normal" 64 "cgl" } }
+      { "timbale-high" { "tih" 36 "normal" 65 "tih" } }
+      { "timbale-low" { "til" 34 "normal" 66 "til" } }
+      { "agogo-high" { "agh" 37 "x" 67 "agh" } }
+      { "agogo-low" { "agl" 35 "x" 68 "agl" } }
+      { "cabasa" { "cab" 37 "x" 69 "cab" } }
+      { "maracas" { "mar" 37 "x" 70 "mar" } }
+      { "whistle-short" { "whs" 39 "x" 71 "whs" } }
+      { "whistle-long" { "whl" 39 "x" 72 "whl" } }
+      { "guiro-short" { "guis" 37 "x" 73 "guis" } }
+      { "guiro-long" { "guil" 37 "x" 74 "guil" } }
+      { "claves" { "cl" 37 "x" 75 "cl" } }
+      { "woodblock-high" { "wbh" 37 "x" 76 "wbh" } }
+      { "woodblock-low" { "wbl" 35 "x" 77 "wbl" } }
+      { "cuica-mute" { "cuim" 33 "normal" 78 "cuim" } }
+      { "cuica-open" { "cuio" 33 "normal" 79 "cuio" } }
+      { "triangle" { "tri" 39 "normal" 80 "tri" } }
+      { "triangle-open" { "trio" 39 "normal" 81 "trio" } }
+      { "bass-drum" { "bassdrum" 31 "normal" 36 "bd" } }
+      { "snare-drum" { "snaredrum" 35 "normal" 38 "sn" } }
+      { "cymbal" { "cym" 40 "x" 49 "cymc" } }
+      { "suspended-cymbal" { "suscym" 40 "x" 49 "cymc" } }
+      { "tamtam" { "tt" 35 "normal" 52 f } }
+      { "gong" { "gong" 33 "normal" 52 f } }
+      { "temple-block" { "tblk" 37 "x" 76 f } }
+      { "castanets" { "cast" 37 "x" 75 f } }
+      { "whip" { "whip" 37 "x" f f } }
+      { "anvil" { "anvil" 37 "x" f f } }
+      { "brake-drum" { "brake" 35 "x" f f } }
+    }
+
+: percussion-instrument-names ( -- names )
+    percussion-instruments keys ;
+
+: percussion-instrument? ( name -- ? )
+    percussion-instruments key? ;
+
+! The table entry for an instrument name, or f.
+: percussion-entry ( name -- entry/f )
+    percussion-instruments at ;
+
+! Short (LilyPond-style) name to full name, or f.
+:: percussion-full-name ( short -- name/f )
+    percussion-instruments [ nip first short = ] assoc-find
+    [ 2drop ] [ 2drop f ] if* ;
+
+: percussion-short-name ( name -- short/f )
+    percussion-entry [ first ] [ f ] if* ;
+
+: percussion-default-position ( name -- step/f )
+    percussion-entry [ second ] [ f ] if* ;
+
+: percussion-default-notehead ( name -- kind/f )
+    percussion-entry [ third ] [ f ] if* ;
+
+! General MIDI percussion key, or f (silent in MIDI).
+: percussion-gm-note ( name -- note/f )
+    percussion-entry [ fourth ] [ f ] if* ;
+
+: percussion-lilypond-name ( name -- word/f )
+    percussion-entry [ 4 swap nth ] [ f ] if* ;
+
+! The staff step a head prints on: its own position,
+! else the instrument default, else middle line.
+: percussion-head-position ( head -- step )
+    dup position>> [ nip ] [
+        instrument>> percussion-default-position 35 or
+    ] if* ;
+
+! A head's pitches: one for a note-head, none for a
+! percussion head. The branch every pitch traversal
+! takes so percussion never enters pitch arithmetic.
+: head-pitch ( head -- pitch/f )
+    dup note-head? [ pitch>> ] [ drop f ] if ;
+
+: event-percussion-heads ( event -- heads )
+    dup chord-event?
+    [ heads>> [ percussion-head? ] filter ]
+    [ drop { } ] if ;
+
+: event-percussion? ( event -- ? )
+    event-percussion-heads empty? not ;
 
 CONSTANT: letter-fifths { 0 2 4 -1 1 3 5 }
 CONSTANT: mode-fifths-offsets
@@ -1095,7 +1235,8 @@ CONSTANT: known-mark-kinds
       "metronome" "ritardando-start" "ritardando-end"
       "accelerando-start" "accelerando-end" "a-tempo"
       "pizzicato" "arco" "down-bow" "up-bow" "cue"
-      "breath" "con-sordino" "senza-sordino" }
+      "breath" "con-sordino" "senza-sordino"
+      "roll" "flam" "drag" "instrument" }
 
 ! Located events are { event bar } pairs, containers
 ! (tuplet/repeat) included before their contents, in
@@ -1517,6 +1658,36 @@ DEFER: (played-located)
     ] when
     issues ;
 
+:: (percussion-head-issues) ( head voice bar -- issues )
+    { } :> issues!
+    head instrument>> percussion-instrument? not [
+        issues "error" "unknown-percussion-instrument"
+        voice bar
+        "unknown percussion instrument: "
+        head instrument>> append (issue) suffix issues!
+    ] when
+    head position>> dup [
+        integer? not [
+            issues "error" "invalid-percussion-position"
+            voice bar
+            "percussion position is not an integer staff step"
+            (issue) suffix issues!
+        ] when
+    ] [ drop ] if
+    head instrument>> percussion-gm-note not
+    head instrument>> percussion-instrument? and [
+        issues "warning" "percussion-no-gm-sound" voice bar
+        "no General MIDI sound for "
+        head instrument>> append
+        "; silent in MIDI" append (issue) suffix issues!
+    ] when
+    head marks>> "tie" has-mark? [
+        issues "warning" "tie-on-percussion" voice bar
+        "tie mark on a percussion head; it does not sound"
+        (issue) suffix issues!
+    ] when
+    issues ;
+
 :: (event-issues) ( event voice bar -- issues )
     {
         { [ event note-event? ]
@@ -1531,7 +1702,11 @@ DEFER: (played-located)
               "chord has no heads" (issue) 1array ]
             [ { } ] if
             event heads>> [| head |
-                head pitch>> voice bar (pitch-issues)
+                head percussion-head? [
+                    head voice bar (percussion-head-issues)
+                ] [
+                    head pitch>> voice bar (pitch-issues)
+                ] if
                 head marks>> voice bar (marks-issues) append
             ] map concat append
             event duration>> voice bar (duration-issues) append
@@ -1599,7 +1774,8 @@ DEFER: (played-located)
     {
         { [ event note-event? ] [ event pitch>> 1array ] }
         { [ event chord-event? ]
-          [ event heads>> [ pitch>> ] map ] }
+          [ event heads>> [ note-head? ] filter
+            [ pitch>> ] map ] }
         [ { } ]
     } cond ;
 

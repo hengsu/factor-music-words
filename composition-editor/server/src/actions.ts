@@ -24,7 +24,7 @@ const settingsSchema = z.object({
   volume: z.number().min(0).max(1).optional(),
   notation: z.string().max(16).optional(),
   // Push シミュレータの状態 (遅延補正値は端末依存のため保存しない)
-  pushLayout: z.enum(["scale", "lattice", "chromatic"]).optional(),
+  pushLayout: z.enum(["scale", "lattice", "chromatic", "drums"]).optional(),
   pushMode: z.enum(["step", "realtime"]).optional(),
   pushDuration: z.enum(["w", "h", "q", "e", "s"]).optional(),
   pushDotted: z.boolean().optional(),
@@ -213,7 +213,7 @@ export const Actions = {
 
   exportSource: defineAction({
     description:
-      "Returns the full source code export (37 files, no personal data) as a list of file paths with text or base64 contents, identical to the source ZIP download.",
+      "Returns the full source code export (39 files, no personal data) as a list of file paths with text or base64 contents, identical to the source ZIP download.",
     request: z.object({}),
     response: z.object({
       file_count: z.number(),

@@ -5,7 +5,13 @@
 // Sonic Pi 的な Run / Stop / Loop と、演奏中の再実行 (次の小節からではなく
 // 先頭から即時) に対応する。
 
-import { freqFor, barBeatsOf, type Score, type NoteEv } from "./music";
+import {
+  barBeatsOf,
+  freqFor,
+  percussionEntry,
+  type NoteEv,
+  type Score,
+} from "./music";
 
 export interface PlayOptions {
   tempo: number;
@@ -17,8 +23,10 @@ export interface PlayOptions {
   onEnd?: () => void;
 }
 
-interface ScheduledNote {
+export interface ScheduledNote {
   freq: number;
+  /** 打楽器の本名。あるときはドラム合成で鳴らす (freq はティンパニ用)。 */
+  instrument?: string;
   startBeat: number;
   beats: number;
   /** 弦が鳴り続ける長さ (拍)。ペダル中はペダル終了まで伸びる。 */
@@ -92,8 +100,52 @@ export function scoreToEvents(score: Score, tuning: string): ScheduledNote[] {
         const ornament = note.marks.find((m) =>
           ["prall", "turn", "mordent", "trill"].includes(m),
         );
-        if (note.pitches.length === 0) tiedEvents.clear();
+        if (note.pitches.length === 0 && !note.percussion?.length)
+          tiedEvents.clear();
         const isTieEnd = note.marks.includes("tie-end");
+        for (const head of note.percussion ?? []) {
+          // タイで小節をまたいだ打楽器は再発音しない
+          if (isTieEnd) continue;
+          const graces = note.marks.includes("flam")
+            ? 1
+            : note.marks.includes("drag")
+              ? 2
+              : 0;
+          const delay = graces / 8;
+          for (let g = 0; g < graces; g++)
+            events.push({
+              freq: 0,
+              instrument: head.instrument,
+              startBeat: note.startBeat + g / 16,
+              beats: 1 / 16,
+              ringBeats: 1 / 16,
+              velocity: Math.max(0.05, vel - 0.16),
+              bar: note.bar,
+            });
+          if (note.marks.includes("roll")) {
+            const hits = Math.max(1, Math.ceil((note.beats - delay) * 8));
+            for (let h = 0; h < hits; h++)
+              events.push({
+                freq: 0,
+                instrument: head.instrument,
+                startBeat: note.startBeat + delay + h / 8,
+                beats: 1 / 8,
+                ringBeats: 1 / 8,
+                velocity: vel,
+                bar: note.bar,
+              });
+          } else {
+            events.push({
+              freq: 0,
+              instrument: head.instrument,
+              startBeat: note.startBeat + delay,
+              beats: Math.max(1 / 16, note.beats - delay),
+              ringBeats: Math.max(1 / 16, note.beats - delay),
+              velocity: vel,
+              bar: note.bar,
+            });
+          }
+        }
         for (const p of note.pitches) {
           const key = `${p.step}:${p.semi}:${p.comma ?? 0}`;
           const tied = isTieEnd ? tiedEvents.get(key) : undefined;
@@ -107,6 +159,9 @@ export function scoreToEvents(score: Score, tuning: string): ScheduledNote[] {
           }
           const ev: ScheduledNote = {
             freq: freqFor(p, score.tonic, tuning),
+            ...(note.marks.includes("instrument:timpani")
+              ? { instrument: "timpani" }
+              : {}),
             startBeat: note.startBeat,
             beats: note.beats,
             ringBeats: ringFor(note.startBeat, note.beats),
@@ -253,6 +308,390 @@ function synthNote(
   source.stop(start + ring + 0.4);
 }
 
+// --- 打楽器合成 ---------------------------------------------------
+// サンプルは埋め込まず、膜 (ピッチが下がる正弦波)・ノイズ
+// (フィルタ+減衰)・金属部分音の物理モデルで鳴らす。楽器表の
+// GM番号と名前から音色パラメータを決めるので、56楽器すべてに
+// 音がある (GMに対応のない whip / anvil / brake-drum も含む)。
+// 決定的な疑似ノイズを使うので WAV 書き出しも再現する。
+
+export interface DrumSynthParams {
+  /** 膜の基音 (Hz)。0 なら膜なし。endFreq まで下がる。 */
+  membraneFreq: number;
+  membraneEndFreq: number;
+  membraneDecay: number; // 秒 (指数減衰の時定数)
+  membraneGain: number;
+  noiseGain: number;
+  noiseDecay: number;
+  noiseFilter: "highpass" | "bandpass" | "lowpass";
+  noiseFreq: number;
+  noiseQ: number;
+  /** 金属部分音 [周波数, ゲイン, 減衰秒]。 */
+  partials: [number, number, number][];
+  /** クラップ等のバースト反復回数 (0 = なし)。 */
+  bursts: number;
+  /** 全体の長さ (秒)。 */
+  seconds: number;
+}
+
+const P = (
+  partial: Partial<DrumSynthParams>,
+): DrumSynthParams => ({
+  membraneFreq: 0,
+  membraneEndFreq: 0,
+  membraneDecay: 0.1,
+  membraneGain: 0,
+  noiseGain: 0,
+  noiseDecay: 0.1,
+  noiseFilter: "bandpass",
+  noiseFreq: 2000,
+  noiseQ: 0.8,
+  partials: [],
+  bursts: 0,
+  seconds: 0.5,
+  ...partial,
+});
+
+/** 楽器名から合成パラメータを決める。timpani は音高を freq で受ける。 */
+export function drumSynthParams(
+  instrument: string,
+  freq = 0,
+): DrumSynthParams {
+  const gm = percussionEntry(instrument)?.gm ?? null;
+  switch (instrument) {
+    case "timpani":
+      return P({
+        membraneFreq: freq * 1.4, membraneEndFreq: freq,
+        membraneDecay: 0.9, membraneGain: 0.9,
+        noiseGain: 0.12, noiseDecay: 0.05, noiseFilter: "lowpass",
+        noiseFreq: 900, seconds: 2.2,
+        partials: [[freq * 1.5, 0.25, 0.7], [freq * 2.02, 0.18, 0.5]],
+      });
+    case "kick":
+      return P({
+        membraneFreq: 130, membraneEndFreq: 46, membraneDecay: 0.11,
+        membraneGain: 1, noiseGain: 0.25, noiseDecay: 0.02,
+        noiseFilter: "lowpass", noiseFreq: 1200, seconds: 0.45,
+      });
+    case "bass-drum":
+      return P({
+        membraneFreq: 95, membraneEndFreq: 40, membraneDecay: 0.35,
+        membraneGain: 1, noiseGain: 0.3, noiseDecay: 0.08,
+        noiseFilter: "lowpass", noiseFreq: 700, seconds: 1.4,
+      });
+    case "snare":
+    case "snare-drum":
+      return P({
+        membraneFreq: 195, membraneEndFreq: 165, membraneDecay: 0.07,
+        membraneGain: 0.55, noiseGain: 0.85, noiseDecay: 0.09,
+        noiseFilter: "bandpass", noiseFreq: 2100, noiseQ: 0.6,
+        seconds: 0.4,
+      });
+    case "side-stick":
+      return P({
+        noiseGain: 0.7, noiseDecay: 0.025, noiseFilter: "bandpass",
+        noiseFreq: 1700, noiseQ: 2.5, seconds: 0.12,
+        partials: [[840, 0.3, 0.03]],
+      });
+    case "clap":
+      return P({
+        noiseGain: 0.9, noiseDecay: 0.16, noiseFilter: "bandpass",
+        noiseFreq: 1200, noiseQ: 1.4, bursts: 3, seconds: 0.5,
+      });
+    case "hihat-closed":
+      return P({
+        noiseGain: 0.5, noiseDecay: 0.03, noiseFilter: "highpass",
+        noiseFreq: 7500, seconds: 0.12,
+        partials: [[9800, 0.12, 0.03], [12400, 0.08, 0.02]],
+      });
+    case "hihat-pedal":
+      return P({
+        noiseGain: 0.45, noiseDecay: 0.045, noiseFilter: "highpass",
+        noiseFreq: 7000, seconds: 0.16,
+      });
+    case "hihat-open":
+      return P({
+        noiseGain: 0.5, noiseDecay: 0.28, noiseFilter: "highpass",
+        noiseFreq: 7500, seconds: 0.9,
+        partials: [[9800, 0.1, 0.2], [13100, 0.07, 0.15]],
+      });
+    case "crash":
+    case "crash-2":
+    case "cymbal":
+    case "suspended-cymbal":
+      return P({
+        noiseGain: 0.8, noiseDecay: 0.65, noiseFilter: "highpass",
+        noiseFreq: 5200, seconds: 2.4,
+        partials: [[6300, 0.14, 0.8], [8900, 0.1, 0.6], [11700, 0.07, 0.4]],
+      });
+    case "china":
+      return P({
+        noiseGain: 0.8, noiseDecay: 0.4, noiseFilter: "bandpass",
+        noiseFreq: 3800, noiseQ: 0.7, seconds: 1.5,
+        partials: [[2900, 0.16, 0.4], [5100, 0.12, 0.3]],
+      });
+    case "splash":
+      return P({
+        noiseGain: 0.65, noiseDecay: 0.18, noiseFilter: "highpass",
+        noiseFreq: 6800, seconds: 0.7,
+      });
+    case "ride":
+    case "ride-2":
+      return P({
+        noiseGain: 0.4, noiseDecay: 0.3, noiseFilter: "highpass",
+        noiseFreq: 8200, seconds: 1.1,
+        partials: [[5200, 0.22, 0.35], [7400, 0.14, 0.25], [10300, 0.08, 0.15]],
+      });
+    case "ride-bell":
+      return P({
+        noiseGain: 0.25, noiseDecay: 0.12, noiseFilter: "highpass",
+        noiseFreq: 8000, seconds: 0.9,
+        partials: [[3400, 0.35, 0.4], [5100, 0.22, 0.3], [6900, 0.12, 0.2]],
+      });
+    case "tamtam":
+    case "gong":
+      return P({
+        membraneFreq: 72, membraneEndFreq: 58, membraneDecay: 1.4,
+        membraneGain: 0.5, noiseGain: 0.55, noiseDecay: 1.1,
+        noiseFilter: "bandpass", noiseFreq: 900, noiseQ: 0.5,
+        seconds: 3.5,
+        partials: [[148, 0.3, 1.6], [223, 0.22, 1.3], [317, 0.16, 1], [463, 0.1, 0.7]],
+      });
+    case "triangle":
+    case "triangle-open":
+      return P({
+        noiseGain: 0.06, noiseDecay: 0.02, noiseFilter: "highpass",
+        noiseFreq: 9000,
+        seconds: instrument === "triangle-open" ? 2.4 : 1.2,
+        partials: [
+          [5230, 0.4, instrument === "triangle-open" ? 0.9 : 0.45],
+          [7410, 0.26, 0.6], [10230, 0.16, 0.4], [13900, 0.08, 0.25],
+        ],
+      });
+    case "cowbell":
+      return P({
+        seconds: 0.5,
+        partials: [[587, 0.5, 0.18], [845, 0.4, 0.14], [1175, 0.15, 0.08]],
+      });
+    case "agogo-high":
+    case "agogo-low": {
+      const base = instrument === "agogo-high" ? 880 : 660;
+      return P({
+        seconds: 0.6,
+        partials: [[base, 0.5, 0.25], [base * 1.51, 0.28, 0.18], [base * 2.74, 0.12, 0.1]],
+      });
+    }
+    case "tambourine":
+      return P({
+        noiseGain: 0.55, noiseDecay: 0.14, noiseFilter: "highpass",
+        noiseFreq: 8600, bursts: 2, seconds: 0.55,
+        partials: [[10200, 0.14, 0.12], [12800, 0.1, 0.09]],
+      });
+    case "cabasa":
+    case "maracas":
+      return P({
+        noiseGain: 0.55, noiseDecay: 0.07, noiseFilter: "highpass",
+        noiseFreq: 6200, seconds: 0.3,
+      });
+    case "claves":
+    case "castanets":
+      return P({
+        seconds: 0.16,
+        partials: [[2480, 0.55, 0.045], [3720, 0.25, 0.03]],
+        noiseGain: 0.2, noiseDecay: 0.015, noiseFilter: "bandpass",
+        noiseFreq: 2600, noiseQ: 2,
+      });
+    case "woodblock-high":
+    case "woodblock-low":
+    case "temple-block": {
+      const base =
+        instrument === "woodblock-high" ? 1080
+        : instrument === "temple-block" ? 760 : 840;
+      return P({
+        seconds: 0.25,
+        partials: [[base, 0.6, 0.07], [base * 2.76, 0.2, 0.04]],
+        noiseGain: 0.18, noiseDecay: 0.02, noiseFilter: "bandpass",
+        noiseFreq: base * 1.4, noiseQ: 2,
+      });
+    }
+    case "vibraslap":
+      return P({
+        noiseGain: 0.5, noiseDecay: 0.35, noiseFilter: "bandpass",
+        noiseFreq: 2400, noiseQ: 1.2, bursts: 6, seconds: 0.9,
+        partials: [[1180, 0.2, 0.3]],
+      });
+    case "whistle-short":
+    case "whistle-long":
+      return P({
+        seconds: instrument === "whistle-long" ? 0.8 : 0.3,
+        partials: [[2350, 0.4, instrument === "whistle-long" ? 0.35 : 0.13]],
+        noiseGain: 0.22, noiseDecay: 0.12, noiseFilter: "bandpass",
+        noiseFreq: 2350, noiseQ: 6,
+      });
+    case "guiro-short":
+    case "guiro-long":
+      return P({
+        noiseGain: 0.6, noiseDecay: instrument === "guiro-long" ? 0.3 : 0.12,
+        noiseFilter: "bandpass", noiseFreq: 1800, noiseQ: 1.6,
+        bursts: instrument === "guiro-long" ? 9 : 4,
+        seconds: instrument === "guiro-long" ? 0.8 : 0.35,
+      });
+    case "whip":
+      return P({
+        noiseGain: 0.95, noiseDecay: 0.05, noiseFilter: "bandpass",
+        noiseFreq: 1500, noiseQ: 0.8, seconds: 0.25,
+        partials: [[420, 0.4, 0.05]],
+      });
+    case "anvil":
+      return P({
+        seconds: 1.1,
+        partials: [[1560, 0.45, 0.4], [2340, 0.3, 0.3], [3890, 0.18, 0.2], [5230, 0.1, 0.12]],
+        noiseGain: 0.25, noiseDecay: 0.03, noiseFilter: "highpass",
+        noiseFreq: 4000,
+      });
+    case "brake-drum":
+      return P({
+        seconds: 0.7,
+        partials: [[720, 0.5, 0.25], [1085, 0.32, 0.18], [1730, 0.16, 0.1]],
+        noiseGain: 0.3, noiseDecay: 0.04, noiseFilter: "bandpass",
+        noiseFreq: 1100, noiseQ: 1.5,
+      });
+    default:
+      break;
+  }
+  // 膜楽器 (タム・コンガ・ボンゴ・ティンバレス・クイーカ) は
+  // GM番号が高いほど高く短い。
+  if (gm !== null && gm >= 41 && gm <= 79) {
+    const base = 82 * Math.pow(2, (gm - 41) / 14);
+    const cuica = instrument.startsWith("cuica");
+    return P({
+      membraneFreq: base * 1.25, membraneEndFreq: base,
+      membraneDecay: cuica ? 0.3 : 0.16, membraneGain: 0.85,
+      noiseGain: 0.22, noiseDecay: 0.03, noiseFilter: "bandpass",
+      noiseFreq: base * 6, noiseQ: 1, seconds: 0.7,
+      partials: cuica ? [[base * 2.4, 0.25, 0.25]] : [[base * 1.59, 0.2, 0.1]],
+    });
+  }
+  return P({
+    noiseGain: 0.5, noiseDecay: 0.12, noiseFilter: "bandpass",
+    noiseFreq: 2000, seconds: 0.4,
+  });
+}
+
+const drumCache = new Map<string, AudioBuffer>();
+
+function drumBuffer(
+  ctx: BaseAudioContext,
+  instrument: string,
+  freq: number,
+  velocity: number,
+): AudioBuffer {
+  const bucket = Math.round(velocity * 4);
+  const key = `${ctx.sampleRate}:${instrument}:${Math.round(freq)}:${bucket}`;
+  const cached = drumCache.get(key);
+  if (cached) return cached;
+  const sr = ctx.sampleRate;
+  const params = drumSynthParams(instrument, freq);
+  const length = Math.ceil(params.seconds * sr);
+  const buffer = ctx.createBuffer(1, length, sr);
+  const out = buffer.getChannelData(0);
+  const noise = seededNoise(
+    [...instrument].reduce((a, c) => a * 31 + c.charCodeAt(0), 7) * 2654435761,
+  );
+  // ノイズ成分: RBJバイカッドで帯域を切り、指数減衰させる。
+  // bursts がある楽器は短い間隔で包絡を再励振する。
+  if (params.noiseGain > 0) {
+    const w0 = (2 * Math.PI * Math.min(params.noiseFreq, sr * 0.45)) / sr;
+    const alpha = Math.sin(w0) / (2 * params.noiseQ);
+    const cos = Math.cos(w0);
+    let b0 = 0, b1 = 0, b2 = 0;
+    if (params.noiseFilter === "highpass") {
+      b0 = (1 + cos) / 2; b1 = -(1 + cos); b2 = (1 + cos) / 2;
+    } else if (params.noiseFilter === "lowpass") {
+      b0 = (1 - cos) / 2; b1 = 1 - cos; b2 = (1 - cos) / 2;
+    } else {
+      b0 = alpha; b1 = 0; b2 = -alpha;
+    }
+    const a0 = 1 + alpha;
+    const a1 = (-2 * cos) / a0;
+    const a2 = (1 - alpha) / a0;
+    b0 /= a0; b1 /= a0; b2 /= a0;
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    const burstGap = params.bursts > 0 ? Math.round(0.028 * sr) : 0;
+    for (let i = 0; i < length; i++) {
+      const x = noise();
+      const y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+      x2 = x1; x1 = x; y2 = y1; y1 = y;
+      const t = i / sr;
+      let env = Math.exp(-t / params.noiseDecay);
+      if (burstGap > 0) {
+        const phase = i % burstGap;
+        const burstIndex = Math.floor(i / burstGap);
+        env =
+          burstIndex < params.bursts
+            ? Math.exp(-phase / (0.012 * sr)) * Math.exp(-t / params.noiseDecay)
+            : env * 0.4;
+      }
+      out[i] = (out[i] ?? 0) + y * env * params.noiseGain;
+    }
+  }
+  // 膜成分: 周波数が下がりながら減衰する正弦波。
+  if (params.membraneGain > 0 && params.membraneFreq > 0) {
+    let phase = 0;
+    for (let i = 0; i < length; i++) {
+      const t = i / sr;
+      const f =
+        params.membraneEndFreq +
+        (params.membraneFreq - params.membraneEndFreq) *
+          Math.exp(-t / 0.03);
+      phase += (2 * Math.PI * f) / sr;
+      out[i] =
+        (out[i] ?? 0) +
+        Math.sin(phase) *
+          Math.exp(-t / params.membraneDecay) *
+          params.membraneGain;
+    }
+  }
+  // 金属部分音。
+  for (const [f, gain, decay] of params.partials) {
+    if (f >= sr / 2) continue;
+    for (let i = 0; i < length; i++) {
+      const t = i / sr;
+      out[i] =
+        (out[i] ?? 0) + Math.sin(2 * Math.PI * f * t) * Math.exp(-t / decay) * gain;
+    }
+  }
+  // 頭のクリックを避ける短いフェードインとピーク正規化。
+  const fade = Math.min(length, Math.round(0.0015 * sr));
+  for (let i = 0; i < fade; i++) out[i] = (out[i] ?? 0) * (i / fade);
+  let peak = 0;
+  for (let i = 0; i < length; i++) peak = Math.max(peak, Math.abs(out[i] ?? 0));
+  if (peak > 0) {
+    const scale = 0.9 / peak;
+    for (let i = 0; i < length; i++) out[i] = (out[i] ?? 0) * scale;
+  }
+  if (drumCache.size >= 128) drumCache.clear();
+  drumCache.set(key, buffer);
+  return buffer;
+}
+
+function synthDrum(
+  ctx: BaseAudioContext,
+  dest: AudioNode,
+  instrument: string,
+  freq: number,
+  start: number,
+  velocity: number,
+): void {
+  const source = ctx.createBufferSource();
+  source.buffer = drumBuffer(ctx, instrument, freq, velocity);
+  const gain = ctx.createGain();
+  gain.gain.value = 0.55 * Math.pow(Math.min(1, velocity), 1.1);
+  source.connect(gain);
+  gain.connect(dest);
+  source.start(start);
+}
+
 export class Player {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -308,6 +747,24 @@ export class Player {
       freq,
       ctx.currentTime + 0.005,
       pedal ? 4 : 1.1,
+      Math.min(1, Math.max(0.05, velocity)),
+    );
+  }
+
+  /** Push ドラム配置の即時発音。 */
+  playDrum(instrument: string, volume: number, velocity: number): void {
+    const ctx = this.ensureCtx();
+    void ctx.resume();
+    if (this.master) {
+      this.master.gain.cancelScheduledValues(ctx.currentTime);
+      this.master.gain.setValueAtTime(volume, ctx.currentTime);
+    }
+    synthDrum(
+      ctx,
+      this.master as GainNode,
+      instrument,
+      0,
+      ctx.currentTime + 0.005,
       Math.min(1, Math.max(0.05, velocity)),
     );
   }
@@ -370,14 +827,17 @@ export class Player {
     for (const ev of events) {
       if (ev.startBeat < startBeat - 1e-9) continue;
       const start = t0 + (ev.startBeat - startBeat) * secPerBeat;
-      synthNote(
-        ctx,
-        this.master as GainNode,
-        ev.freq,
-        start,
-        ev.ringBeats * secPerBeat,
-        ev.velocity,
-      );
+      if (ev.instrument)
+        synthDrum(ctx, this.master as GainNode, ev.instrument, ev.freq, start, ev.velocity);
+      else
+        synthNote(
+          ctx,
+          this.master as GainNode,
+          ev.freq,
+          start,
+          ev.ringBeats * secPerBeat,
+          ev.velocity,
+        );
     }
     const bars = Math.ceil(total / barBeats);
     for (let bar = opts.startBar; bar <= bars; bar++) {
@@ -425,14 +885,17 @@ export async function renderWav(
   master.gain.value = 0.9;
   master.connect(offline.destination);
   for (const ev of events) {
-    synthNote(
-      offline,
-      master,
-      ev.freq,
-      ev.startBeat * secPerBeat + 0.05,
-      ev.ringBeats * secPerBeat,
-      ev.velocity,
-    );
+    if (ev.instrument)
+      synthDrum(offline, master, ev.instrument, ev.freq, ev.startBeat * secPerBeat + 0.05, ev.velocity);
+    else
+      synthNote(
+        offline,
+        master,
+        ev.freq,
+        ev.startBeat * secPerBeat + 0.05,
+        ev.ringBeats * secPerBeat,
+        ev.velocity,
+      );
   }
   const buffer = await offline.startRendering();
   return encodeWav(buffer);

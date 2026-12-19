@@ -1371,7 +1371,7 @@ function DevelopPanel({
     score.staves.forEach((staff, si) => {
       staff.voices.forEach((voice, vi) => {
         out.push({
-          label: `${si + 1}段目 (${staff.clef === "treble" ? "ト音" : "ヘ音"}) ${vi + 1}声部`,
+          label: `${si + 1}段目 (${staff.clef === "treble" ? "ト音" : staff.clef === "bass" ? "ヘ音" : staff.clef === "percussion" ? "打楽器" : "打楽器1線"}) ${vi + 1}声部`,
           voice,
         });
       });
@@ -1997,6 +1997,12 @@ function HelpPanel({
     ["pedal-start / pedal-end", "ペダル"],
     ["fermata, prall, turn", "フェルマータと装飾"],
     ["rest q , / spacer h. ,", "休符 / 見えない休符"],
+    ["kick q , snare e , hihat-closed e ,", "打楽器。本名と短縮語 (bd / sd / hh) の両著述、emitは本名。ハイハット開閉は別楽器 (hihat-open / hihat-pedal)"],
+    ["[ kick , crash , ] cmn-raw chord q ,", "同時打ち"],
+    ["snare q drum-roll , / snare e flam , / snare q drag ,", "ロール (トレモロ) / フラム / ドラッグ"],
+    ["snare 33 staff-position q ,", "譜面位置の上書き (C4=28)。省略時は楽器表の既定位置・既定符頭"],
+    ["[ ... ] voice 1array percussion-staff", "打楽器段 (5線)。1線は percussion-1-staff"],
+    ["c2 q timpani ,", "ティンパニは通常の音高+楽器指定"],
     ['"A" rehearsal-mark ,', "練習番号"],
     ["1/4 56 metronome ,", "テンポ指定"],
     ["[ ... ] voice 1array treble-staff", "声部と五線。bass-staff / piano-staff も"],
@@ -2012,7 +2018,7 @@ function HelpPanel({
       <ol className="list-decimal pt-1 pl-5 text-sm leading-relaxed">
         <li>フレーズ提案で案を聴き比べ、採用するか案として保存する。</li>
         <li>DSLかABC記譜法を手で直すか音符入力で足し、▶ Run (⌘/Ctrl+Enter) でその場で鳴らす。演奏中に直してもう一度 Run すれば新しい譜面で鳴り直す。記譜法はいつでも切り替えられ、編集は自動で相互変換・保存される。</li>
-        <li>Pushタブで8×8パッドを弾いて入力する。スケール配置 (右=音階の次、上=完全四度) が既定で、純正律格子 (右=五度3/2、上=長三度5/4) と半音階配置に切り替えられる。ステップ入力は音価を選んで弾き、指を離すと声部の末尾へ入る。リアルタイム録音はカウントイン後に弾き、停止時にクオンタイズして入る。</li>
+        <li>Pushタブで8×8パッドを弾いて入力する。スケール配置 (右=音階の次、上=完全四度) が既定で、純正律格子 (右=五度3/2、上=長三度5/4)、半音階配置、ドラム配置 (楽器表56件の全面配置) に切り替えられる。ステップ入力は音価を選んで弾き、指を離すと声部の末尾へ入る。リアルタイム録音はカウントイン後に弾き、停止時にクオンタイズして入る。</li>
         <li>展開支援で動機の次の一手を順位付きで比べ、末尾に追加していく。</li>
         <li>チェックで和声と調律表を確認し、出力からPDF / HTML / LilyPond を書き出す。</li>
       </ol>

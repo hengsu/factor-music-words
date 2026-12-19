@@ -211,3 +211,77 @@ export const HARMONY_FINDING_SEVERITIES: Record<string, "error" | "warning" | "i
   "voice-crossing": "warning",
   "voice-overlap": "warning",
 };
+
+// Percussion instruments (drum kit and orchestral in one
+// table): short authoring word, default staff position
+// (staff step, C4 = 28), default notehead, General MIDI
+// percussion key (channel 10, null = no GM sound), and
+// the LilyPond \drummode word (null = none). Sorted by
+// GM key, then name; GM-less instruments last.
+export interface PercussionInstrumentData {
+  name: string;
+  short: string;
+  position: number;
+  notehead: string;
+  gm: number | null;
+  lilypond: string | null;
+}
+
+export const PERCUSSION_INSTRUMENTS: readonly PercussionInstrumentData[] = [
+  { name: "bass-drum", short: "bassdrum", position: 31, notehead: "normal", gm: 36, lilypond: "bd" },
+  { name: "kick", short: "bd", position: 31, notehead: "normal", gm: 36, lilypond: "bd" },
+  { name: "side-stick", short: "ss", position: 35, notehead: "x", gm: 37, lilypond: "ss" },
+  { name: "snare", short: "sd", position: 35, notehead: "normal", gm: 38, lilypond: "sn" },
+  { name: "snare-drum", short: "snaredrum", position: 35, notehead: "normal", gm: 38, lilypond: "sn" },
+  { name: "clap", short: "cp", position: 35, notehead: "x", gm: 39, lilypond: "hc" },
+  { name: "tom-floor-low", short: "tomfl", position: 29, notehead: "normal", gm: 41, lilypond: "tomfl" },
+  { name: "hihat-closed", short: "hh", position: 39, notehead: "x", gm: 42, lilypond: "hh" },
+  { name: "tom-floor-high", short: "tomfh", position: 30, notehead: "normal", gm: 43, lilypond: "tomfh" },
+  { name: "hihat-pedal", short: "hhp", position: 27, notehead: "x", gm: 44, lilypond: "hhp" },
+  { name: "tom-low", short: "toml", position: 32, notehead: "normal", gm: 45, lilypond: "toml" },
+  { name: "hihat-open", short: "hho", position: 39, notehead: "x", gm: 46, lilypond: "hho" },
+  { name: "tom-mid-low", short: "tomml", position: 33, notehead: "normal", gm: 47, lilypond: "tomml" },
+  { name: "tom-mid-high", short: "tommh", position: 34, notehead: "normal", gm: 48, lilypond: "tommh" },
+  { name: "crash", short: "cymc", position: 40, notehead: "x", gm: 49, lilypond: "cymc" },
+  { name: "cymbal", short: "cym", position: 40, notehead: "x", gm: 49, lilypond: "cymc" },
+  { name: "suspended-cymbal", short: "suscym", position: 40, notehead: "x", gm: 49, lilypond: "cymc" },
+  { name: "tom-high", short: "tomh", position: 36, notehead: "normal", gm: 50, lilypond: "tomh" },
+  { name: "ride", short: "cymr", position: 38, notehead: "x", gm: 51, lilypond: "cymr" },
+  { name: "china", short: "cymch", position: 40, notehead: "x", gm: 52, lilypond: "cymch" },
+  { name: "gong", short: "gong", position: 33, notehead: "normal", gm: 52, lilypond: null },
+  { name: "tamtam", short: "tt", position: 35, notehead: "normal", gm: 52, lilypond: null },
+  { name: "ride-bell", short: "rb", position: 38, notehead: "diamond", gm: 53, lilypond: "rb" },
+  { name: "tambourine", short: "tamb", position: 37, notehead: "x", gm: 54, lilypond: "tamb" },
+  { name: "splash", short: "cyms", position: 40, notehead: "x", gm: 55, lilypond: "cyms" },
+  { name: "cowbell", short: "cb", position: 37, notehead: "x", gm: 56, lilypond: "cb" },
+  { name: "crash-2", short: "cymc2", position: 40, notehead: "x", gm: 57, lilypond: "cymc" },
+  { name: "vibraslap", short: "vibs", position: 37, notehead: "x", gm: 58, lilypond: "vibs" },
+  { name: "ride-2", short: "cymr2", position: 38, notehead: "x", gm: 59, lilypond: "cymr" },
+  { name: "bongo-high", short: "boh", position: 36, notehead: "normal", gm: 60, lilypond: "boh" },
+  { name: "bongo-low", short: "bol", position: 34, notehead: "normal", gm: 61, lilypond: "bol" },
+  { name: "conga-mute", short: "cgm", position: 33, notehead: "normal", gm: 62, lilypond: "cgm" },
+  { name: "conga-open", short: "cgo", position: 33, notehead: "normal", gm: 63, lilypond: "cgo" },
+  { name: "conga-low", short: "cgl", position: 31, notehead: "normal", gm: 64, lilypond: "cgl" },
+  { name: "timbale-high", short: "tih", position: 36, notehead: "normal", gm: 65, lilypond: "tih" },
+  { name: "timbale-low", short: "til", position: 34, notehead: "normal", gm: 66, lilypond: "til" },
+  { name: "agogo-high", short: "agh", position: 37, notehead: "x", gm: 67, lilypond: "agh" },
+  { name: "agogo-low", short: "agl", position: 35, notehead: "x", gm: 68, lilypond: "agl" },
+  { name: "cabasa", short: "cab", position: 37, notehead: "x", gm: 69, lilypond: "cab" },
+  { name: "maracas", short: "mar", position: 37, notehead: "x", gm: 70, lilypond: "mar" },
+  { name: "whistle-short", short: "whs", position: 39, notehead: "x", gm: 71, lilypond: "whs" },
+  { name: "whistle-long", short: "whl", position: 39, notehead: "x", gm: 72, lilypond: "whl" },
+  { name: "guiro-short", short: "guis", position: 37, notehead: "x", gm: 73, lilypond: "guis" },
+  { name: "guiro-long", short: "guil", position: 37, notehead: "x", gm: 74, lilypond: "guil" },
+  { name: "castanets", short: "cast", position: 37, notehead: "x", gm: 75, lilypond: null },
+  { name: "claves", short: "cl", position: 37, notehead: "x", gm: 75, lilypond: "cl" },
+  { name: "temple-block", short: "tblk", position: 37, notehead: "x", gm: 76, lilypond: null },
+  { name: "woodblock-high", short: "wbh", position: 37, notehead: "x", gm: 76, lilypond: "wbh" },
+  { name: "woodblock-low", short: "wbl", position: 35, notehead: "x", gm: 77, lilypond: "wbl" },
+  { name: "cuica-mute", short: "cuim", position: 33, notehead: "normal", gm: 78, lilypond: "cuim" },
+  { name: "cuica-open", short: "cuio", position: 33, notehead: "normal", gm: 79, lilypond: "cuio" },
+  { name: "triangle", short: "tri", position: 39, notehead: "normal", gm: 80, lilypond: "tri" },
+  { name: "triangle-open", short: "trio", position: 39, notehead: "normal", gm: 81, lilypond: "trio" },
+  { name: "anvil", short: "anvil", position: 37, notehead: "x", gm: null, lilypond: null },
+  { name: "brake-drum", short: "brake", position: 35, notehead: "x", gm: null, lilypond: null },
+  { name: "whip", short: "whip", position: 37, notehead: "x", gm: null, lilypond: null },
+];

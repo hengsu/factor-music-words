@@ -54,3 +54,14 @@
 - 状態 (配置・方式・音価・付点・声部・オクターブ・強弱・クオンタイズ・入力有無) は settings へ保存 (サーバースキーマ拡張、既存プロジェクトのsettingsはそのまま読める)
 - 純粋ロジックは client/src/push.ts に分離 (React/DOM/WebAudio非依存、standalone再利用可)。client/src/push.test.ts を bun test で実行し、配置・教会旋法・格子コンマ・追記・タイ分割・クオンタイズ・DSL/ABC往復不変条件をカバー
 - ソース書き出しに push.ts / pushPanel.tsx / push.test.ts / PUSH-TAB-DESIGN.md を追加し再生成。exportSource の説明のファイル数を実数に合わせた
+
+## 打楽器記譜 (2026-12-19 編集)
+- 「打楽器記譜を作曲エディタにも実装してください」(利用者 2026-12-19)。設計は本体 `PERCUSSION-DESIGN.md` (収録コピーを同梱)、本体実装は `music.notation.percussion` + model の楽器表。外部ソースなし
+- 楽器表56件は手写しせず、本体 `tools/sync-space-data.py` に percussion ダンプを追加して `generated/musicData.ts` へ生成 (GM番号順、ドリフト検査 --check 対象)。再生成で本体側の和声 finding 種別追加分も取り込んだ
+- モデル: `NoteEv.percussion: PercussionHead[]` (本体 percussion-head 対応、音高との混在可)、`Staff.clef` に percussion / percussion-1。DSLは本名・短縮語の両著述、emitは本名、同時打ちは cmn-raw chord、位置上書き `snare 33 staff-position`、奏法 drum-roll/flam/drag (mark名は本体と同じ roll/flam/drag)、ティンパニは音高+`timpani` (instrument:timpani mark)
+- 譜面: 5線 (既定位置・x/ダイヤ/通常符頭、打楽器記号は縦棒2本、調号なし) と1線 (中央1本、全頭部を線上)。ロールはトレモロ斜線、フラム/ドラッグは装飾打撃、開ハイハットは o
+- 再生: サンプルなし合成 (膜=ピッチ降下正弦、ノイズ=RBJフィルタ+減衰、金属部分音、クラップ等のバースト)。56楽器すべてに音色があり GMなし (whip/anvil/brake-drum) も鳴る。フラム/ドラッグ/ロールの展開は本体MIDI実現と同じ (装飾は1/16拍刻み・主音遅延、ロールは32分刻み)。小節またぎタイ分割した打楽器は再発音しない (本体は tie 警告だがエディタ内では分割表現として使う)
+- Push: 「ドラム」配置を追加 (56楽器を8×8全面、最上段は空き、下段がキット中心)。同時打ち・ステップ・リアルタイム録音・クオンタイズは既存機構に percussion を通した。打楽器段の追加ボタン (5線/1線) と、ドラム配置選択時の打楽器声部自動選択。設定 pushLayout に "drums" を追加 (サーバースキーマ拡張)
+- 出力: LilyPondは DrumStaff+\\drummode (LilyPondに語がない楽器は注釈付き sn、1線は line-count 上書き。LilyPond 2.24.4でコンパイル確認)。ABCは !factor-percussion:…! 装飾+x と clef=percussion/percussion1 で保持し、本体ABCの "^kick"x も読める
+- 検証: `client/src/percussion.test.ts` 22件 (楽器表・DSL/ABC往復・描画・LilyPond・再生展開・Push配置/追記/クオンタイズ) と既存 push.test.ts 21件が全通過。「夜の窓辺」と全例のDSL/ABC往復も不変を確認
+- ソース書き出しに percussion.test.ts / PERCUSSION-DESIGN.md を追加し再生成 (39ファイル、exportSource説明も実数に合わせた)

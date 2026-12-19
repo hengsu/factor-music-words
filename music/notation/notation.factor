@@ -26,7 +26,12 @@ IN: music.notation
 <PRIVATE
 
 : >event ( event -- event' )
-    dup pitch? [ f { } note-event boa ] [ clone ] if ;
+    {
+        { [ dup pitch? ] [ f { } note-event boa ] }
+        { [ dup percussion-head? ]
+          [ 1array f { } chord-event boa ] }
+        [ clone ]
+    } cond ;
 
 :: (set-duration) ( event duration -- event' )
     event >event duration >>duration ;
@@ -130,6 +135,19 @@ PRIVATE>
 : turn ( event -- event' ) "turn" <mark> (add-mark) ;
 : trill ( event -- event' ) "trill" <mark> (add-mark) ;
 : arpeggio ( event -- event' ) "arpeggio" <mark> (add-mark) ;
+! Percussion playing techniques. roll is a tremolo roll
+! (engraved as a tremolo slash, realized in MIDI as
+! repeated hits); flam and drag are grace-note strokes
+! before the main hit. They are marks like ornaments.
+! (roll alone is the kernel stack word, hence drum-roll.)
+: drum-roll ( event -- event' ) "roll" <mark> (add-mark) ;
+: flam ( event -- event' ) "flam" <mark> (add-mark) ;
+: drag ( event -- event' ) "drag" <mark> (add-mark) ;
+! Pitched percussion: timpani marks an ordinary pitched
+! note as played on timpani. The pitch, ratio and any
+! transposition behave as written (concert pitch).
+: timpani ( event -- event' )
+    "instrument" "timpani" <mark-value> (add-mark) ;
 : tie ( event -- event' ) "tie" <mark> (add-mark) ;
 : slur-start ( event -- event' ) "slur-start" <mark> (add-mark) ;
 : slur-end ( event -- event' ) "slur-end" <mark> (add-mark) ;
@@ -195,11 +213,17 @@ PRIVATE>
     kind valid-notehead?
     [ "notehead kind is not normal, x, diamond or harmonic"
       throw ] unless
-    event >event :> event'
-    event' note-event?
-    [ "notehead needs a note or a chord head" throw ]
-    unless
-    event' "notehead" kind <mark-value> (set-mark) ;
+    event percussion-head? [
+        event clone
+        event marks>> [ kind>> "notehead" = ] reject
+        "notehead" kind <mark-value> suffix >>marks
+    ] [
+        event >event :> event'
+        event' note-event?
+        [ "notehead needs a note or a chord head" throw ]
+        unless
+        event' "notehead" kind <mark-value> (set-mark)
+    ] if ;
 
 ! Dynamics. f is the false literal, so forte/piano spell it out.
 : pp ( event -- event' ) "pp" <mark> (add-mark) ;
@@ -353,8 +377,13 @@ PRIVATE>
 : >head ( item -- head )
     {
         { [ dup note-head? ] [ ] }
+        { [ dup percussion-head? ] [ ] }
         { [ dup pitch? ] [ { } note-head boa ] }
         { [ dup note-event? ] [ [ pitch>> ] [ marks>> ] bi note-head boa ] }
+        { [ dup chord-event? ]
+          [ heads>> dup length 1 =
+            [ first ] [ "chord head is not a single head" throw ]
+            if ] }
     } cond ;
 
 PRIVATE>
@@ -491,6 +520,9 @@ DEFER: (normalize-events)
     {
         { [ event pitch? ]
           [ event inherited { } note-event boa inherited ] }
+        { [ event percussion-head? ]
+          [ event 1array inherited { } chord-event boa
+            inherited ] }
         { [ event note-event? event chord-event? or
             event rest-event? or ]
           [ event duration>> [
@@ -818,6 +850,11 @@ PRIVATE>
 : make-staff ( clef voices -- staff ) f f staff boa ;
 : treble-staff ( voices -- staff ) "treble" swap make-staff ;
 : bass-staff ( voices -- staff ) "bass" swap make-staff ;
+: percussion-staff ( voices -- staff )
+    "percussion" swap make-staff ;
+! One-line percussion staff (single-line orchestral part).
+: percussion-1-staff ( voices -- staff )
+    "percussion-1" swap make-staff ;
 
 ! Staff groups engrave as one unit. piano-staff is the grand
 ! staff: \new PianoStaff << treble bass >>. A score's staves
