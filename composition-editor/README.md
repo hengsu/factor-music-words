@@ -1,6 +1,6 @@
 # 作曲エディタ (zuo-qu-edeita)
 
-フレーズ提案・手入力・展開支援・視聴・楽譜PDF/HTML出力を備えた作曲エディタ。
+フレーズ提案・Pushパッド入力・手入力・展開支援・視聴・楽譜PDF/HTML出力を備えた作曲エディタ。
 Muse の Web アーティファクト (Space) として動作する TypeScript アプリです。
 正本は Factor DSL (cmn 記法の部分集合) で、ABC 記譜法でも作成・修正できます。
 純正律 (septimal / triadic / fifth-chain / meantone) で再生し、和声チェックと
@@ -10,7 +10,11 @@ Muse の Web アーティファクト (Space) として動作する TypeScript �
 ## 構成
 
 - `client/` — React クライアント
-  - `client/src/App.tsx` — 画面全体 (提案・展開・案比較・チェック・出力・ヘルプ)
+  - `client/src/App.tsx` — 画面全体 (提案・Push・展開・案比較・チェック・出力・ヘルプ)
+  - `client/src/push.ts` — Pushシミュレータの純粋ロジック (8×8配置・声部末尾追記・
+    小節またぎタイ分割・クオンタイズ)。React/DOM/WebAudio非依存
+  - `client/src/pushPanel.tsx` — PushタブUI (支援パネル2番目)
+  - `client/src/push.test.ts` — 純粋関数とDSL往復不変条件のテスト (`bun test`)
   - `client/src/music.ts` — Factor DSL パーサ、調律表、フレーズ生成、展開、和声チェック、LilyPond 出力
   - `client/src/abc.ts` — ABC 記譜法 (2.1 の部分集合) の読み書きと DSL との相互変換
   - `client/src/notation.ts` — 譜面レイアウト、SVG / PDF 描画
@@ -22,6 +26,7 @@ Muse の Web アーティファクト (Space) として動作する TypeScript �
 - `drizzle/` — DB マイグレーション SQL
 - `space.json` — Muse Space のメタデータ
 - `DATA-PLAN.md` — 設計・出典の記録
+- `PUSH-TAB-DESIGN.md` — Pushシミュレータタブの設計文書 (決定事項と確定15項目)
 - `tools/generate-source-archive.mjs` — ソース書き出し用アーカイブの再生成スクリプト
 
 ## ソースコード書き出しについて
@@ -29,7 +34,7 @@ Muse の Web アーティファクト (Space) として動作する TypeScript �
 出力タブの「ソースコードを書き出す」から、このアプリの実装コード一式を
 ZIP でダウンロードできます。同じ内容は公開アクション `exportSource` でも
 取得できます (ファイル名と、テキストまたは base64 の内容の一覧を返します)。収録するのは上記のソース・設定・マイグレーション・
-README・アイコンで、保存済みプロジェクト等の個人データ (`app.db`)、
+README・設計文書・アイコンで、保存済みプロジェクト等の個人データ (`app.db`)、
 `node_modules`、ビルド成果物は含みません。初期曲「夜の窓辺」の DSL は
 コード内の初期データ (`client/src/nightPiece.ts`、`server/src/nightPiece.ts`)
 として含まれます。
@@ -85,7 +90,7 @@ bun run start   # http://localhost:3000
 - 互換層は `standalone/src/shims/` (SafeAreaTopScrim、createActionClient、
   QueryClient、actionFields) と `standalone/build.mjs` のモジュール解決
   差し替えです。音楽エンジン (`music.ts` / `abc.ts` / `notation.ts` /
-  `audio.ts`) はもともと SDK 非依存です。
+  `audio.ts` / `push.ts`) はもともと SDK 非依存です。
 
 Space 版との差・制限:
 

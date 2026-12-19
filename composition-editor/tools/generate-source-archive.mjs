@@ -23,6 +23,7 @@ const SELF_PATH = "client/src/sourceArchive.ts";
 const FILE_PATHS = [
   "AGENTS.md",
   "DATA-PLAN.md",
+  "PUSH-TAB-DESIGN.md",
   "README.md",
   "bun.lock",
   "bunfig.toml",
@@ -38,6 +39,9 @@ const FILE_PATHS = [
   "client/src/generated/musicData.ts",
   "client/src/nightPiece.ts",
   "client/src/notation.ts",
+  "client/src/push.ts",
+  "client/src/push.test.ts",
+  "client/src/pushPanel.tsx",
   "client/src/sourceExport.ts",
   "client/src/theme.css",
   "client/tsconfig.json",

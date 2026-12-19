@@ -39,6 +39,7 @@ type Voice,
 import { Player, blobToBase64, renderWav } from "./audio";
 import { layoutScore, layoutToPdf, layoutToSvg } from "./notation";
 import { ABC_SNIPPETS, ABC_TEMPLATE, parseAbc, scoreToAbc } from "./abc";
+import { PushPanel, type PushSettingsState } from "./pushPanel";
 import {
   SOURCE_FILES,
   SOURCE_TOTAL_BYTES,
@@ -57,7 +58,7 @@ type Settings = {
   loop?: boolean;
   volume?: number;
   notation?: string;
-};
+} & PushSettingsState;
 
 const BLANK_DSL = `f4 [ septimal-tuning [
 [ a4 q pp slur-start , c5 h , barline ,
@@ -303,7 +304,7 @@ function MiniScore({ score, label }: { score: Score; label: string }) {
   );
 }
 
-type Tab = "propose" | "develop" | "variants" | "check" | "export" | "help";
+type Tab = "propose" | "push" | "develop" | "variants" | "check" | "export" | "help";
 
 function Editor({
   project,
@@ -344,6 +345,8 @@ function Editor({
   const [currentBar, setCurrentBar] = useState(0);
   const [startBar, setStartBar] = useState(1);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Push 入力直前の DSL スナップショット (取り消し用、設計9)
+  const [pushUndoStack, setPushUndoStack] = useState<string[]>([]);
   const playerRef = useRef<Player | null>(null);
   if (!playerRef.current) playerRef.current = new Player();
   const compareRef = useRef(false);
@@ -576,6 +579,35 @@ function Editor({
     [dsl, abcText, notation, applyAbc],
   );
 
+  // Push 入力の確定: 設定の調律・テンポを正として DSL を再生成し、
+  // ABC 表示も追随させる (dsl 変化の effect が処理する)。
+  // 譜面と本文は末尾へ自動スクロールする (設計6)。
+  const commitPush = useCallback(
+    (next: Score, label: string) => {
+      setPushUndoStack((stack) => [...stack.slice(-49), dsl]);
+      setDsl(scoreToDsl({ ...next, title, tempo, tuning }));
+      addLog(label);
+      window.setTimeout(() => {
+        const scoreEl = scoreRef.current;
+        if (scoreEl) scoreEl.scrollTop = scoreEl.scrollHeight;
+        const ta = textareaRef.current;
+        if (ta) ta.scrollTop = ta.scrollHeight;
+      }, 60);
+    },
+    [dsl, title, tempo, tuning, addLog],
+  );
+
+  const undoPush = useCallback(() => {
+    setPushUndoStack((stack) => {
+      const previous = stack[stack.length - 1];
+      if (previous !== undefined) {
+        setDsl(previous);
+        addLog("Push取り消し: 直前の状態へ戻しました");
+      }
+      return stack.slice(0, -1);
+    });
+  }, [addLog]);
+
   const deleteProject = useMutation({
     mutationFn: () => api.deleteProject({ id: project.id }),
     onSuccess: onDeleted,
@@ -751,6 +783,7 @@ function Editor({
             {(
               [
                 ["propose", "フレーズ提案"],
+                ["push", "Push"],
                 ["develop", "展開支援"],
                 ["variants", `案比較 (${variants.length})`],
                 ["check", "チェック"],
@@ -790,6 +823,32 @@ function Editor({
                   ]);
                   addLog(`フレーズ${cand.label}を案として保存`);
                 }}
+              />
+            )}
+            {tab === "push" && (
+              <PushPanel
+                score={displayScore}
+                disabledReason={
+                  notation === "abc" && abcErrors.length > 0
+                    ? `ABCにエラーがあります (${abcErrors[0]?.message ?? ""})`
+                    : parsed.errors.length > 0
+                      ? `DSLにエラーがあります (${parsed.errors[0]?.message ?? ""})`
+                      : !parsed.score
+                        ? "スコアを解析できません"
+                        : null
+                }
+                tuning={tuning}
+                tempo={tempo}
+                volume={volume}
+                playerRef={playerRef}
+                settings={settings}
+                onSettingsChange={(patch) =>
+                  setSettings((prev) => ({ ...prev, ...patch }))
+                }
+                onCommit={commitPush}
+                onUndo={undoPush}
+                canUndo={pushUndoStack.length > 0}
+                addLog={addLog}
               />
             )}
             {tab === "develop" && score && (
@@ -1931,6 +1990,8 @@ function HelpPanel({
     ["[ a2 , c3 , ] cmn-raw chord e ,", "和音"],
     ["barline ,", "小節線"],
     ["pp p piano mp mf f forte ff", "強弱"],
+    ["a4 comma-up q , / d4 comma-down q ,", "シントニックコンマ (81/80) のずれ。綴りはそのままで鳴る比だけずらす。和音内でも可"],
+    ["a4 q tie-start , a4 q tie-end ,", "タイ。再生では再発音せず伸びる"],
     ["slur-start / slur-end", "スラー"],
     ["cresc-start/end, dim-start/end", "クレッシェンド / ディミヌエンド"],
     ["pedal-start / pedal-end", "ペダル"],
@@ -1951,6 +2012,7 @@ function HelpPanel({
       <ol className="list-decimal pt-1 pl-5 text-sm leading-relaxed">
         <li>フレーズ提案で案を聴き比べ、採用するか案として保存する。</li>
         <li>DSLかABC記譜法を手で直すか音符入力で足し、▶ Run (⌘/Ctrl+Enter) でその場で鳴らす。演奏中に直してもう一度 Run すれば新しい譜面で鳴り直す。記譜法はいつでも切り替えられ、編集は自動で相互変換・保存される。</li>
+        <li>Pushタブで8×8パッドを弾いて入力する。スケール配置 (右=音階の次、上=完全四度) が既定で、純正律格子 (右=五度3/2、上=長三度5/4) と半音階配置に切り替えられる。ステップ入力は音価を選んで弾き、指を離すと声部の末尾へ入る。リアルタイム録音はカウントイン後に弾き、停止時にクオンタイズして入る。</li>
         <li>展開支援で動機の次の一手を順位付きで比べ、末尾に追加していく。</li>
         <li>チェックで和声と調律表を確認し、出力からPDF / HTML / LilyPond を書き出す。</li>
       </ol>

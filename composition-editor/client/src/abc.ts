@@ -5,6 +5,8 @@
 // (!pp! . ~ H T など)、反復記号と括弧 (保持のみ、再生では繰り返さない)、
 // 複数声部 (V: と %%score)、インラインフィールド [K:] [M:] [L:] [Q:] [V:] [P:]。
 // 調律は %%factor-tuning ディレクティブで保持する (他のABCツールでは無視される)。
+// コンマ指数 (comma-up/down) は !factor-comma:1,-1! 装飾で保持する
+// (音符の各音高に対応する指数の並び。他のABCツールでは無視される想定)。
 // 和音記号 "F"・装飾音 {..}・歌詞は DSL に対応物がないため、警告を出して落とす。
 
 import {
@@ -92,6 +94,7 @@ interface VoiceState {
   barStart: number;
   accidentalMemory: Map<number, number>; // step -> alter (小節内)
   pendingMarks: string[];
+  pendingComma: number[] | null;
   lastNote: NoteEv | null;
   tupletRemaining: number;
   tupletFactor: number;
@@ -110,6 +113,7 @@ function newVoice(id: string): VoiceState {
     barStart: 0,
     accidentalMemory: new Map(),
     pendingMarks: [],
+    pendingComma: null,
     lastNote: null,
     tupletRemaining: 0,
     tupletFactor: 1,
@@ -268,6 +272,14 @@ export function parseAbc(src: string): AbcParseResult {
   ): NoteEv => {
     const marks = [...voice.pendingMarks];
     voice.pendingMarks = [];
+    if (voice.pendingComma) {
+      const commas = voice.pendingComma;
+      pitches.forEach((pitch, idx) => {
+        const comma = commas[idx] ?? commas[0] ?? 0;
+        if (comma !== 0) pitch.comma = comma;
+      });
+      voice.pendingComma = null;
+    }
     if (voice.tiePending && pitches.length > 0 && !marks.includes("tie-end"))
       marks.push("tie-end");
     voice.tiePending = false;
@@ -508,8 +520,11 @@ export function parseAbc(src: string): AbcParseResult {
           break;
         }
         const name = s.slice(i + 1, close).toLowerCase();
+        const commaMatch = /^factor-comma:(-?\d+(?:,-?\d+)*)$/.exec(name);
         const mark = DECORATION_MARKS[name];
-        if (mark) addPending(voice, mark);
+        if (commaMatch)
+          voice.pendingComma = (commaMatch[1] ?? "0").split(",").map(Number);
+        else if (mark) addPending(voice, mark);
         else warn(`装飾 !${name}! には対応していないため落とします`);
         i = close + 1;
         continue;
@@ -896,6 +911,10 @@ function abcNote(
       // 小節線・括弧として別に処理する
     } else if (MARK_TO_DECORATION[mark]) before.push(MARK_TO_DECORATION[mark]);
   }
+  if (n.pitches.some((p) => (p.comma ?? 0) !== 0))
+    before.push(
+      `!factor-comma:${n.pitches.map((p) => p.comma ?? 0).join(",")}!`,
+    );
   let body: string;
   if (n.spacer) body = `x${abcDuration(n.beats)}`;
   else if (n.rest || n.pitches.length === 0) body = `z${abcDuration(n.beats)}`;

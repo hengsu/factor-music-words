@@ -19,6 +19,12 @@ import {
 export interface Pitch {
   step: number; // diatonic index, C4 = 28
   semi: number; // chromatic, C4 = 60
+  /**
+   * 調律表の比に対するシントニックコンマ (81/80) の指数。
+   * DSL の comma-up / comma-down に対応し、省略時は 0。
+   * 綴り (step/semi) は変えず、鳴る比だけをコンマ分ずらす。
+   */
+  comma?: number;
 }
 
 export interface NoteEv {
@@ -181,14 +187,24 @@ const TUNINGS: Record<string, TuningTable> = Object.fromEntries(
 );
 
 export function ratioFor(p: Pitch, tonic: Pitch, tuning: string): number {
+  const commaFactor = Math.pow(SYNTONIC_COMMA, p.comma ?? 0);
   const table = TUNINGS[tuning] ?? TUNINGS["septimal"];
-  if (!table) return Math.pow(2, (p.semi - tonic.semi) / 12);
+  if (!table) return Math.pow(2, (p.semi - tonic.semi) / 12) * commaFactor;
   const dstep = (((p.step - tonic.step) % 7) + 7) % 7;
   const dsemi = p.semi - tonic.semi;
   const dsemiMod = ((dsemi % 12) + 12) % 12;
   const base = table.get(`${dstep},${dsemiMod}`);
-  if (base === undefined) return Math.pow(2, dsemi / 12);
-  return base * Math.pow(2, (dsemi - dsemiMod) / 12);
+  if (base === undefined) return Math.pow(2, dsemi / 12) * commaFactor;
+  return base * Math.pow(2, (dsemi - dsemiMod) / 12) * commaFactor;
+}
+
+/** 調律表にその綴りの比があるか (格子配置の警告判定などに使う)。 */
+export function tuningHasSpelling(p: Pitch, tonic: Pitch, tuning: string): boolean {
+  const table = TUNINGS[tuning] ?? TUNINGS["septimal"];
+  if (!table) return false;
+  const dstep = (((p.step - tonic.step) % 7) + 7) % 7;
+  const dsemiMod = (((p.semi - tonic.semi) % 12) + 12) % 12;
+  return table.has(`${dstep},${dsemiMod}`);
 }
 
 export function freqFor(p: Pitch, tonic: Pitch, tuning: string): number {
@@ -325,9 +341,20 @@ function parseVoiceItems(items: Node[], ctx: Ctx): Voice {
     while (i < group.length) {
       const n = group[i];
       if (Array.isArray(n)) {
-        // chord pitch list [ a2 , c3 , ]
+        // chord pitch list [ a2 , c3 comma-up , ]
         for (const inner of n) {
           if (typeof inner === "string" && inner !== ",") {
+            if (inner === "comma-up" || inner === "comma-down") {
+              const last = pitches[pitches.length - 1];
+              if (last)
+                last.comma = (last.comma ?? 0) + (inner === "comma-up" ? 1 : -1);
+              else
+                ctx.errors.push({
+                  message: `${inner} の前に音高が必要です`,
+                  token: inner,
+                });
+              continue;
+            }
             const p = parsePitchToken(inner);
             if (p) pitches.push(p);
             else ctx.errors.push({ message: `和音内の未知のトークン: ${inner}`, token: inner });
@@ -349,6 +376,13 @@ function parseVoiceItems(items: Node[], ctx: Ctx): Voice {
         continue;
       }
       const tok = n as string;
+      if (tok === "comma-up" || tok === "comma-down") {
+        const last = pitches[pitches.length - 1];
+        if (last) last.comma = (last.comma ?? 0) + (tok === "comma-up" ? 1 : -1);
+        else ctx.errors.push({ message: `${tok} の前に音高が必要です`, token: tok });
+        i++;
+        continue;
+      }
       const p = parsePitchToken(tok);
       if (p) {
         pitches.push(p);
@@ -508,6 +542,22 @@ function evalSeq(nodes: Node[], ctx: Ctx, stack: Value[]): void {
     const pitch = parsePitchToken(tok);
     if (pitch) {
       stack.push({ kind: "pitch", pitch });
+      continue;
+    }
+    if (tok === "comma-up" || tok === "comma-down") {
+      const v = pop();
+      if (v?.kind === "pitch") {
+        stack.push({
+          kind: "pitch",
+          pitch: {
+            ...v.pitch,
+            comma: (v.pitch.comma ?? 0) + (tok === "comma-up" ? 1 : -1),
+          },
+        });
+      } else {
+        ctx.errors.push({ message: `${tok} の前に音高が必要です`, token: tok });
+        if (v) stack.push(v);
+      }
       continue;
     }
     if (/^-?\d+$/.test(tok)) {
@@ -681,7 +731,7 @@ function evalSeq(nodes: Node[], ctx: Ctx, stack: Value[]): void {
           const [ds, dSemi] = intervalOf(iv.value);
           stack.push({
             kind: "voice",
-            voice: mapVoice(v.voice, (p) => ({ step: p.step + ds, semi: p.semi + dSemi })),
+            voice: mapVoice(v.voice, (p) => ({ step: p.step + ds, semi: p.semi + dSemi, comma: p.comma })),
           });
         }
         break;
@@ -695,7 +745,7 @@ function evalSeq(nodes: Node[], ctx: Ctx, stack: Value[]): void {
             kind: "voice",
             voice: mapVoice(v.voice, (p) => {
               const step = 2 * axisStep - p.step;
-              return { step, semi: naturalSemi(step) + pitchAlter(p) };
+              return { step, semi: naturalSemi(step) + pitchAlter(p), comma: p.comma };
             }),
           });
         }
@@ -886,7 +936,7 @@ export function mapVoice(v: Voice, f: (p: Pitch) => Pitch): Voice {
 
 export function diatonicShift(p: Pitch, steps: number): Pitch {
   const step = p.step + steps;
-  return { step, semi: naturalSemi(step) + pitchAlter(p) };
+  return { step, semi: naturalSemi(step) + pitchAlter(p), comma: p.comma };
 }
 
 export function invertVoice(v: Voice, diatonic: boolean): Voice {
@@ -894,8 +944,8 @@ export function invertVoice(v: Voice, diatonic: boolean): Voice {
   if (!first) return cloneVoice(v);
   return mapVoice(v, (p) => {
     const step = 2 * first.step - p.step;
-    if (diatonic) return { step, semi: naturalSemi(step) + pitchAlter(p) };
-    return { step, semi: 2 * first.semi - p.semi };
+    if (diatonic) return { step, semi: naturalSemi(step) + pitchAlter(p), comma: p.comma };
+    return { step, semi: 2 * first.semi - p.semi, comma: p.comma };
   });
 }
 
@@ -1404,9 +1454,9 @@ export function developCandidates(motive: Voice, base: Score): DevelopCandidate[
       mapVoice(motive, (p) => diatonicShift(p, steps)),
     );
   add("厳密移調 完全四度上", "transposition",
-    mapVoice(motive, (p) => ({ step: p.step + 3, semi: p.semi + 5 })));
+    mapVoice(motive, (p) => ({ step: p.step + 3, semi: p.semi + 5, comma: p.comma })));
   add("厳密移調 完全五度上", "transposition",
-    mapVoice(motive, (p) => ({ step: p.step + 4, semi: p.semi + 7 })));
+    mapVoice(motive, (p) => ({ step: p.step + 4, semi: p.semi + 7, comma: p.comma })));
   add("厳密反転", "inversion", invertVoice(motive, false));
   add("音階反転", "inversion", invertVoice(motive, true));
 
@@ -1481,14 +1531,26 @@ export function developCandidates(motive: Voice, base: Score): DevelopCandidate[
 
 // ------------------------------------------------------------ serializer
 
+/** 音高のDSL表記。コンマ指数は comma-up / comma-down の繰り返しで保持する。 */
+export function pitchToDsl(p: Pitch): string {
+  const comma = p.comma ?? 0;
+  const suffix =
+    comma > 0
+      ? " comma-up".repeat(comma)
+      : comma < 0
+        ? " comma-down".repeat(-comma)
+        : "";
+  return `${pitchName(p)}${suffix}`;
+}
+
 function noteToDsl(n: NoteEv): string {
   const parts: string[] = [];
   if (n.spacer) parts.push("spacer");
   else if (n.rest || n.pitches.length === 0) parts.push("rest");
-  else if (n.pitches.length === 1) parts.push(pitchName(n.pitches[0] as Pitch));
+  else if (n.pitches.length === 1) parts.push(pitchToDsl(n.pitches[0] as Pitch));
   else
     parts.push(
-      `[ ${n.pitches.map((p) => `${pitchName(p)} ,`).join(" ")} ] cmn-raw chord`,
+      `[ ${n.pitches.map((p) => `${pitchToDsl(p)} ,`).join(" ")} ] cmn-raw chord`,
     );
   parts.push(n.durTok);
   for (const m of n.marks) {
@@ -1654,7 +1716,15 @@ export function scoreToLilypond(score: Score): string {
           for (const m of n.marks) {
             if (m.startsWith("rehearsal:")) parts.push(`\\mark "${m.slice(10)}"`);
             else if (m === "ritardando") s += "^\\markup { \\italic rit. }";
+            else if (m === "tie-start") s += "~";
             else if (LILY_MARKS[m]) s += LILY_MARKS[m];
+          }
+          const commaPitches = n.pitches.filter((p) => (p.comma ?? 0) !== 0);
+          if (commaPitches.length > 0) {
+            const label = commaPitches
+              .map((p) => `${pitchName(p)}${(p.comma ?? 0) > 0 ? "+" : ""}${p.comma}c`)
+              .join(" ");
+            s += `^\\markup { \\tiny "${label}" }`;
           }
           parts.push(s);
         }

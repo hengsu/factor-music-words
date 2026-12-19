@@ -191,7 +191,7 @@ export function layoutScore(score: Score, opts?: { title?: string }): Layout {
             ops.push({ t: "rect", x: Math.min(x1, x2), y: stemUp ? beamY + 7 : beamY - 11, w: Math.abs(x2 - x1), h: 3.4, fill: true, sys });
         }
 
-        for (const note of voice.notes) {
+        for (const [noteIdx, note] of voice.notes.entries()) {
           if (note.bar < firstBar || note.bar > lastBar) continue;
           if (note.bar !== currentBar) {
             currentBar = note.bar;
@@ -286,6 +286,24 @@ export function layoutScore(score: Score, opts?: { title?: string }): Layout {
                 fill: false, w: 1.2, sys,
               });
               slurStart = null;
+            } else if (m === "accent") {
+              ops.push({
+                t: "text", x, y: pos.yTop - 12,
+                s: ">", size: 16, bold: true, anchor: "middle", sys,
+              });
+            } else if (m === "tie-start" && note.pitches.length > 0) {
+              const nextNote = voice.notes[noteIdx + 1];
+              const nextPos = nextNote ? notePos.get(nextNote) : undefined;
+              for (const pitch of note.pitches) {
+                const y = stepY(topY, topStep, pitch.step) + (pos.stemUp ? 7 : -7);
+                const x2 = nextPos ? nextPos.x - 6 : x + 26;
+                const dir = pos.stemUp ? 1 : -1;
+                ops.push({
+                  t: "path",
+                  d: `M ${x + 6} ${y} Q ${(x + 6 + x2) / 2} ${y + 7 * dir} ${x2} ${y}`,
+                  fill: false, w: 1.1, sys,
+                });
+              }
             } else if (m === "cresc-start" || m === "dim-start") {
               ops.push({
                 t: "text", x, y: topY + STAFF_H + 20,
@@ -293,6 +311,16 @@ export function layoutScore(score: Score, opts?: { title?: string }): Layout {
                 size: 12, italic: true, sys,
               });
             }
+          }
+          const commaPitches = note.pitches.filter((pitch) => (pitch.comma ?? 0) !== 0);
+          if (commaPitches.length > 0) {
+            ops.push({
+              t: "text", x: x + 9, y: pos.yTop - 6,
+              s: commaPitches
+                .map((pitch) => `${(pitch.comma ?? 0) > 0 ? "+" : ""}${pitch.comma}c`)
+                .join(" "),
+              size: 9, italic: true, sys,
+            });
           }
         }
       });

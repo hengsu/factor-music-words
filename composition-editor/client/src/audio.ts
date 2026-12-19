@@ -69,6 +69,8 @@ export function scoreToEvents(score: Score, tuning: string): ScheduledNote[] {
       let velocity = 0.6;
       let crescFrom: number | null = null;
       let dimFrom: number | null = null;
+      // タイで伸びる音: 音高キー -> 発音済みイベント。再発音せず長さを足す。
+      const tiedEvents = new Map<string, ScheduledNote>();
       for (const note of voice.notes) {
         for (const m of note.marks) {
           if (DYNAMIC_VEL[m] !== undefined) velocity = DYNAMIC_VEL[m] ?? velocity;
@@ -86,11 +88,24 @@ export function scoreToEvents(score: Score, tuning: string): ScheduledNote[] {
         let vel = velocity;
         if (crescFrom !== null) vel = Math.min(1, velocity + 0.12);
         if (dimFrom !== null) vel = Math.max(0.25, velocity - 0.1);
+        if (note.marks.includes("accent")) vel = Math.min(1, vel * 1.3);
         const ornament = note.marks.find((m) =>
           ["prall", "turn", "mordent", "trill"].includes(m),
         );
+        if (note.pitches.length === 0) tiedEvents.clear();
+        const isTieEnd = note.marks.includes("tie-end");
         for (const p of note.pitches) {
-          events.push({
+          const key = `${p.step}:${p.semi}:${p.comma ?? 0}`;
+          const tied = isTieEnd ? tiedEvents.get(key) : undefined;
+          if (tied) {
+            tied.beats += note.beats;
+            tied.ringBeats = Math.max(
+              tied.ringBeats,
+              note.startBeat + ringFor(note.startBeat, note.beats) - tied.startBeat,
+            );
+            continue;
+          }
+          const ev: ScheduledNote = {
             freq: freqFor(p, score.tonic, tuning),
             startBeat: note.startBeat,
             beats: note.beats,
@@ -98,11 +113,13 @@ export function scoreToEvents(score: Score, tuning: string): ScheduledNote[] {
             velocity: vel,
             bar: note.bar,
             ornament,
-          });
+          };
+          events.push(ev);
+          tiedEvents.set(key, ev);
           if (ornament) {
             // grace-note figure: upper neighbor then back
             const upper = freqFor(
-              { step: p.step + 1, semi: p.semi + 2 },
+              { step: p.step + 1, semi: p.semi + 2, comma: p.comma },
               score.tonic,
               tuning,
             );
@@ -270,10 +287,50 @@ export class Player {
   }
 
   playPitch(freq: number, volume = 0.8): void {
+    this.playPad(freq, volume, 0.7, false);
+  }
+
+  /**
+   * Push パッドの即時発音。同じ Karplus-Strong 弦モデルを使い、
+   * 強弱 (velocity) で明るさと大きさが変わる。ペダル中はダンパーが
+   * 上がったまま長く鳴り、離すと自然減衰する (設計11)。
+   */
+  playPad(freq: number, volume: number, velocity: number, pedal: boolean): void {
     const ctx = this.ensureCtx();
     void ctx.resume();
-    if (this.master) this.master.gain.value = volume;
-    synthNote(ctx, this.master as GainNode, freq, ctx.currentTime + 0.01, 0.8, 0.7);
+    if (this.master) {
+      this.master.gain.cancelScheduledValues(ctx.currentTime);
+      this.master.gain.setValueAtTime(volume, ctx.currentTime);
+    }
+    synthNote(
+      ctx,
+      this.master as GainNode,
+      freq,
+      ctx.currentTime + 0.005,
+      pedal ? 4 : 1.1,
+      Math.min(1, Math.max(0.05, velocity)),
+    );
+  }
+
+  /** リアルタイム録音のメトロノーム。拍頭は高く強く鳴らす。 */
+  click(volume: number, accent: boolean): void {
+    const ctx = this.ensureCtx();
+    void ctx.resume();
+    if (this.master) {
+      this.master.gain.cancelScheduledValues(ctx.currentTime);
+      this.master.gain.setValueAtTime(volume, ctx.currentTime);
+    }
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.value = accent ? 1568 : 1046;
+    const gain = ctx.createGain();
+    const t = ctx.currentTime + 0.005;
+    gain.gain.setValueAtTime(accent ? 0.22 : 0.13, t);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+    osc.connect(gain);
+    gain.connect(this.master as GainNode);
+    osc.start(t);
+    osc.stop(t + 0.09);
   }
 
   stop(): void {
