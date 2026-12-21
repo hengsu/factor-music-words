@@ -6,11 +6,11 @@ on:
   pull_request:
   workflow_dispatch:
 
-# The test suite is developed and verified against Factor 0.100;
+# The test suite is developed and verified against Factor 0.102 (also verified on 0.100);
 # pin CI to the same release so a Factor upgrade is a deliberate,
 # separately verified step rather than a surprise.
 env:
-  FACTOR_VERSION: "0.100"
+  FACTOR_VERSION: "0.102"
 
 jobs:
   test:
