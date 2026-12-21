@@ -1522,7 +1522,7 @@ synthesizer (right hand slightly louder than left).
 
 ## Running
 
-Requires Factor 0.100.
+Requires Factor 0.102 (also verified on 0.100).
 
 Run every test suite (each vocabulary loaded before testing, in
 its own process, with test counts; plus the Lean algebra check
