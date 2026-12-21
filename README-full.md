@@ -1436,6 +1436,14 @@ prove laws about Factor words through this bridge and check the
 translation by differential testing, including where the boundary
 lies: [docs/proof-companion/preface.md](docs/proof-companion/preface.md).
 
+An introductory book (in Japanese),
+『スタックで考える：Factor による計算の構造』, teaches Factor
+through a running music example — stack-effect declarations,
+abstraction barriers, state, language abstraction, reading the
+machine, and stating and proving laws in every chapter — and
+finishes by reading this repository's own vocabularies:
+[docs/intro-book/preface.md](docs/intro-book/preface.md).
+
 A prototype translator from Factor to Lean 4, built as Stage 1 of
 the design in `LEAN-BRIDGE-DESIGN.md`. It takes word definitions as
 strings and produces Lean definitions by symbolic stack execution:

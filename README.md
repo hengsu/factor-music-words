@@ -13,6 +13,10 @@ MIDI・ABC・Markdownノートなどへ投影します。
 - 『Factor の機械証明：Lean への橋のコンパニオン』:
   [docs/proof-companion/preface.md](docs/proof-companion/preface.md) —
   Factor→Lean 橋で法則を証明し差分テストで確かめる方法と、その境界
+- 『スタックで考える：Factor による計算の構造』:
+  [docs/intro-book/preface.md](docs/intro-book/preface.md) —
+  音楽を通し例に、効果宣言・抽象の壁・状態・言語・機械・法則と
+  証明を積む Factor 入門書（全7章、演習112件）
 - 設計書: [NOTATION-DESIGN.md](NOTATION-DESIGN.md)
 - 投影の対応・損失表: [CORRESPONDENCE.md](CORRESPONDENCE.md)
 - 詳細版README（従来の長い版）: [README-full.md](README-full.md)
