@@ -11,9 +11,18 @@ on:
 # separately verified step rather than a surprise.
 env:
   FACTOR_VERSION: "0.102"
+  # Pin Lean like Factor: the bridge and journal verify/gate
+  # tests are developed against Lean 4.35.0 (core only).
+  LEAN_VERSION: "4.35.0"
 
 jobs:
   test:
+    # Pin the runner image, like the Factor version below: the
+    # suite is developed and verified on Ubuntu 24.04 (Python
+    # 3.12). ubuntu-latest moved to Ubuntu 26.04 (Python 3.14)
+    # in Oct-Nov 2026, and run #2 failed there while the same
+    # tree passes locally on 24.04; moving the image is a
+    # deliberate, separately verified step.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -34,15 +43,33 @@ jobs:
             -o /tmp/factor.tar.gz
           tar -xzf /tmp/factor.tar.gz -C ~/factor --strip-components=1
 
-      - name: Show Factor version
+      - name: Cache Lean ${{ env.LEAN_VERSION }}
+        id: cache-lean
+        uses: actions/cache@v4
+        with:
+          path: ~/.elan
+          key: lean-${{ env.LEAN_VERSION }}-linux-x86-64
+
+      - name: Install Lean ${{ env.LEAN_VERSION }} via elan
+        if: steps.cache-lean.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o /tmp/elan-init.sh
+          sh /tmp/elan-init.sh -y --default-toolchain "leanprover/lean4:v${LEAN_VERSION}"
+
+      - name: Show versions
         run: |
           ~/factor/factor --version
+          ~/.elan/bin/lean --version
           python3 --version
-          lsb_release -a || cat /etc/os-release
+          grep PRETTY_NAME /etc/os-release
 
       # run-tests.sh loads each vocabulary before testing it (Factor's
       # tools.test silently runs nothing for unloaded vocabularies),
-      # counts the tests, and fails if a suite runs zero. The Lean
-      # proof check is skipped when no lean executable is present.
+      # counts the tests, and fails if a suite runs zero. Lean is
+      # installed above (the journal verify/gate tests invoke it;
+      # they skip only where no Lean executable is present).
       - name: Run test suites
-        run: chmod +x "$HOME/factor/factor" && FACTOR_BIN="$HOME/factor/factor" bash ./run-tests.sh
+        run: |
+          chmod +x "$HOME/factor/factor"
+          export PATH="$HOME/.elan/bin:$PATH"
+          FACTOR_BIN="$HOME/factor/factor" bash ./run-tests.sh
