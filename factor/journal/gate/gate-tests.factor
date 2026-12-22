@@ -102,4 +102,23 @@ agent-propose plain-report set-global ] when-lean
         [ dup "provenance" of "agent" =
           swap "definitions" of empty? not and ] any? ] guarded-unit-test
 
+! Parser-based proposal scan (limit 3): several definitions
+! on one line, a semicolon inside a string and a trailing
+! comment propose and apply cleanly.  (Shadow-file removal
+! of these shapes is covered in factor.journal.slice
+! tests; a declared-vocabulary proposal in this shape can
+! still fail in the Lean translator's line-based splitter.)
+SYMBOL: shape-report
+[ "factor.journal.gate.tmpshape"
+"USING: kernel math strings ;\nIN: factor.journal.gate.tmpshape\n: tmpshape-a ( -- s ) \";\" ; : tmpshape-b ( -- x ) 2 ; ! comment ;\n"
+agent-propose shape-report set-global ] when-lean
+
+{ "accepted" } [ shape-report get "verdict" of ]
+guarded-unit-test
+{ t } [ shape-report get "applied" of ] guarded-unit-test
+{ ";" } [ "tmpshape-a" "factor.journal.gate.tmpshape"
+          lookup-word def>> call ] guarded-unit-test
+{ 2 } [ "tmpshape-b" "factor.journal.gate.tmpshape"
+        lookup-word def>> call ] guarded-unit-test
+
 [ stop-journal ] when-lean

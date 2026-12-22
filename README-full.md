@@ -1519,10 +1519,14 @@ and a proposal gate:
   vocabularies as one append-only JSON line: sequence, time, hash
   chain, provenance (explicit mark, or inferred from `where` with
   the quality recorded), and each changed definition with its
-  source, acquisition route and quality (`exact` / `slice` /
-  `lossy`). Agent definitions enter through `agent-define` /
-  `agent-run-file` with explicit provenance. Resuming an existing
-  journal continues the chain; a corrupt tail is refused.
+  source, acquisition route and quality (`exact` /
+  `slice-parser` / `slice` / `lossy`). Agent definitions enter
+  through `agent-define` / `agent-run-file` with explicit
+  provenance. Resuming an existing journal continues the chain;
+  a corrupt tail is refused. Several journal objects can record
+  simultaneously (own file, prefixes and chain, writes
+  serialized by a per-journal lock); the global API drives a
+  default journal.
 - `factor.journal.verify` queues declared vocabularies touched by
   a unit, debounces, and verifies in a background thread with
   `verify-factor-vocab`, caching by a hash of the whole bridge
@@ -1541,9 +1545,9 @@ and a proposal gate:
   baseline. Human listener definitions stay record +
   verify-after.
 
-Known limits are kept in `factor/journal/TODO.md`: source slicing
-is heuristic pending parser connection, and the journal state is
-global pending tuple-isation and a write lock.
+Known limits are kept in `factor/journal/TODO.md` (the parser
+connection for source slicing and the tuple-ised journal with
+write lock are done; remaining limits are recorded there).
 
 
 ## The event model (Turkish March example)

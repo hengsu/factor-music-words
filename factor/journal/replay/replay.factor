@@ -4,7 +4,7 @@
 !
 ! The journal is history, not the canonical source: replay
 ! re-evaluates recorded sources, whose fidelity is the
-! recorded quality.  exact/slice sources are definition text
+! recorded quality.  exact/slice/slice-parser sources are definition text
 ! replayed under IN: <vocab> (the original USING: is not
 ! recorded, so a source needing other vocabularies can fail
 ! to parse and is reported, not hidden).  lossy sources are
@@ -340,7 +340,7 @@ PRIVATE>
 ! Reconstruction check: replay the prefix into a fresh
 ! Factor subprocess and compare the resulting definitions
 ! with the state the journal records at seq.  Lossy entries
-! are checked by body hash; exact/slice entries by existence
+! are checked by body hash; exact/slice/slice-parser entries by existence
 ! and effect, with source-checked=f, because their recorded
 ! source is definition text, not a body rendering.
 : reconstruct-journal ( path seq -- report )
@@ -372,8 +372,9 @@ PRIVATE>
     entries seq entries-after fold-state values
     [ def-key state key? not ] filter :> forget-defs
     entries [ "seq" field ] map supremum :> max-before
-    journal-observer-instance get >boolean :> was-active
-    journal-path get :> old-path
+    default-journal :> old-journal
+    old-journal >boolean :> was-active
+    old-journal [ path>> ] [ f ] if* :> old-path
     journal-provenance get :> old-provenance
     journal-suppressed? get :> old-suppressed
     was-active old-path path = and [ ] [ path start-journal ] if

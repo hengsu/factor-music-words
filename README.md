@@ -75,8 +75,7 @@ bun install && bun run build && bun run start   # http://localhost:3000
   報告される（`factor.journal.verify`、依存無効化と陳腐表示つき）。ジャーナル接頭辞の
   再構成照合・分岐プローブ・巻き戻し（`factor.journal.replay`）と、エージェント提案を
   積む前に隔離検証するゲート（`factor.journal.gate`）を含む。既知の限界は
-  [factor/journal/TODO.md](factor/journal/TODO.md)（ソース切り出しのパーサ接続、
-  ジャーナルのタプル化と書き込みロック）
+  [factor/journal/TODO.md](factor/journal/TODO.md)（残る限界は同ファイルに記録）
 - 調律分析: [TUNING-ANALYSIS.md](TUNING-ANALYSIS.md)
 
 ## 制限

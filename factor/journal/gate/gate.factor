@@ -24,9 +24,10 @@
 ! rejection records the note with no definitions.
 ! See gate-docs.factor for the contract and its limits.
 USING: accessors arrays ascii assocs calendar combinators
-continuations factor.journal factor.lean factor.lean.decl
-factor.lean.private hashtables io io.directories
-io.encodings.utf8 io.files io.files.info io.launcher
+continuations factor.journal factor.journal.slice
+factor.lean factor.lean.decl factor.lean.private hashtables
+io io.directories io.encodings.utf8 io.files io.files.info
+io.launcher
 io.pathnames json kernel make math math.parser namespaces
 parser prettyprint sequences sets splitting strings system vocabs
 vocabs.loader words ;
@@ -50,13 +51,23 @@ CONSTANT: gate-marker "JOURNAL-GATE-JSON:"
         [ lean-command set-global ] [ drop ] if
     ] unless ;
 
-! Definition-chunk scanner, shared by proposal-name
-! extraction and shadow construction.  A chunk starts at a
+! Replaceable definition forms in shadow construction.
+! Names are extracted from the proposal and the replaced
+! definitions are cut from the vocabulary's main source by
+! factor.journal.slice (limit 3): exact ranges from lexing,
+! so several definitions on one line, ";" inside strings
+! and comments between definitions all behave.  The line
+! heuristic below remains only as a fallback for source the
+! scanner cannot bound (raw-text forms such as STRING:).
+! TUPLE:/GENERIC:/M: forms are not replaceable: a proposal
+! redefining one surfaces as a translation or compile
+! error rather than a clean verdict.
+CONSTANT: replaceable-kinds
+{ ":" "::" "V:" "V::" "MACRO:" "SYNTAX:" }
+
+! Fallback definition-chunk scanner.  A chunk starts at a
 ! line whose trimmed form begins with ": ", ":: ", "V: " or
-! "V:: " and ends at the first line ending in ";".  This is
-! the same heuristic family as the journal's file slice
-! (TODO limit 3); TUPLE:/GENERIC:/M: chunks are not
-! recognised as replaceable.
+! "V:: " and ends at the first line ending in ";".
 : def-start-name ( line -- name/f )
     [ blank? ] trim dup
     { ": " ":: " "V: " "V:: " }
@@ -65,11 +76,16 @@ CONSTANT: gate-marker "JOURNAL-GATE-JSON:"
         [ second ] [ drop f ] if
     ] [ drop f ] if ;
 
-: proposal-names ( text -- names )
+: proposal-names-heuristic ( text -- names )
     string-lines [ def-start-name ] map harvest members ;
 
-! Remove definition chunks named in names from text.
-:: remove-defs ( text names -- text' )
+: proposal-names ( text -- names )
+    dup replaceable-kinds source-definition-names?
+    [ nip ] [ proposal-names-heuristic ] if* ;
+
+! Remove definition chunks named in names from text
+! (fallback heuristic).
+:: remove-defs-heuristic ( text names -- text' )
     V{ } clone :> kept
     f :> dropping!
     text string-lines [| line |
@@ -79,6 +95,11 @@ CONSTANT: gate-marker "JOURNAL-GATE-JSON:"
         line [ blank? ] trim ";" tail? [ f dropping! ] when
     ] each
     kept "\n" join ;
+
+:: remove-defs ( text names -- text' )
+    text names replaceable-kinds
+    remove-source-definitions?
+    [ ] [ text names remove-defs-heuristic ] if* ;
 
 : report-summary ( report -- assoc )
     [ "proved" over "proved" field { } or 2array ,
