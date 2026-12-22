@@ -3050,7 +3050,7 @@ DEFER: (strip-bridge-prelude)
         { [ dup tuple? ] [ drop
             ! A tuple renders as its slot values in declaration
             ! order, matching the Lean structure canonical form.
-            "⟨" value tuple>array rest
+            "⟨" value tuple-slots
             [ (value>string) ] map ", " join "⟩" 3append ] }
         { [ dup sequence? ] [ drop
             ! A two-element sequence renders as a pair ⟨x, y⟩
