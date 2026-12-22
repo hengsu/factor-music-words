@@ -1510,6 +1510,42 @@ Lean), and the Lean-checked subsets pass differential tests:
 all agree. With Stage 5, the roadmap in `LEAN-BRIDGE-DESIGN.md`
 is complete.
 
+## Definition journal and continuous verification (`factor/journal`)
+
+Two consumers of Factor's own `definition-observers`, plus replay
+and a proposal gate:
+
+- `factor.journal` records each compilation unit touching project
+  vocabularies as one append-only JSON line: sequence, time, hash
+  chain, provenance (explicit mark, or inferred from `where` with
+  the quality recorded), and each changed definition with its
+  source, acquisition route and quality (`exact` / `slice` /
+  `lossy`). Agent definitions enter through `agent-define` /
+  `agent-run-file` with explicit provenance. Resuming an existing
+  journal continues the chain; a corrupt tail is refused.
+- `factor.journal.verify` queues declared vocabularies touched by
+  a unit, debounces, and verifies in a background thread with
+  `verify-factor-vocab`, caching by a hash of the whole bridge
+  closure. Only regressions (proved/passed names lost) are
+  reported. Dependents are re-queued through the bridge's own
+  `USING:` closure and marked stale until re-verified;
+  `verify-status` shows per-vocabulary state.
+- `factor.journal.replay` verifies the hash chain, replays a
+  journal prefix into a fresh subprocess for reconstruction
+  checking, evaluates branch probes without touching the live
+  image, and rolls definitions back to a sequence point (the
+  rollback itself is journaled, history is never rewritten).
+- `factor.journal.gate` verifies agent proposals in a subprocess
+  before stacking them: compile success and, for declared
+  vocabularies, no proved/passed regression against the current
+  baseline. Human listener definitions stay record +
+  verify-after.
+
+Known limits are kept in `factor/journal/TODO.md`: source slicing
+is heuristic pending parser connection, and the journal state is
+global pending tuple-isation and a write lock.
+
+
 ## The event model (Turkish March example)
 
 Real scores need rests, chords, and several voices, so the full-piece

@@ -69,6 +69,14 @@ bun install && bun run build && bun run start   # http://localhost:3000
 - Factor→Lean 橋（[factor/lean/](factor/lean/)）: 純粋計算サブセットの Factor
   ワードを Lean 4 へ翻訳し、法則の証明と差分テストで検証する。ファイル内宣言
   （`LEAN-TYPES:` 等）と `V:` / `V::` 定義ワードで、語彙・単語単位に検証できる
+- 定義ジャーナルと常時検証（[factor/journal/](factor/journal/)）: Factor の
+  `definition-observers` を購読し、定義変更をハッシュ連鎖つきで追記専用に記録する
+  （`factor.journal`）。宣言を持つ語彙は非同期キューで再検証され、退行したときだけ
+  報告される（`factor.journal.verify`、依存無効化と陳腐表示つき）。ジャーナル接頭辞の
+  再構成照合・分岐プローブ・巻き戻し（`factor.journal.replay`）と、エージェント提案を
+  積む前に隔離検証するゲート（`factor.journal.gate`）を含む。既知の限界は
+  [factor/journal/TODO.md](factor/journal/TODO.md)（ソース切り出しのパーサ接続、
+  ジャーナルのタプル化と書き込みロック）
 - 調律分析: [TUNING-ANALYSIS.md](TUNING-ANALYSIS.md)
 
 ## 制限
