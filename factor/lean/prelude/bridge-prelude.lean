@@ -381,13 +381,13 @@ theorem lexLe_nat_total (xs ys : List Nat) :
 
 /-- Sortedness with respect to a Bool-valued ≤, for stating laws
     about `sort` output.  Core Lean has no `List.Sorted`
-    (that is Mathlib), hence this predicate.  Note: that
-    `List.mergeSort` output satisfies this predicate is NOT proved
-    here -- core Lean provides `List.length_mergeSort` but no
-    sortedness lemmas for mergeSort, and proving it from the
-    split/merge implementation is out of scope for the prelude.
-    Sortedness of generated `sort` words is therefore checked
-    differentially (L2), not by proof, for now. -/
+    (that is Mathlib), hence this predicate.  That
+    `List.mergeSort` output satisfies it is proved below
+    (`sortedBy_mergeSort`), bridging core
+    `List.pairwise_mergeSort` to this predicate; stability
+    (equal-key elements keep their relative order) is
+    `filter_mergeSort_eq` / `filter_mergeSort_key_eq`, via
+    core `List.sublist_mergeSort`. -/
 def SortedBy {α : Type} (le : α → α → Bool) : List α → Prop
   | [] => True
   | [_] => True
@@ -404,6 +404,80 @@ theorem sortedBy_cons_cons {α : Type} {le : α → α → Bool}
     SortedBy le (a :: b :: rest)
       ↔ le a b = true ∧ SortedBy le (b :: rest) :=
   Iff.rfl
+
+/-- Pairwise (every earlier element ≤ every later one) implies
+    the adjacent-pair sortedness predicate. -/
+theorem sortedBy_of_pairwise {α : Type} {le : α → α → Bool} :
+    ∀ {l : List α},
+      l.Pairwise (fun a b => le a b = true) → SortedBy le l
+  | [], _ => trivial
+  | [_], _ => trivial
+  | a :: b :: rest, h =>
+      ⟨(List.pairwise_cons.mp h).1 b (by simp),
+       sortedBy_of_pairwise (List.pairwise_cons.mp h).2⟩
+
+/-- mergeSort output is sorted, for a transitive total ≤.
+    This bridges core `List.pairwise_mergeSort` to `SortedBy`. -/
+theorem sortedBy_mergeSort {α : Type} {le : α → α → Bool}
+    (htrans : ∀ a b c, le a b = true → le b c = true →
+      le a c = true)
+    (htotal : ∀ a b, (le a b || le b a) = true)
+    (xs : List α) :
+    SortedBy le (xs.mergeSort le) :=
+  sortedBy_of_pairwise (List.pairwise_mergeSort htrans htotal xs)
+
+private theorem pairwise_of_forall {α : Type} {R : α → α → Prop}
+    (h : ∀ a b, R a b) : ∀ l : List α, l.Pairwise R
+  | [] => List.Pairwise.nil
+  | a :: l =>
+      List.pairwise_cons.mpr
+        ⟨fun a' _ => h a a', pairwise_of_forall h l⟩
+
+/-- Stability, filter form: filtering mergeSort output by a
+    predicate whose satisfying elements are pairwise ≤ (in
+    particular, elements sharing a sort key) gives the same
+    list, in the same order, as filtering the input.  Via
+    core `List.sublist_mergeSort` plus the permutation
+    `List.mergeSort_perm` for the length equality. -/
+theorem filter_mergeSort_eq {α : Type} {le : α → α → Bool}
+    (htrans : ∀ a b c, le a b = true → le b c = true →
+      le a c = true)
+    (htotal : ∀ a b, (le a b || le b a) = true)
+    {p : α → Bool}
+    (hp : ∀ a b, p a = true → p b = true → le a b = true)
+    (xs : List α) :
+    (xs.mergeSort le).filter p = xs.filter p := by
+  have hpair : (xs.filter p).Pairwise (fun a b => le a b = true) := by
+    rw [List.pairwise_filter]
+    exact pairwise_of_forall (fun a b ha hb => hp a b ha hb) xs
+  have hsub : List.Sublist (xs.filter p) (xs.mergeSort le) :=
+    List.sublist_mergeSort htrans htotal hpair List.filter_sublist
+  have hsub' : List.Sublist (xs.filter p) ((xs.mergeSort le).filter p) := by
+    have h := hsub.filter p
+    simpa only [List.filter_filter, Bool.and_self] using h
+  have hlen : (xs.filter p).length
+      = ((xs.mergeSort le).filter p).length :=
+    ((List.mergeSort_perm xs le).filter p).length_eq.symm
+  exact (hsub'.eq_of_length hlen).symm
+
+/-- Stability by key: the elements with a given key keep
+    their relative order under mergeSort, whenever equal
+    keys compare ≤.  This is the form sort-by / sort-keys
+    laws use, with `k` the key extraction. -/
+theorem filter_mergeSort_key_eq {α β : Type} [BEq β]
+    [LawfulBEq β] {le : α → α → Bool} {k : α → β}
+    (htrans : ∀ a b c, le a b = true → le b c = true →
+      le a c = true)
+    (htotal : ∀ a b, (le a b || le b a) = true)
+    (hle : ∀ a b, k a = k b → le a b = true)
+    (c : β) (xs : List α) :
+    (xs.mergeSort le).filter (fun a => k a == c)
+      = xs.filter (fun a => k a == c) :=
+  filter_mergeSort_eq htrans htotal
+    (fun a b ha hb => hle a b (by
+      have ha' : k a = c := LawfulBEq.eq_of_beq ha
+      have hb' : k b = c := LawfulBEq.eq_of_beq hb
+      rw [ha', hb'])) xs
 
 /-! ## Ordering symbols (Factor `<=>`, `+lt+` / `+eq+` / `+gt+`)
 
@@ -900,6 +974,9 @@ theorem parseRat_decimal_out_of_model :
 #print axioms ratRound_tie_nonneg
 #print axioms ratRound_tie_neg
 #print axioms lexLe_nat_total
+#print axioms sortedBy_mergeSort
+#print axioms filter_mergeSort_eq
+#print axioms filter_mergeSort_key_eq
 #print axioms ordOfLe_self
 #print axioms leOfCompare_self
 #print axioms leOfCompare_of_gt
