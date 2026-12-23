@@ -24,6 +24,7 @@ freqFor,
 generatePhrases,
 harmonyCheck,
 harmonyVerdict,
+keySignatureAlters,
 parseDsl,
 parsePitchToken,
 pitchName,
@@ -33,6 +34,7 @@ tuningAnalysis,
 validateScore,
 type DevelopCandidate,
 type PhraseCandidate,
+type Pitch,
 type Score,
 type Voice,
 } from "./music";
@@ -305,6 +307,133 @@ function MiniScore({ score, label }: { score: Score; label: string }) {
 }
 
 type Tab = "propose" | "push" | "develop" | "variants" | "check" | "export" | "help";
+
+// ------------------------------------------------------------ ステータスバー
+// トランスポート帯の下段に常時表示する小さな帯。調 (主音・調号)・調律表・
+// 音域・小節数・検証状態を、DSL/ABC編集・プロジェクト切替・調律変更に
+// 追随して表示する。解析エラー中は調・音域・小節数が直前の正常な譜面の
+// 値になるため、その旨を添える。
+
+const MODE_LABELS: Record<string, string> = {
+  major: "長調",
+  ionian: "長調",
+  minor: "短調",
+  aeolian: "短調",
+  dorian: "ドリア旋法",
+  phrygian: "フリギア旋法",
+  lydian: "リディア旋法",
+  mixolydian: "ミクソリディア旋法",
+  locrian: "ロクリア旋法",
+};
+
+/** 主音の表示名 (f4 → F、bes4 → B♭、fis4 → F♯)。オクターブは付けない。 */
+function tonicLabel(tonic: Pitch): string {
+  const name = pitchName(tonic).replace(/\d+$/, "");
+  const letter = (name[0] ?? "c").toUpperCase();
+  const rest = name.slice(1);
+  if (rest === "is") return `${letter}♯`;
+  if (rest === "isis") return `${letter}𝄪`;
+  if (rest === "es") return `${letter}♭`;
+  if (rest === "eses") return `${letter}𝄫`;
+  return letter;
+}
+
+/** 調号の表示 (♯2 / ♭1 / 調号なし)。譜面描画と同じ keySignatureAlters を使う。 */
+function keySignatureLabel(score: Score): string {
+  const alters = [...keySignatureAlters(score.tonic, score.mode).values()];
+  const sharps = alters.filter((a) => a > 0).length;
+  const flats = alters.filter((a) => a < 0).length;
+  if (sharps > 0) return `♯${sharps}`;
+  if (flats > 0) return `♭${flats}`;
+  return "調号なし";
+}
+
+/** 全声部の音高の範囲 (c2–f5)。打楽器の頭部は音高を持たないので含めない。 */
+function pitchRangeLabel(score: Score): string {
+  let low: Pitch | null = null;
+  let high: Pitch | null = null;
+  let hasPercussion = false;
+  for (const staff of score.staves)
+    for (const voice of staff.voices)
+      for (const note of voice.notes) {
+        if ((note.percussion?.length ?? 0) > 0) hasPercussion = true;
+        for (const pitch of note.pitches) {
+          if (
+            !low ||
+            pitch.semi < low.semi ||
+            (pitch.semi === low.semi && pitch.step < low.step)
+          )
+            low = pitch;
+          if (
+            !high ||
+            pitch.semi > high.semi ||
+            (pitch.semi === high.semi && pitch.step > high.step)
+          )
+            high = pitch;
+        }
+      }
+  if (!low || !high) return hasPercussion ? "打楽器のみ" : "—";
+  return low.semi === high.semi && low.step === high.step
+    ? pitchName(low)
+    : `${pitchName(low)}–${pitchName(high)}`;
+}
+
+function StatusBar({
+  score,
+  tuning,
+  errorCount,
+  warningCount,
+  stale,
+}: {
+  score: Score | null;
+  tuning: string;
+  errorCount: number;
+  warningCount: number;
+  stale: boolean;
+}) {
+  const item = (label: string, value: string) => (
+    <span key={label} className="whitespace-nowrap">
+      <span className="text-[var(--dim)]">{label} </span>
+      <span className="font-medium text-[var(--text)]">{value}</span>
+    </span>
+  );
+  return (
+    <div
+      role="status"
+      aria-label="ステータスバー"
+      className="flex w-full flex-wrap items-center gap-x-3 gap-y-0.5 border-t border-[var(--border)] pt-1.5 text-xs leading-5"
+    >
+      {item(
+        "調",
+        score
+          ? `${tonicLabel(score.tonic)}${MODE_LABELS[score.mode] ?? score.mode}（${keySignatureLabel(score)}）`
+          : "—",
+      )}
+      {item("調律", tuning)}
+      {item("音域", score ? pitchRangeLabel(score) : "—")}
+      {item("小節数", score ? `${barCount(score)}小節` : "—")}
+      {errorCount > 0 ? (
+        <span className="whitespace-nowrap font-bold text-[var(--danger)]">
+          エラー {errorCount}件
+        </span>
+      ) : (
+        <span className="whitespace-nowrap font-bold text-[var(--teal)]">
+          検証OK
+          {warningCount > 0 && (
+            <span className="font-normal text-[var(--dim)]">
+              （注意 {warningCount}件）
+            </span>
+          )}
+        </span>
+      )}
+      {stale && (
+        <span className="whitespace-nowrap text-[var(--dim)]">
+          ※調・音域・小節数は直前の正常な譜面の値
+        </span>
+      )}
+    </div>
+  );
+}
 
 function Editor({
   project,
@@ -614,10 +743,30 @@ function Editor({
     onError: () => {},
   });
 
-  const findings = useMemo(
-    () => (score ? [...validateScore(score), ...harmonyCheck(score)] : []),
+  const validationFindings = useMemo(
+    () => (score ? validateScore(score) : []),
     [score],
   );
+  const findings = useMemo(
+    () => (score ? [...validationFindings, ...harmonyCheck(score)] : []),
+    [score, validationFindings],
+  );
+
+  // 検証状態の定義はステータスバーと編集欄下の表示で共通:
+  // 解析エラーがあればその件数、なければ検証 (小節の拍数など
+  // validateScore) の error 件数。和声チェックは別掲で含めない。
+  // 注意は検証の warning とABCの警告の合計。
+  const parseErrorCount =
+    notation === "abc" ? abcErrors.length : parsed.errors.length;
+  const statusErrorCount =
+    parseErrorCount > 0
+      ? parseErrorCount
+      : validationFindings.filter((f) => f.severity === "error").length;
+  const statusWarningCount =
+    parseErrorCount > 0
+      ? 0
+      : validationFindings.filter((f) => f.severity === "warning").length +
+        (notation === "abc" ? abcWarnings.length : 0);
 
   return (
     <div>
@@ -760,6 +909,13 @@ function Editor({
             setSettings((s) => ({ ...s, volume: Number(e.target.value) / 100 }))
           }
           className="w-24"
+        />
+        <StatusBar
+          score={score}
+          tuning={tuning}
+          errorCount={statusErrorCount}
+          warningCount={statusWarningCount}
+          stale={parseErrorCount > 0 && score !== null}
         />
       </div>
 
@@ -1035,8 +1191,14 @@ function Editor({
               ))}
             </ul>
           ) : (
-            <p className="pt-1 text-sm text-[var(--teal)]" role="status">
-              検証OK: {score ? `${barCount(score)}小節` : ""} /{" "}
+            <p
+              className={`pt-1 text-sm ${statusErrorCount > 0 ? "text-[var(--danger)]" : "text-[var(--teal)]"}`}
+              role="status"
+            >
+              {statusErrorCount > 0
+                ? `検証エラー ${statusErrorCount}件`
+                : "検証OK"}
+              : {score ? `${barCount(score)}小節` : ""} /{" "}
               {harmonyVerdict(findings.filter((f) => f.kind !== "bar-duration" && f.kind !== "spelling"))}
               {notation === "abc" ? " / DSLへ自動変換・保存中" : ""}
             </p>
