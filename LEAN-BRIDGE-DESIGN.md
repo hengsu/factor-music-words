@@ -416,7 +416,7 @@ curry/call/dip/keep/bi/bi@/cleave/compose、if/when/unless、
 
 1. **sequence コンビネータの拡充**
    `map-index`、`find`、`any?` / `all?`、`count`、`zip`、
-   `take` / `drop` / `take-while` / `drop-while`、`set-nth`（関数型更新）
+   `take` / `drop` / `take-while` / `drop-while`、`set-nth`（関数型更新。2026-12-24 に制限付きで実装：対象がワード内で新規構築された値（clone・boa/new・列構築子・前回の関数型更新）の場合のみ翻訳し、ワード内の別名を全て版管理する。入力・リテラル・lambda／paired-branch 引用内・逃避した対象は理由付きで報告。`>>slot` セッターも同じ模型）
    など。Lean 側は List の対応物がほぼ揃っている。
    例外は `group`（chunk）：core Lean に無いため、生成 prelude に
    自前定義を置き、その性質（連結すると元に戻る等）を L1 法則で
@@ -456,7 +456,7 @@ curry/call/dip/keep/bi/bi@/cleave/compose、if/when/unless、
 5. **不変タプル → Lean structure**
    `TUPLE:` 宣言をパーサ（split-definitions）に追加し、コンストラクタ
    （`<name>` / `boa`）、スロット読み取り（`name>>slot`）、述語
-   （`name?`）を変換する。スロット書き込み（`>>slot`）と継承は
+   （`name?`）を変換する。スロット書き込み（`>>slot`）は上記 set-nth と同じ制限付き関数型更新模型で実装済み（2026-12-24）。継承は
    対象外として報告する。スロット型の供給方法は 2026-12-17 に
    決定した：**型付きスロット注釈を読み取り、型環境で補完・上書き
    する**。注釈のクラス名は対応表（integer→Int、rational→Rat、
@@ -548,6 +548,16 @@ curry/call/dip/keep/bi/bi@/cleave/compose、if/when/unless、
    `rest-note?` は休符の pitch が `f` で型付けできない問題であり、
    Note モデルを Option Rat へ変える音楽モデル側の変更として
    分離して扱う（本拡張の範囲外）。
+   → 実装済み（2026-12-24、ISSUES 15）：Note.pitch : Option Rat
+   （休符は none）、`pitch` の出力スロットは `ratio/f`、
+   `freq`/`freqs` も Option 化（休符の周波数は none、Factor の
+   エラーの全域化）。橋側は first の型、Note 構築時の
+   some/none 強制、既定値 ⟨some 1, 1⟩、`not` → Option.isNone、
+   Option 算術（none 伝播、比較・min/max は報告のまま）、
+   休符ノート { f dur } のペア表示。music（proved 6/passed 8）
+   と music.forms（14/15）は不変、music.forms.rest が宣言を
+   持って検証可能になった（music 込み proved 13/passed 15）。
+   語彙の再合体は未実施（(ratio^) の重複が残る）。
 4. サブセット外のワードは従来どおり名前を挙げて報告され、
    誤変換されない。
 
