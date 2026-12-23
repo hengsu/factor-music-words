@@ -1544,6 +1544,11 @@ and a proposal gate:
   vocabularies, no proved/passed regression against the current
   baseline. Human listener definitions stay record +
   verify-after.
+- `factor.journal.status` joins a word's current definition,
+  referrers in the loaded image (crossref), recent journal
+  changes, verification state, and mentioning laws/cases into
+  one screen (`word-status` / `word-status.`), with unknowns
+  (no journal running, vocabulary never queued) stated.
 
 Known limits are kept in `factor/journal/TODO.md` (the parser
 connection for source slicing and the tuple-ised journal with

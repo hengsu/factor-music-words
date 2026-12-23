@@ -74,7 +74,8 @@ bun install && bun run build && bun run start   # http://localhost:3000
   （`factor.journal`）。宣言を持つ語彙は非同期キューで再検証され、退行したときだけ
   報告される（`factor.journal.verify`、依存無効化と陳腐表示つき）。ジャーナル接頭辞の
   再構成照合・分岐プローブ・巻き戻し（`factor.journal.replay`）と、エージェント提案を
-  積む前に隔離検証するゲート（`factor.journal.gate`）を含む。既知の限界は
+  積む前に隔離検証するゲート（`factor.journal.gate`）と、語の現行定義・参照元・
+  直近変更・検証状態を1画面に出す `word-status.`（`factor.journal.status`）を含む。既知の限界は
   [factor/journal/TODO.md](factor/journal/TODO.md)（残る限界は同ファイルに記録）
 - 調律分析: [TUNING-ANALYSIS.md](TUNING-ANALYSIS.md)
 
