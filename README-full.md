@@ -104,6 +104,10 @@ factor/lean/lean.factor     Factor-to-Lean translator (IN: factor.lean)
 factor/lean/lean-tests.factor   unit tests for the translator
 factor/lean/lean-docs.factor    help documentation for the translator
 LEAN-BRIDGE-DESIGN.md       design notes for the Lean translator/verifier
+factor/journal/             definition journal, continuous verification, replay, gate, status
+factor/journal/TODO.md      journal known limits and their disposition
+docs/proof-companion/       book: Factor mechanical proof companion (Japanese)
+docs/intro-book/            book: Factor introductory book (Japanese)
 examples/demo.factor        a minimal end-to-end demo (phrase model)
 examples/demo.mp3           audio rendered from the demo
 examples/turkish-march.factor   Mozart's Rondo alla Turca, full piece (event model)
@@ -1508,7 +1512,17 @@ Lean), and the Lean-checked subsets pass differential tests:
 6 forms cases (`rep`, `ternary`, `binary`, `variations`,
 `steps`) and 2 optimize cases (`expand-phrase`, `(distinct)`)
 all agree. With Stage 5, the roadmap in `LEAN-BRIDGE-DESIGN.md`
-is complete.
+was complete. Since then the bridge grew definition-time
+verification (`V:`/`V::`, declarations, `verify-factor-vocab`,
+dependency pull-in) and a wider pure-computation subset
+(structural recursion, tuples as structures, strings as
+`List Nat`). The forms vocabulary was split along the rest
+boundary: `music.forms` now holds the 8 words that do not touch
+rests and verifies as a whole (with its `music` dependency:
+13 laws proved, `law_totalDur_up` unproved, 15 differential
+cases passed); the 5 rest-touching words live in
+`music.forms.rest`, outside the Lean-checked subset because a
+rest's pitch `f` still cannot be typed in the `Note` model.
 
 ## Definition journal and continuous verification (`factor/journal`)
 
@@ -1593,6 +1607,7 @@ USING: tools.test vocabs.loader ;
 "/path/to/factor-music-words" add-vocab-root
 "music" test
 "music.forms" test
+"music.forms.rest" test
 "music.optimize" test
 "music.midi" test
 "music.musicxml" test
@@ -1613,6 +1628,11 @@ USING: tools.test vocabs.loader ;
 "music.notation.abc" test
 "music.notation.emit" test
 "factor.lean" test
+"factor.journal" test
+"factor.journal.verify" test
+"factor.journal.replay" test
+"factor.journal.gate" test
+"factor.journal.status" test
 
 # examples are standalone scripts
 factor examples/demo.factor
