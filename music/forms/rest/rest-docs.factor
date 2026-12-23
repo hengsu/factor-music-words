@@ -26,7 +26,7 @@ HELP: canon
 { canon rest-note rest-note? delay-by } related-words
 
 ARTICLE: "music.forms.rest" "Factor Music Words: rests, delayed entries and canon"
-"The " { $vocab-link "music.forms.rest" } " vocabulary holds the formatters that touch rests: a rest is a note whose pitch is " { $snippet "f" } ", which the Lean bridge's Note model cannot represent, so these words live apart from the verified " { $vocab-link "music.forms" } " vocabulary."
+"The " { $vocab-link "music.forms.rest" } " vocabulary holds the formatters that touch rests: a rest is a note whose pitch is " { $snippet "f" } ", which the Lean bridge's Note model represents as none (pitch : Option Rat), so this vocabulary carries its own bridge declarations and verifies as a whole, apart from " { $vocab-link "music.forms" } "."
 { $subsections canon rest-note rest-note? delay-by } ;
 
 ABOUT: "music.forms.rest"

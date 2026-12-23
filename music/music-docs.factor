@@ -8,8 +8,8 @@ HELP: note
 { $description "Builds a note from a pitch ratio and a duration. Pitches are just-intonation frequency ratios: 1 is the tonic, 9/8 a whole tone, 5/4 a just major third, 3/2 a perfect fifth, 2 an octave." } ;
 
 HELP: pitch
-{ $values { "note" "a note" } { "ratio" "the note's frequency ratio" } }
-{ $description "Extracts a note's pitch ratio." } ;
+{ $values { "note" "a note" } { "ratio/f" "the note's frequency ratio, or f for a rest" } }
+{ $description "Extracts a note's pitch ratio, or f if the note is a rest." } ;
 
 HELP: dur
 { $values { "note" "a note" } { "dur" "the note's duration in beats" } }

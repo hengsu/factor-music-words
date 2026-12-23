@@ -6,8 +6,10 @@
 ! combinators, not by listing raw events.
 !
 ! This vocabulary is the phrase model: a note is
-! { pitch-ratio duration-in-beats }, both exact rationals, and a
-! phrase is an array of notes. Pitches are frequency ratios
+! { pitch-ratio duration-in-beats }, exact rationals, and a
+! phrase is an array of notes. A rest's pitch is f (see
+! music.forms.rest); in the Lean model pitch is Option Rat,
+! none for a rest. Pitches are frequency ratios
 ! (just intonation), so no 12-tone grid is assumed: 1 is the tonic,
 ! 5/4 a just major third, 3/2 a perfect fifth, 2 an octave.
 USING: arrays combinators factor.lean.decl kernel locals math sequences ;
@@ -18,14 +20,15 @@ IN: music
 ! live here, so verify-factor-vocab "music" verifies it from
 ! the name alone.  LAWS:/CASES: are at the end of the file,
 ! after the definitions they mention.
-LEAN-TYPES: { { "ratio" "Rat" } { "dur" "Rat" } { "factor" "Rat" }
+LEAN-TYPES: { { "ratio" "Rat" } { "ratio/f" "Option Rat" }
+              { "dur" "Rat" } { "factor" "Rat" }
               { "base" "Rat" } { "note" "Note" } { "phrase" "Phrase" }
-              { "voices" "List Phrase" } { "freq" "Rat" }
-              { "freqs" "List Rat" } } ;
+              { "voices" "List Phrase" } { "freq" "Option Rat" }
+              { "freqs" "List (Option Rat)" } } ;
 
 ! --- notes ---
 : note ( ratio dur -- note ) 2array ;
-: pitch ( note -- ratio ) first ;
+: pitch ( note -- ratio/f ) first ;
 : dur ( note -- dur ) second ;
 
 :: transpose-note ( note ratio -- note' )
@@ -73,33 +76,34 @@ LAWS: {
      { "statement" "∀ (a b : Phrase), totalDur (seq a b) = totalDur a + totalDur b" }
      { "tactic" "intro a b\n  have h : ∀ (p : Phrase) (s : Rat), List.foldl (fun acc n => acc + dur n) s p = s + totalDur p := by\n    intro p s\n    induction p generalizing s with\n    | nil => simp [totalDur, Rat.add_zero]\n    | cons n ns ih =>\n        show List.foldl (fun acc n => acc + dur n) (s + dur n) ns = s + totalDur (n :: ns)\n        rw [ih]\n        show (s + dur n) + totalDur ns = s + List.foldl (fun acc n => acc + dur n) (0 + dur n) ns\n        rw [ih, Rat.zero_add, Rat.add_assoc]\n  show List.foldl (fun acc n => acc + dur n) 0 (a ++ b) = totalDur a + totalDur b\n  rw [List.foldl_append, h, h, Rat.zero_add]" } }
   H{ { "name" "law_totalDur_up" }
-     { "statement" "∀ (p : Phrase) (r : Rat), totalDur (up p r) = totalDur p" } }
+     { "statement" "∀ (p : Phrase) (r : Rat), totalDur (up p r) = totalDur p" }
+     { "tactic" "intro p r\n  have h : ∀ (q : Phrase) (t : Rat), List.foldl (fun acc n => acc + dur n) t q = t + totalDur q := by\n    intro q t\n    induction q generalizing t with\n    | nil => simp [totalDur, Rat.add_zero]\n    | cons n ns ih =>\n        show List.foldl (fun acc n => acc + dur n) (t + dur n) ns = t + totalDur (n :: ns)\n        rw [ih]\n        show (t + dur n) + totalDur ns = t + List.foldl (fun acc n => acc + dur n) (0 + dur n) ns\n        rw [ih, Rat.zero_add, Rat.add_assoc]\n  induction p with\n  | nil => rfl\n  | cons n ns ih =>\n      show totalDur (transposeNote n r :: up ns r) = totalDur (n :: ns)\n      show List.foldl (fun acc n => acc + dur n) (0 + dur (transposeNote n r)) (up ns r) = List.foldl (fun acc n => acc + dur n) (0 + dur n) ns\n      rw [h, h, ih]\n      rfl" } }
 } ;
 
 CASES: {
   H{ { "name" "totalDur" }
-     { "lean" "totalDur [⟨1, 1⟩, ⟨9/8, 1⟩, ⟨5/4, 1⟩, ⟨1, 1⟩]" }
+     { "lean" "totalDur [⟨some 1, 1⟩, ⟨some (9/8), 1⟩, ⟨some (5/4), 1⟩, ⟨some 1, 1⟩]" }
      { "factor" [ { { 1 1 } { 9/8 1 } { 5/4 1 } { 1 1 } } total-dur ] } }
   H{ { "name" "freqs" }
-     { "lean" "freqs [⟨1, 1⟩, ⟨9/8, 1⟩, ⟨5/4, 1⟩, ⟨1, 1⟩] 1" }
+     { "lean" "freqs [⟨some 1, 1⟩, ⟨some (9/8), 1⟩, ⟨some (5/4), 1⟩, ⟨some 1, 1⟩] 1" }
      { "factor" [ { { 1 1 } { 9/8 1 } { 5/4 1 } { 1 1 } } 1 freqs ] } }
   H{ { "name" "freqsUp" }
-     { "lean" "freqs (up [⟨1, 1⟩, ⟨9/8, 1⟩, ⟨5/4, 1⟩, ⟨1, 1⟩] (3/2)) 1" }
+     { "lean" "freqs (up [⟨some 1, 1⟩, ⟨some (9/8), 1⟩, ⟨some (5/4), 1⟩, ⟨some 1, 1⟩] (3/2)) 1" }
      { "factor" [ { { 1 1 } { 9/8 1 } { 5/4 1 } { 1 1 } } 3/2 up 1 freqs ] } }
   H{ { "name" "retroPitches" }
-     { "lean" "(retro [⟨1, 1⟩, ⟨9/8, 1⟩, ⟨5/4, 1⟩, ⟨1, 1⟩]).map pitch" }
+     { "lean" "(retro [⟨some 1, 1⟩, ⟨some (9/8), 1⟩, ⟨some (5/4), 1⟩, ⟨some 1, 1⟩]).map pitch" }
      { "factor" [ { { 1 1 } { 9/8 1 } { 5/4 1 } { 1 1 } } retro [ pitch ] map ] } }
   H{ { "name" "augmentTotal" }
-     { "lean" "totalDur (augment [⟨1, 1⟩, ⟨9/8, 1⟩, ⟨5/4, 1⟩, ⟨1, 1⟩] (3/2))" }
+     { "lean" "totalDur (augment [⟨some 1, 1⟩, ⟨some (9/8), 1⟩, ⟨some (5/4), 1⟩, ⟨some 1, 1⟩] (3/2))" }
      { "factor" [ { { 1 1 } { 9/8 1 } { 5/4 1 } { 1 1 } } 3/2 augment total-dur ] } }
   H{ { "name" "seqTotal" }
-     { "lean" "totalDur (seq [⟨1, 1⟩, ⟨9/8, 1⟩, ⟨5/4, 1⟩, ⟨1, 1⟩] [⟨1, 1⟩, ⟨9/8, 1⟩, ⟨5/4, 1⟩, ⟨1, 1⟩])" }
+     { "lean" "totalDur (seq [⟨some 1, 1⟩, ⟨some (9/8), 1⟩, ⟨some (5/4), 1⟩, ⟨some 1, 1⟩] [⟨some 1, 1⟩, ⟨some (9/8), 1⟩, ⟨some (5/4), 1⟩, ⟨some 1, 1⟩])" }
      { "factor" [ { { 1 1 } { 9/8 1 } { 5/4 1 } { 1 1 } } dup seq total-dur ] } }
   H{ { "name" "parTotals" }
-     { "lean" "(par [⟨1, 1⟩, ⟨9/8, 1⟩, ⟨5/4, 1⟩, ⟨1, 1⟩] [⟨1, 1⟩, ⟨9/8, 1⟩, ⟨5/4, 1⟩, ⟨1, 1⟩]).map totalDur" }
+     { "lean" "(par [⟨some 1, 1⟩, ⟨some (9/8), 1⟩, ⟨some (5/4), 1⟩, ⟨some 1, 1⟩] [⟨some 1, 1⟩, ⟨some (9/8), 1⟩, ⟨some (5/4), 1⟩, ⟨some 1, 1⟩]).map totalDur" }
      { "shape" "list" }
      { "factor" [ { { 1 1 } { 9/8 1 } { 5/4 1 } { 1 1 } } dup par [ total-dur ] map ] } }
   H{ { "name" "retroHead" }
-     { "lean" "(retro [⟨1, 1⟩, ⟨9/8, 1⟩, ⟨5/4, 1⟩, ⟨1, 1⟩]).head!" }
+     { "lean" "(retro [⟨some 1, 1⟩, ⟨some (9/8), 1⟩, ⟨some (5/4), 1⟩, ⟨some 1, 1⟩]).head!" }
      { "factor" [ { { 1 1 } { 9/8 1 } { 5/4 1 } { 1 1 } } retro first ] } }
 } ;

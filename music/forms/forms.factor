@@ -18,13 +18,13 @@
 ! Forms are built from the `music` vocabulary's phrases, so every
 ! formatter composes freely with seq / par / up / augment / retro.
 !
-! This vocabulary holds the formatters that stay inside the Lean
-! bridge's verified subset: the declarations, laws and differential
-! cases below are checked by verify-factor-vocab (see
-! docs/proof-companion/, chapter 7). The formatters that touch
-! rests -- rest-note, rest-note?, delay-by and canon, whose rest
-! pitch f has no place in the bridge's Note model -- live in
-! music.forms.rest.
+! The declarations, laws and differential cases below are
+! checked by verify-factor-vocab (see docs/proof-companion/,
+! chapter 7). The formatters that touch rests -- rest-note,
+! rest-note?, delay-by and canon -- live in music.forms.rest,
+! which carries its own declarations and verifies there now
+! that the Note model has pitch : Option Rat (ISSUES 15);
+! merging the two vocabularies again is possible but not done.
 USING: arrays combinators factor.lean.decl kernel locals math
     math.functions music sequences ;
 IN: music.forms
@@ -103,25 +103,25 @@ LAWS: {
 
 CASES: {
   H{ { "name" "rondoPitches" }
-     { "lean" "(rondo [⟨1, 2⟩] [[⟨9/8, 1⟩], [⟨5/4, 3⟩, ⟨3/2, 1⟩]]).map pitch" }
+     { "lean" "(rondo [⟨some 1, 2⟩] [[⟨some (9/8), 1⟩], [⟨some (5/4), 3⟩, ⟨some (3/2), 1⟩]]).map pitch" }
      { "factor" [ { { 1 2 } } { { { 9/8 1 } } { { 5/4 3 } { 3/2 1 } } } rondo [ pitch ] map ] } }
   H{ { "name" "ternaryDurs" }
-     { "lean" "(ternary [⟨1, 2⟩, ⟨9/8, 1⟩] [⟨5/4, 3⟩]).map dur" }
+     { "lean" "(ternary [⟨some 1, 2⟩, ⟨some (9/8), 1⟩] [⟨some (5/4), 3⟩]).map dur" }
      { "factor" [ { { 1 2 } { 9/8 1 } } { { 5/4 3 } } ternary [ dur ] map ] } }
   H{ { "name" "binaryPitches" }
-     { "lean" "(binary [⟨1, 2⟩] [⟨9/8, 1⟩, ⟨5/4, 1⟩]).map pitch" }
+     { "lean" "(binary [⟨some 1, 2⟩] [⟨some (9/8), 1⟩, ⟨some (5/4), 1⟩]).map pitch" }
      { "factor" [ { { 1 2 } } { { 9/8 1 } { 5/4 1 } } binary [ pitch ] map ] } }
   H{ { "name" "repTotal" }
-     { "lean" "totalDur (rep [⟨1, 2⟩, ⟨9/8, 1⟩] 3)" }
+     { "lean" "totalDur (rep [⟨some 1, 2⟩, ⟨some (9/8), 1⟩] 3)" }
      { "factor" [ { { 1 2 } { 9/8 1 } } 3 rep total-dur ] } }
   H{ { "name" "variationsPitches" }
-     { "lean" "(variations [⟨1, 2⟩, ⟨5/4, 1⟩] [retro, fun p => up p 2]).map pitch" }
+     { "lean" "(variations [⟨some 1, 2⟩, ⟨some (5/4), 1⟩] [retro, fun p => up p 2]).map pitch" }
      { "factor" [ { { 1 2 } { 5/4 1 } } { [ retro ] [ 2 up ] } variations [ pitch ] map ] } }
   H{ { "name" "ostinatoTotals" }
-     { "lean" "(ostinato [⟨1, 2⟩] [⟨1, 5⟩, ⟨9/8, 1⟩]).map totalDur" }
+     { "lean" "(ostinato [⟨some 1, 2⟩] [⟨some 1, 5⟩, ⟨some (9/8), 1⟩]).map totalDur" }
      { "shape" "list" }
      { "factor" [ { { 1 2 } } { { 1 5 } { 9/8 1 } } ostinato [ total-dur ] map ] } }
   H{ { "name" "stepsPitches" }
-     { "lean" "(steps [⟨1, 2⟩, ⟨5/4, 1⟩] (3/2) 3).map pitch" }
+     { "lean" "(steps [⟨some 1, 2⟩, ⟨some (5/4), 1⟩] (3/2) 3).map pitch" }
      { "factor" [ { { 1 2 } { 5/4 1 } } 3/2 3 steps [ pitch ] map ] } }
 } ;
