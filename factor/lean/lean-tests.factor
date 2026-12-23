@@ -13,10 +13,11 @@ IN: factor.lean.tests
     factor-file>lean (strip-bridge-prelude) ;
 
 : music-types ( -- types )
-    { { "ratio" "Rat" } { "dur" "Rat" } { "factor" "Rat" }
+    { { "ratio" "Rat" } { "ratio/f" "Option Rat" }
+      { "dur" "Rat" } { "factor" "Rat" }
       { "base" "Rat" } { "note" "Note" } { "phrase" "Phrase" }
-      { "voices" "List Phrase" } { "freq" "Rat" }
-      { "freqs" "List Rat" } } ;
+      { "voices" "List Phrase" } { "freq" "Option Rat" }
+      { "freqs" "List (Option Rat)" } } ;
 
 ! Single definitions: reverse and append need no other project words.
 [ "def retro (phrase : Phrase) : Phrase := List.reverse phrase" ]
@@ -36,7 +37,7 @@ unit-test
 
 ! The whole music vocabulary, translated in file order so that later
 ! words can use the ones already translated.
-[ "def note (ratio : Rat) (dur : Rat) : Note := ⟨ ratio, dur ⟩\n\ndef pitch (note : Note) : Rat := Note.pitch note\n\ndef dur (note : Note) : Rat := Note.dur note\n\ndef transposeNote (note : Note) (ratio : Rat) : Note := ⟨ (pitch note * ratio), dur note ⟩\n\ndef stretchNote (note : Note) (factor : Rat) : Note := ⟨ pitch note, (dur note * factor) ⟩\n\ndef seq (phrase1 : Phrase) (phrase2 : Phrase) : Phrase := (phrase1 ++ phrase2)\n\ndef par (phrase1 : Phrase) (phrase2 : Phrase) : List Phrase := [ phrase1, phrase2 ]\n\ndef up (phrase : Phrase) (ratio : Rat) : Phrase := List.map (fun n => transposeNote n ratio) phrase\n\ndef augment (phrase : Phrase) (factor : Rat) : Phrase := List.map (fun n => stretchNote n factor) phrase\n\ndef retro (phrase : Phrase) : Phrase := List.reverse phrase\n\ndef freqOf (note : Note) (base : Rat) : Rat := (pitch note * base)\n\ndef totalDur (phrase : Phrase) : Rat := List.foldl (fun acc n => (acc + dur n)) 0 phrase\n\ndef freqs (phrase : Phrase) (base : Rat) : List Rat := List.map (fun n => freqOf n base) phrase" ]
+[ "def note (ratio : Rat) (dur : Rat) : Note := ⟨ some ratio, dur ⟩\n\ndef pitch (note : Note) : Option Rat := Note.pitch note\n\ndef dur (note : Note) : Rat := Note.dur note\n\ndef transposeNote (note : Note) (ratio : Rat) : Note := ⟨ Option.map (fun x => (x * ratio)) (pitch note), dur note ⟩\n\ndef stretchNote (note : Note) (factor : Rat) : Note := ⟨ pitch note, (dur note * factor) ⟩\n\ndef seq (phrase1 : Phrase) (phrase2 : Phrase) : Phrase := (phrase1 ++ phrase2)\n\ndef par (phrase1 : Phrase) (phrase2 : Phrase) : List Phrase := [ phrase1, phrase2 ]\n\ndef up (phrase : Phrase) (ratio : Rat) : Phrase := List.map (fun n => transposeNote n ratio) phrase\n\ndef augment (phrase : Phrase) (factor : Rat) : Phrase := List.map (fun n => stretchNote n factor) phrase\n\ndef retro (phrase : Phrase) : Phrase := List.reverse phrase\n\ndef freqOf (note : Note) (base : Rat) : Option Rat := Option.map (fun x => (x * base)) (pitch note)\n\ndef totalDur (phrase : Phrase) : Rat := List.foldl (fun acc n => (acc + dur n)) 0 phrase\n\ndef freqs (phrase : Phrase) (base : Rat) : List (Option Rat) := List.map (fun n => freqOf n base) phrase" ]
 [ "music/music.factor" music-types factor-file>lean-defs ]
 unit-test
 
@@ -130,6 +131,91 @@ unit-test
   { "kernel" "combinators" "math" } factor>lean-defs ]
 unit-test
 
+! Tri family, bi*, literal spread, 2dip/3dip: paired
+! branches in order, distinct coefficients so a permuted
+! branch order would show.  Laws and asymmetric cases for
+! all seven live in factor.lean.demo-combinators.
+[ "def triTest (x : Rat) : Rat := ((x + 1) + ((x * 2) + (x * 3)))" ]
+[ ": tri-test ( x -- y ) [ 1 + ] [ 2 * ] [ 3 * ] tri + + ;"
+  { { "x" "Rat" } { "y" "Rat" } }
+  { "combinators" "math" } factor>lean-defs ]
+unit-test
+
+[ "def triStarTest (x : Rat) (y : Rat) (z : Rat) : Rat := ((x * 2) + ((y * 3) + (z * 5)))" ]
+[ ": tri-star-test ( x y z -- w ) [ 2 * ] [ 3 * ] [ 5 * ] tri* + + ;"
+  { { "x" "Rat" } { "y" "Rat" } { "z" "Rat" } { "w" "Rat" } }
+  { "combinators" "math" } factor>lean-defs ]
+unit-test
+
+[ "def triAtTest (x : Rat) (y : Rat) (z : Rat) : Rat := ((x + 10) + ((y + 10) + (z + 10)))" ]
+[ ": tri-at-test ( x y z -- w ) [ 10 + ] tri@ + + ;"
+  { { "x" "Rat" } { "y" "Rat" } { "z" "Rat" } { "w" "Rat" } }
+  { "combinators" "math" } factor>lean-defs ]
+unit-test
+
+[ "def biStarTest (x : Rat) (y : Rat) : Rat := ((x * 2) + (y * 3))" ]
+[ ": bi-star-test ( x y -- z ) [ 2 * ] [ 3 * ] bi* + ;"
+  { { "x" "Rat" } { "y" "Rat" } { "z" "Rat" } }
+  { "combinators" "math" } factor>lean-defs ]
+unit-test
+
+[ "def spreadTest (x : Rat) (y : Rat) : Rat := ((x * 2) + (y * 3))" ]
+[ ": spread-test ( x y -- z ) { [ 2 * ] [ 3 * ] } spread + ;"
+  { { "x" "Rat" } { "y" "Rat" } { "z" "Rat" } }
+  { "combinators" "math" } factor>lean-defs ]
+unit-test
+
+[ "def dip2Test (x : Rat) (y : Rat) (z : Rat) : Rat := ((x * 2) + ((y * 3) + z))" ]
+[ ": dip2-test ( x y z -- w ) [ 2 * ] 2dip [ 3 * ] dip + + ;"
+  { { "x" "Rat" } { "y" "Rat" } { "z" "Rat" } { "w" "Rat" } }
+  { "combinators" "math" } factor>lean-defs ]
+unit-test
+
+[ "def dip3Test (x : Rat) (y : Rat) (z : Rat) (w : Rat) : Rat := ((x * 2) + ((y * 3) + ((z * 5) + w)))" ]
+[ ": dip3-test ( x y z w -- v ) [ 2 * ] 3dip [ 3 * ] 2dip [ 5 * ] dip + + + ;"
+  { { "x" "Rat" } { "y" "Rat" } { "z" "Rat" } { "w" "Rat" }
+    { "v" "Rat" } }
+  { "combinators" "math" } factor>lean-defs ]
+unit-test
+
+! Variable quotations are reported by name, not crashed on
+! (previously bi/cleave with a variable quotation died with
+! a bounds/no-method error inside the translator).
+[ t ]
+[ [ ":: var-tri ( x q -- y ) x [ 1 + ] q [ 3 * ] tri + + ;"
+    { { "x" "Rat" } { "q" "Rat → Rat" } { "y" "Rat" } }
+    { "combinators" "locals" "math" } factor>lean-defs ]
+  [ ] recover
+  "untranslatable: tri with a non-literal quotation" head? ]
+unit-test
+
+[ t ]
+[ [ ":: var-spread ( x y qs -- z ) x y qs spread + ;"
+    { { "x" "Rat" } { "y" "Rat" }
+      { "qs" "List (Rat → Rat)" } { "z" "Rat" } }
+    { "combinators" "locals" "math" } factor>lean-defs ]
+  [ ] recover
+  "untranslatable: spread with a non-literal quotation array"
+  head? ]
+unit-test
+
+[ t ]
+[ [ ":: var-bi ( x q -- y ) x [ 1 + ] q bi + ;"
+    { { "x" "Rat" } { "q" "Rat → Rat" } { "y" "Rat" } }
+    { "combinators" "locals" "math" } factor>lean-defs ]
+  [ ] recover
+  "untranslatable: bi with a non-literal quotation" head? ]
+unit-test
+
+[ t ]
+[ [ ":: var-2dip ( x y z q -- w ) x y z q 2dip + + ;"
+    { { "x" "Rat" } { "y" "Rat" } { "z" "Rat" }
+      { "q" "Rat → Rat" } { "w" "Rat" } }
+    { "combinators" "locals" "math" } factor>lean-defs ]
+  [ ] recover
+  "untranslatable: 2dip with a non-literal quotation" head? ]
+unit-test
+
 ! ---------- Stage 2: filter and more sequence words ----------
 [ "def positives (xs : List Rat) : List Rat := List.filter (fun x => decide ((x > 0))) xs" ]
 [ ": positives ( xs -- ys ) [ 0 > ] filter ;"
@@ -153,7 +239,7 @@ unit-test
   { { "phrase" "Phrase" } } { "sequences" } factor>lean-defs ]
 unit-test
 
-[ "def secondNote (phrase : Phrase) : Note := List.getD phrase 1 ⟨1, 1⟩" ]
+[ "def secondNote (phrase : Phrase) : Note := List.getD phrase 1 ⟨some 1, 1⟩" ]
 [ ": second-note ( phrase -- note ) 1 swap nth ;"
   { { "phrase" "Phrase" } { "note" "Note" } }
   { "kernel" "sequences" } factor>lean-defs ]
@@ -233,6 +319,14 @@ unit-test
 
 [ "[⟨1, 1⟩, ⟨9/8, 1⟩]" ]
 [ { { 1 1 } { 9/8 1 } } (value>string) ]
+unit-test
+
+! A rest note { f dur } renders as a pair, matching the Lean
+! structure { pitch := none, dur := _ } canonical form.
+[ "⟨false, 2⟩" ] [ { f 2 } (value>string) ] unit-test
+
+[ "⟨false, 2⟩" ]
+[ "{ pitch := none, dur := 2 }" (normalize-lean) ]
 unit-test
 
 [ "[3/2, 27/16, 15/8, 3/2]" ]
@@ -356,6 +450,44 @@ unit-test
   { H{ { "name" "small" } } H{ { "name" "big" } } } (lean-values) ]
 unit-test
 
+! Exception-case isolation (ISSUES 7): a throwing Factor
+! quotation fails its own case with the exception recorded,
+! a missing Lean value fails its own case likewise, and a
+! plain value mismatch carries no error.  The neighbouring
+! case is unaffected in each pairing.
+[ { t f } ]
+[ "(\"ok\", 6)\n(\"boom\", 8)"
+  H{ { "name" "ok" } { "factor" [ 3 dup + ] } } (diff-detail)
+  dup "match" of swap "error" of 2array ]
+unit-test
+
+[ { f t } ]
+[ "(\"ok\", 6)\n(\"boom\", 8)"
+  H{ { "name" "boom" } { "factor" [ "kaboom" throw ] } }
+  (diff-detail)
+  dup "match" of swap "error" of
+  "factor exception: kaboom" = 2array ]
+unit-test
+
+[ t ]
+[ "(\"div\", 0)"
+  H{ { "name" "div" } { "factor" [ 1 0 / ] } } (diff-detail)
+  dup "match" of not
+  swap "error" of "division-by-zero" subseq-of? and ]
+unit-test
+
+[ { f "lean exception: no Lean output for diff case: ghost" } ]
+[ "(\"ok\", 6)"
+  H{ { "name" "ghost" } { "factor" [ 6 ] } } (diff-detail)
+  dup "match" of swap "error" of 2array ]
+unit-test
+
+[ { f f } ]
+[ "(\"wrong\", 10)"
+  H{ { "name" "wrong" } { "factor" [ 99 ] } } (diff-detail)
+  dup "match" of swap "error" of 2array ]
+unit-test
+
 ! ---------- Stage 7a: sequence / assoc / numeric ----------
 [ "def sortedRats (xs : List Rat) : List Rat := List.mergeSort xs (fun a b => decide ((a ≤ b)))" ]
 [ ": sorted-rats ( xs -- ys ) sort ;"
@@ -454,10 +586,90 @@ unit-test
   swap "def chunk" subseq-of? and ]
 unit-test
 
-! Deliberately untranslated words are reported with a reason.
+! A write to a caller-shared input is reported with the
+! aliasing reason (restricted functional update, ISSUES 10/11;
+! the fresh-target form translates, below).
 [ ":: bad ( xs -- ys ) 9 0 xs set-nth xs ;"
   { { "xs" "List Rat" } { "ys" "List Rat" } }
   { "sequences" "locals" } factor>lean-defs ] must-fail
+
+
+! Mutation, restricted functional update (ISSUES 10/11):
+! a write to a freshly constructed value versions every live
+! alias (stack dup, bound local, conditional branch,
+! container) and renders as List.set / { t with x := v }.
+[ "def pokeFresh (xs : List Rat) : List Rat := List.set xs 0 99" ]
+[ ":: poke-fresh ( xs -- ys ) xs clone dup 99 0 rot set-nth ;"
+  { { "xs" "List Rat" } { "ys" "List Rat" } }
+  { "kernel" "locals" "sequences" } factor>lean-defs ]
+unit-test
+
+[ "def maybePoke (xs : List Rat) (flag : Bool) : List Rat := (if flag then List.set xs 0 99 else xs)" ]
+[ ":: maybe-poke ( xs flag -- ys ) xs clone :> ys flag [ 99 0 ys set-nth ] when ys ;"
+  { { "xs" "List Rat" } { "ys" "List Rat" } { "flag" "Bool" } }
+  { "combinators" "kernel" "locals" "sequences" }
+  factor>lean-defs ]
+unit-test
+
+[ "structure Point where\n  x : Int\n  y : Int\nderiving Repr, DecidableEq, BEq\ninstance : Inhabited Point := ⟨⟨0, 0⟩⟩\n\ndef moveX (p : Point) (v : Int) : Point := ({ p with x := v })" ]
+[ "TUPLE: point { x integer } { y integer } ;\n:: move-x ( p v -- q ) p clone v >>x ;"
+  { { "p" "point" } { "q" "point" } { "v" "Int" } }
+  { "accessors" "kernel" "locals" } factor>lean-defs ]
+unit-test
+
+! The boundary: a write the caller could observe is reported
+! with the aliasing reason, never silently functionalised.
+! (Input set-nth is the must-fail above; here the setter, a
+! literal -- shared across calls, measured -- a lambda
+! quotation, a paired-branch quotation, and a target that
+! escaped into a call result of the same type.)
+[ t ]
+[ [ "TUPLE: point { x integer } { y integer } ;\n:: bad-set ( p v -- q ) p v >>x ;"
+    { { "p" "point" } { "q" "point" } { "v" "Int" } }
+    { "accessors" "kernel" "locals" } factor>lean-defs ]
+  [ ] recover "not freshly constructed" subseq-of? ]
+unit-test
+
+[ t ]
+[ [ ": bad-lit ( -- ys ) { 1 2 } dup 99 0 rot set-nth ;"
+    { { "ys" "List Rat" } }
+    { "kernel" "sequences" } factor>lean-defs ]
+  [ ] recover "not freshly constructed" subseq-of? ]
+unit-test
+
+[ t ]
+[ [ ":: bad-map ( xs -- ys ) xs clone :> ys xs [ drop 99 0 ys set-nth 1 ] map drop ys ;"
+    { { "xs" "List Rat" } { "ys" "List Rat" } }
+    { "kernel" "locals" "sequences" } factor>lean-defs ]
+  [ ] recover "becomes a lambda" subseq-of? ]
+unit-test
+
+[ t ]
+[ [ ":: bad-bi ( xs -- n ) xs clone [ dup 99 0 rot set-nth length ] [ length ] bi + ;"
+    { { "xs" "List Rat" } { "n" "Nat" } }
+    { "combinators" "kernel" "locals" "math" "sequences" }
+    factor>lean-defs ]
+  [ ] recover "re-enter with the same object" subseq-of? ]
+unit-test
+
+[ t ]
+[ [ ":: bad-esc ( xs -- ys ) xs clone dup [ 1 + ] map swap dup 99 0 rot set-nth drop ;"
+    { { "xs" "List Rat" } { "ys" "List Rat" } }
+    { "kernel" "locals" "math" "sequences" } factor>lean-defs ]
+  [ ] recover "has escaped" subseq-of? ]
+unit-test
+
+! Why the boundary is there, as a differential fact: in
+! Factor the caller's alias observes poke's write (both
+! copies come back poked), so a functional update of poke
+! would diverge at exactly this composition; the bridge
+! reports poke unsupported instead (demo-unsupported tests
+! below), while poke-fresh above clones first and verifies.
+[ { { 99 2 } { 99 2 } } ]
+[ "factor.lean.demo-unsupported" require
+  { 1 2 } dup "poke" "factor.lean.demo-unsupported"
+  lookup-word execute 2array ]
+unit-test
 
 ! Ordering symbols: <=> and +lt+/+eq+/+gt+ model as Lean
 ! Ordering over the same comparator table as sort;
@@ -528,6 +740,86 @@ unit-test
 [ ": bad6 ( o p -- ? ) < ;"
   { { "o" "Ordering" } { "p" "Ordering" } { "?" "Bool" } }
   { "math" } factor>lean-defs ] must-fail
+
+! ---------- Multiple output slots (ISSUES 9) ----------
+! Two or more outputs return a right-nested pair; callers
+! push the projections back.  One output is unchanged.
+[ "def qr (a : Int) (b : Int) : Int × Int := ⟨ Int.tdiv a b, Int.tmod a b ⟩" ]
+[ ": qr ( a b -- q r ) /mod ;"
+  { { "a" "Int" } { "b" "Int" } { "q" "Int" } { "r" "Int" } }
+  { "math" } factor>lean-defs ] unit-test
+
+[ "def qr (a : Int) (b : Int) : Int × Int := ⟨ Int.tdiv a b, Int.tmod a b ⟩\n\ndef qrSum (a : Int) (b : Int) : Int := (Prod.fst (qr a b) + Prod.snd (qr a b))" ]
+[ ": qr ( a b -- q r ) /mod ;\n: qr-sum ( a b -- s ) qr + ;"
+  { { "a" "Int" } { "b" "Int" } { "q" "Int" } { "r" "Int" }
+    { "s" "Int" } }
+  { "kernel" "math" "factor.lean.demo-two-output" }
+  factor>lean-defs ] unit-test
+
+! Three outputs nest to the right.
+[ "def triple (w : Rat) : Rat × Rat × Rat := ⟨ w, ⟨ w, w ⟩ ⟩" ]
+[ ": triple ( w -- x y z ) dup dup ;"
+  { { "w" "Rat" } { "x" "Rat" } { "y" "Rat" } { "z" "Rat" } }
+  { "kernel" } factor>lean-defs ] unit-test
+
+! A pair-typed component is parenthesised in the return type.
+[ "def pairAndFlag (x : Rat) : (Rat × Rat) × Bool := ⟨ ⟨ x, x ⟩, true ⟩" ]
+[ ": pair-and-flag ( x -- p flag ) dup 2array t ;"
+  { { "x" "Rat" } { "p" "Rat × Rat" } { "flag" "Bool" } }
+  { "kernel" "arrays" } factor>lean-defs ] unit-test
+
+! prefix ( seq elt -- newseq ) is elt :: seq.
+[ "def pre (xs : List Rat) (x : Rat) : List Rat := (x :: xs)" ]
+[ ": pre ( xs x -- ys ) prefix ;"
+  { { "xs" "List Rat" } { "x" "Rat" } { "ys" "List Rat" } }
+  { "sequences" } factor>lean-defs ] unit-test
+
+! Mid-body :> bindings substitute the bound expression at
+! each reference, including inside quotations.
+[ "def bindTest (x : Rat) : Rat := ((x + 1) * (x + 1))" ]
+[ ":: bind-test ( x -- y ) x 1 + :> t t t * ;"
+  { { "x" "Rat" } { "y" "Rat" } }
+  { "kernel" "locals" "math" } factor>lean-defs ] unit-test
+
+! Zero outputs and a body leaving the wrong count are
+! reported, not translated.
+[ ": emit ( x -- ) drop ;"
+  { { "x" "Rat" } } { "kernel" } factor>lean-defs ] must-fail
+
+[ ": bad-count ( x -- y z ) dup + ;"
+  { { "x" "Rat" } { "y" "Rat" } { "z" "Rat" } }
+  { "kernel" "math" } factor>lean-defs ] must-fail
+
+! A pair value prints flattened in the #eval tuple; the
+! extracted comma sequence recombines as the nested pair.
+[ "⟨3, 2⟩" ] [ "3, 2" (normalize-lean) ] unit-test
+[ "[[1, 2], [3]]" ] [ "[1, 2], [3]" (normalize-lean) ] unit-test
+[ "[5, ⟨5, 5⟩]" ] [ "5, 5, 5" (normalize-lean) ] unit-test
+
+! The real music.optimize factor-phrase (with its helpers,
+! extracted from the file; expand-phrase is excluded because
+! it reuses the slot name indices for List Nat where
+! factor-phrase's indices model as List (Option Nat), index
+! giving f on a miss) translates with the pair return type.
+:: (optimize-factor-phrase-defs) ( -- text )
+    "music/optimize/optimize.factor" utf8 file-contents
+    (split-definitions)
+    [ (parse-header-pair) first
+      { "segments" "(adjoin-distinct)" "(distinct)"
+        "factor-phrase" } member? ] filter "\n" join ;
+
+[ t ]
+[ (optimize-factor-phrase-defs)
+  { { "phrase" "Phrase" } { "n" "Nat" }
+    { "segs" "List Phrase" } { "acc" "List Phrase" }
+    { "elt" "Phrase" } { "seq" "List Phrase" }
+    { "table" "List Phrase" }
+    { "indices" "List (Option Nat)" } }
+  { "grouping" "kernel" "locals" "math" "sequences"
+    "music.optimize" }
+  factor>lean-defs
+  "def factorPhrase (phrase : Phrase) (n : Nat) : List Phrase × List (Option Nat)"
+  subseq-of? ] unit-test
 
 ! ---------- Stage 7b: structural recursion ----------
 ! List recursion, :: form: branch on empty?, call on rest.
@@ -680,21 +972,21 @@ unit-test
 ! Construction and projection; the tuple name is usable as a
 ! type in the environment, and an environment entry agreeing
 ! with the annotation is accepted.
-[ "structure Point where\n  x : Int\n  y : Int\nderiving Repr, DecidableEq, BEq\n\ndef makePoint (x : Int) (y : Int) : Point := ⟨ x, y ⟩\n\ndef getX (p : Point) : Int := Point.x p" ]
+[ "structure Point where\n  x : Int\n  y : Int\nderiving Repr, DecidableEq, BEq\ninstance : Inhabited Point := ⟨⟨0, 0⟩⟩\n\ndef makePoint (x : Int) (y : Int) : Point := ⟨ x, y ⟩\n\ndef getX (p : Point) : Int := Point.x p" ]
 [ "TUPLE: point { x integer } { y integer } ;\n: make-point ( x y -- p ) point boa ;\n: get-x ( p -- x ) x>> ;"
   { { "x" "Int" } { "y" "Int" } { "p" "point" } { "point.x" "Int" } }
   { "kernel" "accessors" } factor>lean-defs ] unit-test
 
 ! Nested tuples, declared in dependency-reverse order: the
 ! structures come out in dependency order regardless.
-[ "structure Point where\n  x : Int\n  y : Int\nderiving Repr, DecidableEq, BEq\n\nstructure Seg where\n  a : Point\n  b : Point\nderiving Repr, DecidableEq, BEq\n\ndef segX (s : Seg) : Int := Point.x (Seg.a s)\n\ndef makeSeg (p : Point) (q : Point) : Seg := ⟨ p, q ⟩\n\ndef originSeg : Seg := ⟨ ⟨ 0, 0 ⟩, ⟨ 0, 0 ⟩ ⟩" ]
+[ "structure Point where\n  x : Int\n  y : Int\nderiving Repr, DecidableEq, BEq\ninstance : Inhabited Point := ⟨⟨0, 0⟩⟩\n\nstructure Seg where\n  a : Point\n  b : Point\nderiving Repr, DecidableEq, BEq\ninstance : Inhabited Seg := ⟨⟨⟨0, 0⟩, ⟨0, 0⟩⟩⟩\n\ndef segX (s : Seg) : Int := Point.x (Seg.a s)\n\ndef makeSeg (p : Point) (q : Point) : Seg := ⟨ p, q ⟩\n\ndef originSeg : Seg := ⟨ ⟨ 0, 0 ⟩, ⟨ 0, 0 ⟩ ⟩" ]
 [ "TUPLE: seg { a point } { b point } ;\nTUPLE: point { x integer } { y integer } ;\n:: seg-x ( s -- x ) s a>> x>> ;\n:: make-seg ( p q -- s ) p q seg boa ;\n: origin-seg ( -- s ) seg new ;"
   { { "s" "seg" } { "x" "Int" } { "p" "point" } { "q" "point" } }
   { "kernel" "accessors" "locals" } factor>lean-defs ] unit-test
 
 ! Predicates fold on the operand type; an Option operand gives
 ! Option.isSome (the f-or-tuple model).
-[ "structure Point where\n  x : Int\n  y : Int\nderiving Repr, DecidableEq, BEq\n\ndef isPoint (p : Point) : Bool := true\n\ndef isNum (n : Rat) : Bool := false\n\ndef hasPoint (op : Option Point) : Bool := Option.isSome op" ]
+[ "structure Point where\n  x : Int\n  y : Int\nderiving Repr, DecidableEq, BEq\ninstance : Inhabited Point := ⟨⟨0, 0⟩⟩\n\ndef isPoint (p : Point) : Bool := true\n\ndef isNum (n : Rat) : Bool := false\n\ndef hasPoint (op : Option Point) : Bool := Option.isSome op" ]
 [ "TUPLE: point { x integer } { y integer } ;\n: is-point ( p -- flag ) point? ;\n: is-num ( n -- flag ) point? ;\n: has-point ( op -- flag ) point? ;"
   { { "p" "point" } { "flag" "Bool" } { "n" "Rat" }
     { "op" "Option point" } }
@@ -702,29 +994,29 @@ unit-test
 
 ! C: is the <name> constructor (all slots, like boa); new uses
 ! the measured typed-slot defaults and initial: values.
-[ "structure Point where\n  x : Int\n  y : Int\n  label : List Nat\nderiving Repr, DecidableEq, BEq\n\ndef origin : Point := ⟨ 0, 7, (str \"\") ⟩\n\ndef mk (x : Int) (y : Int) (label : List Nat) : Point := ⟨ x, y, label ⟩" ]
+[ "structure Point where\n  x : Int\n  y : Int\n  label : List Nat\nderiving Repr, DecidableEq, BEq\ninstance : Inhabited Point := ⟨⟨0, 0, []⟩⟩\n\ndef origin : Point := ⟨ 0, 7, (str \"\") ⟩\n\ndef mk (x : Int) (y : Int) (label : List Nat) : Point := ⟨ x, y, label ⟩" ]
 [ "TUPLE: point { x integer } { y integer initial: 7 } { label string } ;\nC: <point> point\n: origin ( -- p ) point new ;\n: mk ( x y label -- p ) <point> ;"
   { { "p" "point" } { "x" "Int" } { "y" "Int" } { "label" "String" } }
   { "kernel" "accessors" } factor>lean-defs ] unit-test
 
-[ "structure Cfg where\n  name : List Nat\n  on : Bool\n  items : List Rat\nderiving Repr, DecidableEq, BEq\n\ndef defaultCfg : Cfg := ⟨ (str \"hi\"), true, [] ⟩" ]
+[ "structure Cfg where\n  name : List Nat\n  on : Bool\n  items : List Rat\nderiving Repr, DecidableEq, BEq\ninstance : Inhabited Cfg := ⟨⟨[], false, []⟩⟩\n\ndef defaultCfg : Cfg := ⟨ (str \"hi\"), true, [] ⟩" ]
 [ "TUPLE: cfg { name string initial: \"hi\" } { on boolean initial: t } { items array initial: { } } ;\n: default-cfg ( -- c ) cfg new ;"
   { { "c" "cfg" } { "cfg.items" "List Rat" } }
   { "kernel" "accessors" } factor>lean-defs ] unit-test
 
 ! array/sequence annotations are completed by the environment;
 ! object is completed the same way.
-[ "structure Bag where\n  items : List Rat\nderiving Repr, DecidableEq, BEq\n\ndef getItems (b : Bag) : List Rat := Bag.items b\n\ndef makeBag (items : List Rat) : Bag := ⟨ items ⟩" ]
+[ "structure Bag where\n  items : List Rat\nderiving Repr, DecidableEq, BEq\ninstance : Inhabited Bag := ⟨⟨[]⟩⟩\n\ndef getItems (b : Bag) : List Rat := Bag.items b\n\ndef makeBag (items : List Rat) : Bag := ⟨ items ⟩" ]
 [ "TUPLE: bag { items array } ;\n: get-items ( b -- items ) items>> ;\n: make-bag ( items -- b ) bag boa ;"
   { { "b" "bag" } { "items" "List Rat" } { "bag.items" "List Rat" } }
   { "kernel" "accessors" } factor>lean-defs ] unit-test
 
-[ "structure Holder where\n  body : List Nat\nderiving Repr, DecidableEq, BEq\n\ndef getBody (h : Holder) : List Nat := Holder.body h\n\ndef emptyHolder : Holder := ⟨ (str \"\") ⟩" ]
+[ "structure Holder where\n  body : List Nat\nderiving Repr, DecidableEq, BEq\ninstance : Inhabited Holder := ⟨⟨[]⟩⟩\n\ndef getBody (h : Holder) : List Nat := Holder.body h\n\ndef emptyHolder : Holder := ⟨ (str \"\") ⟩" ]
 [ "TUPLE: holder { body sequence } ;\n: get-body ( h -- body ) body>> ;\n: empty-holder ( -- h ) holder new ;"
   { { "h" "holder" } { "body" "String" } { "holder.body" "String" } }
   { "kernel" "accessors" } factor>lean-defs ] unit-test
 
-[ "structure Box where\n  value : Rat\nderiving Repr, DecidableEq, BEq\n\ndef getValue (b : Box) : Rat := Box.value b" ]
+[ "structure Box where\n  value : Rat\nderiving Repr, DecidableEq, BEq\ninstance : Inhabited Box := ⟨⟨0⟩⟩\n\ndef getValue (b : Box) : Rat := Box.value b" ]
 [ "TUPLE: box { value object } ;\n: get-value ( b -- value ) value>> ;"
   { { "b" "box" } { "value" "Rat" } { "box.value" "Rat" } }
   { "kernel" "accessors" } factor>lean-defs ] unit-test
@@ -732,14 +1024,14 @@ unit-test
 ! Untyped slots take their type from "tuple.slot" environment
 ! entries, which disambiguate a slot name shared by two tuples;
 ! readers dispatch on the operand type.
-[ "structure Point where\n  x : Int\nderiving Repr, DecidableEq, BEq\n\nstructure Label where\n  x : List Nat\nderiving Repr, DecidableEq, BEq\n\ndef pointX (p : Point) : Int := Point.x p\n\ndef labelX (l : Label) : List Nat := Label.x l" ]
+[ "structure Point where\n  x : Int\nderiving Repr, DecidableEq, BEq\ninstance : Inhabited Point := ⟨⟨0⟩⟩\n\nstructure Label where\n  x : List Nat\nderiving Repr, DecidableEq, BEq\ninstance : Inhabited Label := ⟨⟨[]⟩⟩\n\ndef pointX (p : Point) : Int := Point.x p\n\ndef labelX (l : Label) : List Nat := Label.x l" ]
 [ "TUPLE: point x ;\nTUPLE: label x ;\n: point-x ( p -- x ) x>> ;\n: label-x ( l -- s ) x>> ;"
   { { "p" "point" } { "x" "Int" } { "l" "label" } { "s" "String" }
     { "point.x" "Int" } { "label.x" "String" } }
   { "kernel" "accessors" } factor>lean-defs ] unit-test
 
 ! An Option slot models f-or-value: boa wraps, f becomes none.
-[ "structure Point where\n  x : Int\n  y : Int\nderiving Repr, DecidableEq, BEq\n\nstructure Holder where\n  maybe : Option Point\nderiving Repr, DecidableEq, BEq\n\ndef wrap (p : Point) : Holder := ⟨ some p ⟩\n\ndef emptyHolder : Holder := ⟨ none ⟩" ]
+[ "structure Point where\n  x : Int\n  y : Int\nderiving Repr, DecidableEq, BEq\ninstance : Inhabited Point := ⟨⟨0, 0⟩⟩\n\nstructure Holder where\n  maybe : Option Point\nderiving Repr, DecidableEq, BEq\ninstance : Inhabited Holder := ⟨⟨none⟩⟩\n\ndef wrap (p : Point) : Holder := ⟨ some p ⟩\n\ndef emptyHolder : Holder := ⟨ none ⟩" ]
 [ "TUPLE: point { x integer } { y integer } ;\nTUPLE: holder maybe ;\n: wrap ( p -- h ) holder boa ;\n: empty-holder ( -- h ) f holder boa ;"
   { { "h" "holder" } { "p" "point" }
     { "holder.maybe" "Option point" } }
@@ -747,38 +1039,38 @@ unit-test
 
 ! Tuples in lists: map with a reader, member? (BEq), equality
 ! filter (DecidableEq), sort-by a reader key.
-[ "structure Point where\n  x : Int\n  y : Int\nderiving Repr, DecidableEq, BEq\n\ndef xsOf (ps : List Point) : List Int := List.map (fun x => Point.x x) ps\n\ndef hasOrigin (ps : List Point) : Bool := List.contains ps (⟨ 0, 0 ⟩)" ]
+[ "structure Point where\n  x : Int\n  y : Int\nderiving Repr, DecidableEq, BEq\ninstance : Inhabited Point := ⟨⟨0, 0⟩⟩\n\ndef xsOf (ps : List Point) : List Int := List.map (fun x => Point.x x) ps\n\ndef hasOrigin (ps : List Point) : Bool := List.contains ps (⟨ 0, 0 ⟩)" ]
 [ "TUPLE: point { x integer } { y integer } ;\n: xs-of ( ps -- xs ) [ x>> ] map ;\n:: has-origin ( ps -- flag ) 0 0 point boa ps member? ;"
   { { "ps" "List point" } { "xs" "List Int" } { "flag" "Bool" } }
   { "kernel" "accessors" "sequences" "locals" } factor>lean-defs ]
 unit-test
 
-[ "structure Point where\n  x : Int\n  y : Int\nderiving Repr, DecidableEq, BEq\n\ndef origins (ps : List Point) : List Point := List.filter (fun x => decide ((x = ⟨ 0, 0 ⟩))) ps\n\ndef byX (ps : List Point) : List Point := List.mergeSort ps (fun a1 b2 => (fun a b => decide ((a ≤ b))) ((fun x => Point.x x) a1) ((fun x => Point.x x) b2))" ]
+[ "structure Point where\n  x : Int\n  y : Int\nderiving Repr, DecidableEq, BEq\ninstance : Inhabited Point := ⟨⟨0, 0⟩⟩\n\ndef origins (ps : List Point) : List Point := List.filter (fun x => decide ((x = ⟨ 0, 0 ⟩))) ps\n\ndef byX (ps : List Point) : List Point := List.mergeSort ps (fun a1 b2 => (fun a b => decide ((a ≤ b))) ((fun x => Point.x x) a1) ((fun x => Point.x x) b2))" ]
 [ "TUPLE: point { x integer } { y integer } ;\n: origins ( ps -- qs ) [ 0 0 point boa = ] filter ;\n: by-x ( ps -- qs ) [ x>> ] sort-by ;"
   { { "ps" "List point" } { "qs" "List point" } }
   { "kernel" "accessors" "sequences" "sorting" } factor>lean-defs ]
 unit-test
 
 ! A tuple as an assoc key (BEq), and self-reference through List.
-[ "structure Point where\n  x : Int\n  y : Int\nderiving Repr, DecidableEq, BEq\n\ndef lookupPoint (key : Point) (table : List (Point × Rat)) : Option Rat := assocAt key table" ]
+[ "structure Point where\n  x : Int\n  y : Int\nderiving Repr, DecidableEq, BEq\ninstance : Inhabited Point := ⟨⟨0, 0⟩⟩\n\ndef lookupPoint (key : Point) (table : List (Point × Rat)) : Option Rat := assocAt key table" ]
 [ "TUPLE: point { x integer } { y integer } ;\n: lookup-point ( key table -- ov ) at ;"
   { { "key" "point" } { "table" "Assoc point Rat" }
     { "ov" "Option Rat" } }
   { "kernel" "accessors" "assocs" } factor>lean-defs ] unit-test
 
-[ "structure Tree where\n  value : Int\n  kids : List Tree\nderiving Repr, BEq\n\ndef kidsOf (t : Tree) : List Tree := Tree.kids t" ]
+[ "structure Tree where\n  value : Int\n  kids : List Tree\nderiving Repr, BEq\ninstance : Inhabited Tree := ⟨⟨0, []⟩⟩\n\ndef kidsOf (t : Tree) : List Tree := Tree.kids t" ]
 [ "TUPLE: tree { value integer } kids ;\n: kids-of ( t -- kids ) kids>> ;"
   { { "t" "tree" } { "kids" "List tree" } { "tree.kids" "List tree" } }
   { "kernel" "accessors" } factor>lean-defs ] unit-test
 
 ! Zero-slot tuple, a Lean-keyword slot name, read-only slots,
 ! and a function-typed field (no deriving line).
-[ "structure Marker where\nderiving Repr, DecidableEq, BEq\n\ndef makeMarker : Marker := ⟨⟩" ]
+[ "structure Marker where\nderiving Repr, DecidableEq, BEq\ninstance : Inhabited Marker := ⟨⟨⟩⟩\n\ndef makeMarker : Marker := ⟨⟩" ]
 [ "TUPLE: marker ;\n: make-marker ( -- m ) marker boa ;"
   { { "m" "marker" } } { "kernel" "accessors" } factor>lean-defs ]
 unit-test
 
-[ "structure Kw where\n  «match» : Int\nderiving Repr, DecidableEq, BEq\n\ndef getMatch (k : Kw) : Int := Kw.«match» k" ]
+[ "structure Kw where\n  «match» : Int\nderiving Repr, DecidableEq, BEq\ninstance : Inhabited Kw := ⟨⟨0⟩⟩\n\ndef getMatch (k : Kw) : Int := Kw.«match» k" ]
 [ "TUPLE: kw { match integer read-only } ;\n: get-match ( k -- x ) match>> ;"
   { { "k" "kw" } { "x" "Int" } }
   { "kernel" "accessors" } factor>lean-defs ] unit-test
@@ -788,6 +1080,31 @@ unit-test
   { { "g" "Nat → Nat" } { "h" "fn-holder" }
     { "fn-holder.g-slot" "Nat → Nat" } }
   { "kernel" "accessors" "locals" } factor>lean-defs ] unit-test
+
+! Inhabited instances (ISSUES 8): first on a tuple list is
+! List.head!, which needs Inhabited Point to typecheck; the
+! instance default is the bridge type default (as nth's
+! getD), so a pair field defaults componentwise.  A field
+! type with no honest default (function above, unknown type
+! here) gets no instance, so head! there still fails
+! typecheck by name.  Law and case for head! are with the
+! other Lean-invoking tests below.
+[ "structure Point where\n  x : Int\n  y : Int\nderiving Repr, DecidableEq, BEq\ninstance : Inhabited Point := ⟨⟨0, 0⟩⟩\n\ndef headPt (pts : List Point) : Point := List.head! pts" ]
+[ "TUPLE: point { x integer } { y integer } ;\n: head-pt ( pts -- pt ) first ;"
+  { { "pts" "List point" } { "pt" "point" } }
+  { "kernel" "accessors" "sequences" } factor>lean-defs ]
+unit-test
+
+[ "structure Entry where\n  pair : Rat × Nat\nderiving Repr, DecidableEq, BEq\ninstance : Inhabited Entry := ⟨⟨⟨0, 0⟩⟩⟩\n\ndef getPair (e : Entry) : Rat × Nat := Entry.pair e" ]
+[ "TUPLE: entry pair ;\n: get-pair ( e -- pair ) pair>> ;"
+  { { "e" "entry" } { "pair" "Rat × Nat" }
+    { "entry.pair" "Rat × Nat" } }
+  { "kernel" "accessors" } factor>lean-defs ] unit-test
+
+[ "structure Mystery where\n  v : Foo\nderiving Repr, DecidableEq, BEq\n\ndef getV (m : Mystery) : Foo := Mystery.v m" ]
+[ "TUPLE: mystery v ;\n: get-v ( m -- v ) v>> ;"
+  { { "m" "mystery" } { "v" "Foo" } { "mystery.v" "Foo" } }
+  { "kernel" "accessors" } factor>lean-defs ] unit-test
 
 ! Unsupported tuple shapes are reported, not translated:
 ! setter, inheritance, untyped slot without an environment
@@ -1069,13 +1386,13 @@ unit-test
 unit-test
 
 ! A tuple string slot end to end, and an escaped initial: value.
-[ "structure Label where\n  text : List Nat\nderiving Repr, DecidableEq, BEq\n\ndef getText (l : Label) : List Nat := Label.text l\n\ndef mkLabel (s : List Nat) : Label := ⟨ s ⟩" ]
+[ "structure Label where\n  text : List Nat\nderiving Repr, DecidableEq, BEq\ninstance : Inhabited Label := ⟨⟨[]⟩⟩\n\ndef getText (l : Label) : List Nat := Label.text l\n\ndef mkLabel (s : List Nat) : Label := ⟨ s ⟩" ]
 [ "TUPLE: label { text string } ;\n: get-text ( l -- s ) text>> ;\n: mk-label ( s -- l ) label boa ;"
   { { "l" "label" } { "s" "String" } }
   { "kernel" "accessors" } factor>lean-defs ]
 unit-test
 
-[ "structure Cfg where\n  name : List Nat\nderiving Repr, DecidableEq, BEq\n\ndef defaultCfg : Cfg := ⟨ (str \"a\\nb\") ⟩" ]
+[ "structure Cfg where\n  name : List Nat\nderiving Repr, DecidableEq, BEq\ninstance : Inhabited Cfg := ⟨⟨[]⟩⟩\n\ndef defaultCfg : Cfg := ⟨ (str \"a\\nb\") ⟩" ]
 [ "TUPLE: cfg { name string initial: \"a\\nb\" } ;\n: default-cfg ( -- c ) cfg new ;"
   { { "c" "cfg" } } { "kernel" "accessors" } factor>lean-defs ]
 unit-test
@@ -1157,11 +1474,66 @@ unit-test
 [ "factor.lean.demo" { 1 0 2 0 0 } (guarded-summary-or) ]
 unit-test
 
-! Music with declarations reproduces Stage 3/4: five laws
-! proved, law_totalDur_up unproved, 8/8 cases.  (The errors
-! count is 1: the unproved law's unsolved-goals line.)
-[ { 5 1 8 0 1 } ]
-[ "music" { 5 1 8 0 1 } (guarded-summary-or) ]
+! Exception-case isolation end to end (ISSUES 7): one
+! throwing case, one passing, one mismatching; the report
+! keeps all three details instead of failing every case
+! with empty details.
+[ { { "ok" } { "boom" "wrong" } 3
+    "factor exception: kaboom" } ]
+[ (lean-executable) [
+      (lean-executable) lean-command set
+      ": double ( x -- y ) dup + ;"
+      { { "x" "Rat" } { "y" "Rat" } } { "kernel" "math" } ""
+      { H{ { "name" "ok" } { "lean" "double 3" }
+           { "factor" [ 3 dup + ] } }
+        H{ { "name" "boom" } { "lean" "double 4" }
+           { "factor" [ "kaboom" throw ] } }
+        H{ { "name" "wrong" } { "lean" "double 5" }
+           { "factor" [ 99 ] } } }
+      diff-test-word
+      dup "passed" of swap dup "failed" of swap
+      dup "details" of length swap
+      "details" of second "error" of 4array
+  ] [ { { "ok" } { "boom" "wrong" } 3
+        "factor exception: kaboom" } ] if ]
+unit-test
+
+! Inhabited head! law and case (ISSUES 8): headPt typechecks
+! only with the generated instance; the cons law and the
+! default value prove, and a non-empty case agrees.  (No
+! empty case: Factor first errors and Lean head! panics.)
+:: (inhabited-check) ( -- summary )
+    (lean-executable) lean-command set
+    "TUPLE: point { x integer } { y integer } ;\n: head-pt ( pts -- pt ) first ;"
+    { { "pts" "List point" } { "pt" "point" } }
+    { "kernel" "accessors" "sequences" } ""
+    { H{ { "name" "law_headPt_cons" }
+         { "statement"
+           "∀ (p : Point) (ps : List Point), headPt (p :: ps) = p" }
+         { "tactic" "intro p ps; rfl" } }
+      H{ { "name" "law_point_default" }
+         { "statement" "(default : Point) = ⟨0, 0⟩" } } }
+    verify-factor-word :> report
+    "TUPLE: point { x integer } { y integer } ;\n: head-pt ( pts -- pt ) first ;"
+    { { "pts" "List point" } { "pt" "point" } }
+    { "kernel" "accessors" "sequences" } ""
+    { H{ { "name" "head-pt-case" }
+         { "lean" "headPt [⟨3, 4⟩, ⟨5, 6⟩]" }
+         { "factor" [ { { 3 4 } { 5 6 } } first ] } } }
+    diff-test-word :> dreport
+    report "proved" of length report "unproved" of length
+    dreport "passed" of dreport "failed" of 4array ;
+
+[ { 2 0 { "head-pt-case" } { } } ]
+[ (lean-executable) [ (inhabited-check) ]
+  [ { 2 0 { "head-pt-case" } { } } ] if ]
+unit-test
+
+! Music with declarations: all six laws proved
+! (law_totalDur_up carries its induction tactic), 8/8 cases,
+! no errors.
+[ { 6 0 8 0 0 } ]
+[ "music" { 6 0 8 0 0 } (guarded-summary-or) ]
 unit-test
 
 ! An out-of-subset word is reported by name, not mistranslated
@@ -1185,18 +1557,90 @@ unit-test
 [ "factor.lean.demo-user" { 2 0 2 0 0 } (guarded-summary-or) ]
 unit-test
 
+! Provenance: law-vocabs / case-vocabs name the declaring
+! vocabulary of each merged law/case, so the dependency's
+! entries are distinguishable from the target's own.
+[ { "factor.lean.demo-dep" "factor.lean.demo-user"
+    "factor.lean.demo-dep" "factor.lean.demo-user" } ]
+[ [let "factor.lean.demo-user" verify-factor-vocab :> report
+    "law_triple" report "law-vocabs" of at
+    "law_nonuple" report "law-vocabs" of at
+    "triple-case" report "case-vocabs" of at
+    "nonuple-case" report "case-vocabs" of at 4array ] ]
+unit-test
+
 ! Direct quotation-slot call demo: the law proves and the
 ! differential case passes (the §3.5 slice regression).
 [ { 1 0 1 0 0 } ]
 [ "factor.lean.demo-apply-quot" { 1 0 1 0 0 } (guarded-summary-or) ]
 unit-test
 
-! Ordering-symbol demo: length-preservation law proved,
-! twelve boundary cases passed (descending/inv-sort-with,
-! stability on duplicate keys, empty/singleton, <=>
-! less/equal/greater on numbers and strings, <=> +lt+ =).
-[ { 1 0 12 0 0 } ]
-[ "factor.lean.demo-sort" { 1 0 12 0 0 } (guarded-summary-or) ]
+! Ordering-symbol demo: eight laws proved (five length
+! laws, SortedBy sortedness for sort and sort-keys via the
+! prelude sortedBy_mergeSort, and sort-keys stability via
+! filter_mergeSort_key_eq), twenty boundary cases passed
+! (descending/inv-sort-with, stability on duplicate
+! keys/values for sort-with and sort-keys/sort-values,
+! empty/singleton, <=> less/equal/greater on numbers and
+! strings, <=> +lt+ =, natural-sort alias order,
+! inv-sort-by).
+[ { 8 0 20 0 0 } ]
+[ "factor.lean.demo-sort" { 8 0 20 0 0 } (guarded-summary-or) ]
+unit-test
+
+! sort-keys translates as mergeSort comparing Prod.fst;
+! natural-sort is Factor's deprecated alias of sort, so it
+! translates exactly as sort (lexicographic, not numeric).
+[ "def byKey (table : List (Rat × Nat)) : List (Rat × Nat) := List.mergeSort table (fun a1 b2 => (fun a b => decide ((a ≤ b))) ((Prod.fst) a1) ((Prod.fst) b2))" ]
+[ ": by-key ( table -- table' ) sort-keys ;"
+  { { "table" "Assoc Rat Nat" } }
+  { "sorting" } factor>lean-defs ]
+unit-test
+
+[ t ]
+[ ": nat-sort ( xs -- ys ) natural-sort ;"
+  { { "xs" "List Rat" } { "ys" "List Rat" } }
+  { "sorting" } factor>lean-defs
+  ": sort-xs ( xs -- ys ) sort ;"
+  { { "xs" "List Rat" } { "ys" "List Rat" } }
+  { "sorting" } factor>lean-defs
+  "sortXs" "natSort" replace = ]
+unit-test
+
+! Combinator demo: seven laws proved, seven asymmetric
+! cases passed (tri/tri*/tri@/bi*/spread/2dip/3dip).
+[ { 7 0 7 0 0 } ]
+[ "factor.lean.demo-combinators" { 7 0 7 0 0 }
+  (guarded-summary-or) ]
+unit-test
+
+! Multiple-output demo (ISSUES 9): seven laws proved
+! (qr, qr-sum, triple, dup-each nil, factor-phrase empty,
+! expand-phrase nil, concrete factor/expand round trip),
+! nine cases passed (qr pair and negative, caller sum/fst,
+! triple components, recursive dup-each pair, factor-phrase
+! pair, expand, round trip).
+[ { 7 0 9 0 0 } ]
+[ "factor.lean.demo-two-output" { 7 0 9 0 0 }
+  (guarded-summary-or) ]
+unit-test
+
+! Mutation demo (ISSUES 10/11): ten laws proved (poke/set/
+! maybe/box as List.set, bumpFirst concrete, moveX components,
+! aliasX, makePoint), ten cases passed (including the string
+! poke and both maybe-poke branches).
+[ { 10 0 10 0 0 } ]
+[ "factor.lean.demo-mutation" { 10 0 10 0 0 }
+  (guarded-summary-or) ]
+unit-test
+
+! Rests verify (ISSUES 15): music.forms.rest pulls in music,
+! so the summary is music's 6 proved / 8 passed plus rest's
+! own 7 laws (rest-note? on rest/sounding, delay-by zero and
+! total, transposing a rest, canon length/zero) and 7 cases
+! (including the canon voices with a leading rest).
+[ { 13 0 15 0 0 } ]
+[ "music.forms.rest" { 13 0 15 0 0 } (guarded-summary-or) ]
 unit-test
 
 ! A type-environment conflict across the closure is
@@ -1251,16 +1695,18 @@ unit-test
 unit-test
 
 ! Match rate against the known-good music+forms environment:
-! 10 of 21 slots match exactly; the 11 misses are the
-! structure-derived slots (Note/Phrase and lists of them),
-! which usage alone cannot name. (The rest-touching words
-! moved to music.forms.rest, taking their slots with them.)
+! 8 of 22 slots match exactly; the 14 misses are the
+! structure-derived slots (Note/Phrase and lists of them)
+! and the Option Rat slots (ratio/f, freq, freqs), whose f
+! case usage alone cannot see. (The rest-touching words
+! live in music.forms.rest, taking their slots with them.)
 :: (known-music-forms-env) ( -- env )
     H{
-        { "ratio" "Rat" } { "dur" "Rat" } { "factor" "Rat" }
+        { "ratio" "Rat" } { "ratio/f" "Option Rat" }
+        { "dur" "Rat" } { "factor" "Rat" }
         { "base" "Rat" } { "note" "Note" } { "phrase" "Phrase" }
-        { "voices" "List Phrase" } { "freq" "Rat" }
-        { "freqs" "List Rat" } { "?" "Bool" }
+        { "voices" "List Phrase" } { "freq" "Option Rat" }
+        { "freqs" "List (Option Rat)" } { "?" "Bool" }
         { "beats" "Rat" } { "delay" "Rat" } { "interval" "Rat" }
         { "step" "Rat" } { "k" "Nat" } { "n" "Nat" }
         { "ratio^k" "Rat" } { "refrain" "Phrase" }
@@ -1286,7 +1732,7 @@ unit-test
     ] each
     matched total ;
 
-[ { 10 21 } ]
+[ { 8 22 } ]
 [ (proposal-match-count) 2array ]
 unit-test
 
@@ -1301,6 +1747,16 @@ unit-test
   swap "! note: unknown word pitch; stack effect only"
   subseq-of? and ]
 unit-test
+
+! Proposal notes are deduplicated per external word, in
+! first-seen order: forms calls seq five times and
+! total-dur twice, but each note appears once.
+[ { "unknown word seq; stack effect only, types unknown"
+    "unknown word total-dur; stack effect only, types unknown"
+    "unknown word par; stack effect only, types unknown"
+    "unknown word up; stack effect only, types unknown" } ]
+[ { "music/forms/forms.factor" } (propose-types-report-files)
+  "notes" of ] unit-test
 
 ! Same regression on the small fixture, which also has a
 ! word with no slots: proposal text with the pitch note.
