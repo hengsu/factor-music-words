@@ -25,10 +25,12 @@
 ! See gate-docs.factor for the contract and its limits.
 USING: accessors arrays ascii assocs calendar combinators
 continuations factor.journal factor.journal.slice
+factor.journal.trace
 factor.lean factor.lean.decl factor.lean.private hashtables
 io io.directories io.encodings.utf8 io.files io.files.info
 io.launcher
-io.pathnames json kernel make math math.parser namespaces
+io.pathnames json kernel make math math.order math.parser
+namespaces
 parser prettyprint sequences sets splitting strings system vocabs
 vocabs.loader words ;
 IN: factor.journal.gate
@@ -130,12 +132,13 @@ CONSTANT: replaceable-kinds
     names (closure-paths)
     [ dup main = [ drop shadow ] when ] map :> paths
     names (merge-types) :> types
-    names "laws" (merge-named-decls) :> laws
-    names "cases" (merge-named-decls) :> cases
+    names "laws" (merge-named-decls) :> law-vocabs :> laws
+    names "cases" (merge-named-decls) :> case-vocabs :> cases
     names (merge-preludes) :> prelude
     [ paths types factor-files>lean :> translation
       vocab names but-last paths types prelude laws cases
-      translation (vocab-report) report-summary ]
+      law-vocabs case-vocabs translation (vocab-report)
+      report-summary ]
     [ error>string :> message
       [ "proved" { } 2array , "passed" { } 2array ,
         "unproved" laws [ "name" field ] map 2array ,
@@ -144,6 +147,51 @@ CONSTANT: replaceable-kinds
       >hashtable ]
     recover
     shadow delete-file ;
+
+:: lost-names ( baseline proposal key -- names )
+    baseline proposal and [
+        baseline key field { } or
+        proposal key field { } or diff
+    ] [ { } ] if ;
+
+! Gate-failure trace route: when proved/passed names are
+! lost under the proposal, replay cases here in the
+! subprocess, where the proposal definitions are loaded,
+! stepping into the proposal vocabulary.  Lost cases are
+! traced first; a law-only failure traces the vocabulary's
+! cases instead, since a case still passes differential
+! testing when Factor and Lean change together, and the
+! replay is what shows the new computation.  Lines only,
+! so the report stays JSON-shaped; at most a few cases,
+! each step-bounded.  Cases declared by dependency
+! vocabularies are not in this vocabulary's record and
+! are skipped.
+CONSTANT: gate-trace-case-limit 3
+CONSTANT: gate-trace-step-limit 200
+
+:: (trace-one-case) ( vocab case -- lines )
+    [ gate-trace-step-limit trace-step-limit
+      [ case vocab 1array trace-case/vocabs trace>lines ]
+      with-variable ]
+    [ error>string 1array ] recover ;
+
+:: (case-traces) ( vocab baseline proposal -- traces )
+    baseline proposal "passed" lost-names :> lost-passed
+    baseline proposal "proved" lost-names :> lost-proved
+    vocab lean-declaration-record :> record
+    record lost-passed lost-proved append empty? not and [
+        record "cases" field { } or :> cases
+        lost-passed empty?
+        [ cases [ "name" field ] map ] [ lost-passed ] if
+        dup length gate-trace-case-limit min head
+        [| name |
+            cases [| case |
+                case "name" field name = ] find nip
+        ] map [ ] filter
+        [ dup "name" field
+          swap vocab swap (trace-one-case) 2array ]
+        map >hashtable
+    ] [ H{ } clone ] if ;
 
 :: gate-evaluate ( vocab proposal-path -- report )
     (ensure-lean-command)
@@ -175,13 +223,20 @@ CONSTANT: replaceable-kinds
           >hashtable proposal-report! ]
         recover
     ] when
+    f :> traces!
+    baseline proposal-report and compile-error not and [
+        [ vocab baseline proposal-report (case-traces)
+          traces! ]
+        [ drop ] recover
+    ] when
     [ "mode" declared? [ "verified" ] [ "compile-only" ] if
         2array ,
       "declared" declared? 2array ,
       "vocab-exists" exists? 2array ,
       "compile-error" compile-error 2array ,
       "baseline" baseline 2array ,
-      "proposal" proposal-report 2array , ] { } make
+      "proposal" proposal-report 2array ,
+      "traces" traces H{ } clone or 2array , ] { } make
     >hashtable ;
 
 : temp-base ( -- path )
@@ -214,12 +269,6 @@ CONSTANT: replaceable-kinds
     [ script out-path err-path 3array
       [ dup file-exists? [ delete-file ] [ drop ] if ] each ]
     finally ;
-
-:: lost-names ( baseline proposal key -- names )
-    baseline proposal and [
-        baseline key field { } or
-        proposal key field { } or diff
-    ] [ { } ] if ;
 
 :: gate-verdict ( evaluation -- verdict reason lost-proved lost-passed )
     evaluation "compile-error" field :> compile-error
@@ -322,6 +371,8 @@ PRIVATE>
           "proposal" evaluation "proposal" field 2array ,
           "lost-proved" lost-proved 2array ,
           "lost-passed" lost-passed 2array ,
+          "traces" evaluation "traces" field
+            H{ } clone or 2array ,
           "proposal-hash" source journal-hash-string 2array ,
           "journal-seq" journal-seq 2array ,
           "stderr" stderr 2array , ] { } make >hashtable
@@ -338,6 +389,7 @@ PRIVATE>
           "proposal" f 2array ,
           "lost-proved" { } 2array ,
           "lost-passed" { } 2array ,
+          "traces" H{ } clone 2array ,
           "proposal-hash" source journal-hash-string 2array ,
           "journal-seq" f 2array ,
           "stderr" stderr 2array , ] { } make >hashtable
@@ -347,3 +399,13 @@ PRIVATE>
 ! agent-run-file's territory with the same gate.
 : agent-propose-file ( vocab path -- report )
     utf8 file-contents agent-propose ;
+
+! Print the single-step traces a rejected report carries:
+! cases replayed word by word under the proposal
+! definitions in the gate subprocess (factor.journal.trace).
+:: gate-report-traces. ( report -- )
+    report "traces" of dup [ >alist ] [ drop { } ] if
+    [| pair |
+        "case " pair first append ":" append print
+        pair second [ "  " swap append print ] each
+    ] each ;

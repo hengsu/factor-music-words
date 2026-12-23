@@ -65,6 +65,21 @@ agent-propose bad-report set-global ] when-lean
 [ bad-report get "lost-proved" of ] guarded-unit-test
 { [ dup + ] } [ demo-body ] guarded-unit-test
 
+! The rejection carries a single-step trace of the case,
+! replayed under the proposal body (dup + dup +, leaving
+! 6; the case itself still passes differential testing
+! because Factor and Lean changed together, so the trace
+! is triggered by the lost law).
+{ t }
+[ bad-report get "traces" of "demo-double-case" of
+  dup [ "dup" swap subseq? ] any?
+  swap last "=> { 6 }" = and ] guarded-unit-test
+{ t }
+[ bad-report get gate-report-traces. t ] guarded-unit-test
+{ t }
+[ good-report get "traces" of >alist empty? ]
+guarded-unit-test
+
 ! Parse-error proposal: rejected at compile, image unchanged.
 SYMBOL: parse-report
 [ "factor.journal.verify.demo"
