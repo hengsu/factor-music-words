@@ -611,3 +611,99 @@ chapter1.md 524行、chapter6.md 611行。
 | 型提案の一致数 | factor/lean/lean-tests.factor の固定値を確認 | 10/21、外れ11件は構造体由来 |
 | (ratio^) 複製 | forms.factor と rest/rest.factor の定義を確認 | 両側に定義あり、複製コメント明記 |
 | 第7章更新 | 原稿とリポジトリ内コピーに同一編集、diff | PASS。884行、両コピー一致。§7.8 追加 |
+
+## 2026-12-24 追補検証（Stage A–D 反映）
+
+環境：Factor 0.102（`factor`）、
+Lean（`lean`、PATH に追加）。
+リポジトリ リポジトリ直下 から `-roots=$PWD` で実行。
+章の歴史的記録（初稿時点の報告・失敗形）は当時の実測として残し、
+現在状態の記述だけを差し替えた。
+
+- 語彙検証（実測）：`music` proved 6 / unproved 0 / passed 8。
+  `music.forms` proved 14 / unproved 0 / passed 15
+  （music 6/8＋forms 8/7）。`music.forms.rest` proved 13 /
+  unproved 0 / passed 15（music 6/8＋rest 7/7）。
+  `law-vocabs` / `case-vocabs` で出所が引けることを確認。
+  報告欄は20欄（実測）。
+- デモ語彙：`factor.lean.demo-combinators` proved 7 / passed 7、
+  `factor.lean.demo-sort` proved 8 / passed 20、
+  `factor.lean.demo-two-output` proved 7 / passed 9、
+  `factor.lean.demo-mutation` proved 10 / passed 10、
+  `factor.lean.demo-unsupported` unsupported `{ "set-nth" }`
+  （呼び出し側共有入力への書き込み）。
+- 模型：`Note.pitch : Option Rat`、既定値 `⟨some 1, 1⟩`。
+  休符の正準表示 `⟨false, 3⟩`、音高列の休符は `false`。
+  第1章の移調の恒等・合成の証明を Option 形で Lean 実行し、
+  `#print axioms` は標準公理のみ（sorryAx 無し）。
+- スクラッチ複製：seq-demo proved 15（9＋music 6）/ passed 13、
+  comb-demo proved 19（13＋music 6）/ passed 21。
+- 例外分離：範囲外 `nth` ケースだけが failed、他は passed。
+  `details` に `error` 欄、Lean 側既定値表示 `⟨1, 1⟩`。
+  平均の境界例も同型（Lean 0、Factor division-by-zero）。
+  生成ソースのエラー行は 1006:64 / 1012:76（橋前置き991行、
+  定理24件）。
+- 型提案：`music` 10スロット（一致4件、構造体・Option 由来の
+  食い違い）、`music.forms` 15スロット・外部ワード注記4件、
+  2ファイル指定 22スロット・注記なし。
+- ジャーナル：`trace-quotation` の段表示、`word-status.` の表示、
+  FFI 目録は183ファイル走査で0件。
+- 歴史的記録として残したもの：旧模型の層状失敗、
+  例外巻き添えの旧報告、tri 未対応の旧報告、型提案の
+  重複注記、分割時点の報告。いずれも「当時」と明記した。
+- forms/rest 再統合は2026-12-24に実施済み（次節）。
+
+## forms/rest 再統合（2026-12-24）
+
+- 再統合前（実測）：`music.forms` proved 14 / unproved 0 /
+  passed 15、テスト8件、127行。`music.forms.rest` proved 13 /
+  unproved 0 / passed 15、テスト4件、101行。
+- 再統合後（実測）：`music.forms` proved 21 / unproved 0 /
+  passed 22（music 6/8＋forms 15/14、和集合と一致）、
+  テスト12件、201行。`music/forms/rest/` は削除、
+  `(ratio^)` の複製は解消。
+- 固定入力の出力は前後で逐語一致：canon（3/2・3声部／
+  同度・2声部）、rondo、delay-by（遅延3／0）、ostinato、
+  rest-note / rest-note?。
+- 型提案：単一語彙22スロット・外部ワード注記5件
+  （pitch、seq、up、total-dur、par）、music+forms
+  ファイル集合27スロット・一致12件（橋テストに固定）。
+- 全掃引 `./run-tests.sh`：1737 unit tests、0 failing
+  （forms 12件＝8＋4で総数不変、スイートは1つ減）。
+- 本文更新：第1章 §1.5、第2章 §2.4、第6章、第7章
+  §7.2・§7.8、付録 A.3、前書き。分割の経緯は日付付きの
+  歴史として残した。
+
+## 読者テスト指摘の修正（2026-12-24）
+
+環境：Factor 0.102、Lean 4.35.0（PATH に追加）。
+リポジトリ直下から `-roots=$PWD` で実行。
+
+- 第7章 §7.4 の proved 一覧：§7.7 の切り出しファイル
+  （2ブロック連結）をスクラッチ語彙 `forms-carve` として
+  検証し、proved 14件（music 6件＋切り出し8件）で
+  `law_rep_length` を含むことを実測。一覧へ同名を
+  `law_binary_unfold` と `law_ostinato_voices` の間に追加した。
+  passed 15件、unproved・failed・unsupported 空。
+- `music` proved 6 / passed 8、`music.forms` proved 21 /
+  passed 22（music 6/8＋forms 15/14、`law-vocabs` で確認）。
+  同じ検証を Factor 0.100 でも実行し、同じ件数で通ることを
+  実測（前書きの互換性の記述の根拠）。
+- 型提案：`music.forms` 単一語彙22スロット・外部ワード注記5件、
+  `music`＋`music.forms` ファイル集合27スロットを再実測し、
+  スロット名一覧で差分（music 側の `ratio/f`、`factor`、`base`、
+  `freq`、`freqs`）を確認。分母21/22/26/27の推移表を
+  第7章 §7.2 に追加した。
+- 行数：現在の `music/forms/forms.factor` 201行の内訳
+  （見出し・`USING:`/`IN:` 36行、型宣言14行、定義と節コメント
+  57行、法則15件とケース14件94行）を数え、83行・92行との
+  対象の違いを第7章 §7.6 に明記した。
+- 前書き：Factor 0.102（2026-12-21 版上げ）、
+  `docs/proof-companion/` での配布、橋の基準状態
+  （2026-12-24、リモート main `5950c49`）を明記。
+  `music.forms` が宣言なしで止まるという旧記述を現在の
+  proved 21 / passed 22 に更新した。
+- 付録 A.1：`reentrant` を基本20欄の外の条件付き欄として
+  明示し、説明箇所の参照を第1章 §1.6 に直した。
+- 第1章 §1.5：21/22 の内訳（music 6/8＋forms 15/14、
+  休符5ワード分は forms 側の法則7件・ケース7件）を明記した。

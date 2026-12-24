@@ -325,7 +325,7 @@ def applyViaMap (phrase : Phrase) (quot : Phrase → Phrase) : Phrase := List.he
 
 翻訳結果に現れる `List.head!` の `!` は、部分的な操作であることの印である。`head!` は列
 の先頭を返すが、空列に対しては例外ではなく、型の既定値（`Inhabited` の `default`）を返す。
-音符の既定値は `⟨1, 1⟩` と定義されているので、`List.head! ([] : List Note)` は `⟨1, 1⟩`
+音符の既定値は `⟨some 1, 1⟩` と定義されているので、`List.head! ([] : List Note)` は `⟨some 1, 1⟩`
 になる（実測）。一方、Factor の `first` は空列で例外を投げる（実測）。この定義では対象が
 `[ phrase ]` という単一要素の列なので空列の場合には到達せず、対応は保たれる。しかし翻訳
 の段階で既に部分的な操作が入り込んでいることは、部分性を扱う章への伏線として覚えておいて
@@ -404,18 +404,11 @@ def voicesDemo (phrase : Phrase) (ratio : Rat) (n : Nat) : List Phrase := List.m
 
 対応範囲を正確に言っておく。橋がテンプレートを持つコンビネータは、`map` /`reduce` /
 `filter` / `curry` / `call` /`dip` / `keep` / `bi` / `bi@` /`cleave` / `compose` と、条
-件分岐の `if` / `when` / `unless` である（橋の HELP と照合した）。次のものは範囲外で、名
-前を挙げて報告される（いずれも実測で確認した）。
-
-| 範囲外 | 意味 | 区分 |
-|---|---|---|
-| `tri` / `tri@` / `tri*` | `bi` の3つ版 | テンプレートが無いだけ。書き換え可能 |
-| `bi*` | 2値に別々の引用を適用 | テンプレートが無いだけ。書き換え可能 |
-| `spread` | 値に引用の配列を対応させて適用 | リテラルなら書き換え可能。変数の列は現在不可 |
-| `2dip` / `3dip` | 2つ・3つの値を脇に置く `dip` | テンプレートが無いだけ。書き換え可能 |
-| `execute` | ワードオブジェクトの実行 | 原理的に範囲外 |
-
-例えば `tri` を使う語彙を検証すると、報告は次のようになる（実際の出力の要点）。
+件分岐の `if` / `when` / `unless` である（橋の HELP と照合した）。
+2026-12-24 に、`tri` / `tri@` / `tri*`、`bi*`、リテラル引用の
+`spread`、`2dip` / `3dip` のテンプレートも加わった。
+初稿の時点ではこれらは範囲外であり、例えば `tri` を使う語彙を
+検証すると、報告は次のようになっていた（当時の実際の出力の要点）。
 
 ```text
 unsupported: { "tri" }
@@ -424,11 +417,17 @@ errors: { "untranslatable word: tri (in vocabulary comb-bad)" }
 
 黙って誤訳されるのではなく、名前と理由が返る。ただし、範囲外のワードが1つあるとその語彙
 全体の翻訳が止まるのは第2章と同じで、他のワードも巻き添えになる。
+この性質は今も変わらない。
 
-表の区分が実務上の分かれ目である。`tri` / `tri@` / `bi*` / `2dip` / `3dip` は、橋にテン
-プレートが無いだけで、対応済みのコンビネータで書き換えられる。例えば `tri` は引用3つの
-`cleave` に、`bi*` とリテラルの `spread` は `dip` の形に、`2dip` / `3dip` は `dip` の入
-れ子に書き換えられる。
+現在は、デモ語彙 `factor.lean.demo-combinators` で
+`tri` 系・`bi*`・リテラル `spread`・`2dip` / `3dip` の
+法則7件が証明済み、非対称なケース7件が合格する（実測）。
+書き換えによる回避策も、記録として残しておく。
+`tri` は引用3つの `cleave` に、`bi*` とリテラルの `spread` は
+`dip` の形に、`2dip` / `3dip` は `dip` の入れ子に書き換えられる。
+実コードの形のまま検証できるようになったことが、今回の変化である。
+残る範囲外は `execute`（ワードオブジェクトの実行。原理的に範囲外）と、
+変数の列に対する `spread` である。
 
 ```factor
 : tri-sum ( x -- z ) { [ 1 + ] [ 2 * ] [ 3 + ] } cleave + + ;
@@ -499,8 +498,12 @@ output type mismatch in word: apply-quot (got Phrase, want Phrase)
 の後に `rfl` というタクティクを添えて証明済みになることを実測で確認した。
 
 関連して、変数の引用を `bi` / `cleave` / `compose` に渡す形も現在の橋では翻訳できない。
-`x fq gq bi`、`x { fq gq } cleave`、`x fq gq compose call` はいずれも、きれいな「範囲外」
-報告ではなく内部エラー（bounds-error）の形で報告されることを実測で確認した。これが、§3.2
+`x fq gq bi`、`x { fq gq } cleave`、`x fq gq compose call` はいずれも翻訳できない。
+初稿の時点では、きれいな「範囲外」報告ではなく内部エラー
+（bounds-error）の形で報告されていた。2026-12-24 の
+テンプレート追加に合わせて、変数引用の形は名前を挙げて
+報告されるようになった。報告の形は直ったが、翻訳できない
+こと自体は変わらない。これが、§3.2
 で述べた一般の `bi` = `cleave` 法則を関数型の変数で述べられない理由である。計算で作った
 関数値の `call` も範囲外である。例えば、渡された引用に `compose` を適用してから実行する
 形は、翻訳できない（実測で確認した）。引用リテラル同士の `compose` は展開できるが、中身
@@ -525,7 +528,18 @@ output type mismatch in word: apply-quot (got Phrase, want Phrase)
 引用をカリー化して1段ずつ受ける形は、`quot` を `Rat → Rat → Rat` と宣言して1段だけ
 `call` し、戻り値の関数型スロットへ受ける形で実測し、法則
 `∀ (x : Rat) (q : Rat → Rat → Rat), applyCurried x q = q x` がタクティクなしで証明済みに
-なることを確認した。複数出力を組の型で受ける形は未検証であり、本章の範囲外である。
+なることを確認した。複数出力を組の型で受ける形は、初稿の時点では
+未検証だった。2026-12-24 に、出力スロットが複数のワードも
+翻訳できるようになった。Lean 側では右入れ子の組
+（2出力なら `(q, r)`、3出力なら `(x, y, z)`）を返し、
+呼び出し側では射影で別々のスタック値に戻す。
+デモ語彙 `factor.lean.demo-two-output` では、2出力・3出力・
+再帰する2出力ワード、フレーズの因数分解と展開の往復まで、
+法則7件が証明済み、ケース9件が合格する（実測）。
+本体の途中で束縛する形も範囲に入った。
+ただし組は模型の都合であり、法則の主張では `.1` / `.2` の
+射影を書くことになる。スタックの2値と組の1値は、
+法則の述べ方の上では同じではない。
 
 ## 3.6 読者が回す
 
@@ -634,22 +648,22 @@ CASES: {
      { "lean" "currySum 10 3" }
      { "factor" [ 10 3 curry-sum ] } }
   H{ { "name" "variationsDemo-case" }
-     { "lean" "variationsDemo [⟨1, 1⟩] [(fun p => up p 2), (fun p => retro p)]" }
+     { "lean" "variationsDemo [⟨some 1, 1⟩] [(fun p => up p 2), (fun p => retro p)]" }
      { "factor" [ { { 1 1 } } { [ 2 up ] [ retro ] } variations-demo ] } }
   H{ { "name" "binaryDemo-case" }
-     { "lean" "binaryDemo [⟨1, 1⟩] [⟨3/2, 1⟩]" }
+     { "lean" "binaryDemo [⟨some 1, 1⟩] [⟨some (3/2), 1⟩]" }
      { "factor" [ { { 1 1 } } { { 3/2 1 } } binary-demo ] } }
   H{ { "name" "upCurry-case" }
-     { "lean" "upCurry [⟨1, 1⟩] (3/2)" }
+     { "lean" "upCurry [⟨some 1, 1⟩] (3/2)" }
      { "factor" [ { { 1 1 } } 3/2 up-curry ] } }
   H{ { "name" "compose3-case" }
      { "lean" "compose3a 10" }
      { "factor" [ 10 compose3a ] } }
   H{ { "name" "applyViaMap-case" }
-     { "lean" "applyViaMap [⟨1, 1⟩] (fun p => up p (3/2))" }
+     { "lean" "applyViaMap [⟨some 1, 1⟩] (fun p => up p (3/2))" }
      { "factor" [ { { 1 1 } } [ 3/2 up ] apply-via-map ] } }
   H{ { "name" "voicesDemo-case" }
-     { "lean" "voicesDemo [⟨1, 1⟩] 2 3" }
+     { "lean" "voicesDemo [⟨some 1, 1⟩] 2 3" }
      { "factor" [ { { 1 1 } } 2 3 voices-demo ] } }
 } ;
 ```
@@ -660,7 +674,7 @@ CASES: {
 レーズ `p` を受け取って `up p 2` を返す関数」になる。`[ retro ]` はそのまま
 `fun p => retro p` である。`applyViaMap-case` の `[ 3/2 up ]` と `(fun p => up p (3/2))`
 も同じ対応である。なお、これらのケースに第2章で見た `"shape"` 欄が無いのは、結果がフレー
-ズ——音符の列——であり、表示形 `[⟨1, 1⟩, ...]` が組の表示と紛れないためである。`"shape"`
+ズ——音符の列——であり、表示形 `[⟨1, 1⟩, ...]`（`some` は表示では剥がれる） が組の表示と紛れないためである。`"shape"`
 が要るのは、原子の列が組と紛れる場合だけである。
 
 検証は、第2章と同じくファイル実行の形である。リポジトリ直下をカレントディレクトリとして、
@@ -688,14 +702,14 @@ factor -roots=$PWD run-comb-demo.factor
 proved:
 { "law_retro_retro" "law_transposeNote_one"
   "law_stretchNote_one" "law_totalDur_singleton"
-  "law_totalDur_seq"
+  "law_totalDur_seq" "law_totalDur_up"
   "law_dipSum" "law_keepSum" "law_bi_cleave"
   "law_biatSum" "law_compose_sequential" "law_currySum"
   "law_variations_nil" "law_variations_one" "law_binaryDemo"
   "law_upCurry" "law_compose_assoc" "law_applyViaMap"
   "law_voicesDemo_length" }
 unproved:
-{ "law_totalDur_up" }
+{ }
 passed:
 { "totalDur" "freqs" "freqsUp" "retroPitches"
   "augmentTotal" "seqTotal" "parTotals" "retroHead"
@@ -709,8 +723,10 @@ dependencies: { "music" }
 ```
 
 `comb-demo` の法則13件はすべて証明済みである。タクティクを添えたのは `law_applyViaMap`
-の1件だけで、他は主張だけの宣言で自動証明が閉じた。未証明に残る `law_totalDur_up` は
-`music` 語彙側の宣言で、第2章で見た通りである。差分テストは13件すべて合格している。
+の1件だけで、他は主張だけの宣言で自動証明が閉じた。
+依存先 `music` の法則6件も証明済みで、未証明は無い
+（初稿の時点では `law_totalDur_up` が未証明に残っていた）。
+差分テストは、`comb-demo` の13件と依存先 `music` の8件、合わせて21件すべて合格している。
 
 ## 3.7 この先
 
@@ -718,13 +734,15 @@ dependencies: { "music" }
 数として残るもの。リテラルの引用についての法則は、たいてい展開結果の一致か、β簡約と標準
 補題の範囲で閉じる。任意の引用についての一般の法則は、関数型の変数で述べられる形が限られ、
 `bi` / `cleave` / `compose` に変数の引用を渡す形は現在の橋では翻訳できない。境界も見えた。
-書き換えで済む未対応コンビネータ（`tri` / `bi*` / `2dip` など）と、済まないもの（`execute`、
-変数の列の `spread`、計算で作った関数値の実行）である。引用型のスロットを直接 `call` する
+`tri` 系・`bi*`・リテラル `spread`・`2dip` / `3dip` は
+2026-12-24 にテンプレートが加わり、書き換えなしに通るようになった。
+済まないもの（`execute`、変数の列の `spread`、
+変数引用の `bi` / `cleave` / `compose`、計算で作った関数値の実行）は残る。引用型のスロットを直接 `call` する
 形は、執筆中に見つけて直した不具合の経緯ごと §3.5 に記録した通り、今は通る。実務上の回避
 策は、リテラルなら書き換え、済まない形なら語彙の分割である。
 
 続く章では、まずタプルを扱う。Factor のタプルが Lean の構造体になり、スロットの型宣言と
-既定値がどう写るか、継承とセッターがなぜ境界の外にあるかを見る。次に部分性を扱う。例外を
+既定値がどう写るか、継承とセッターの境界を見る。次に部分性を扱う。例外を
 投げ得るワード——空列の `first`、範囲外の `nth`、ゼロ除算——が Lean 側で既定値や `Option`
 に写る際のずれと、「全域な部分集合」の境界をどう引くかである。最後に、AI との協働を扱う。
 `V:` / `V::` による定義時検証を実例に、証明を後付けの儀式ではなく定義時の習慣にする運用

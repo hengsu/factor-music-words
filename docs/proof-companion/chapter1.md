@@ -28,7 +28,8 @@ Lean の構文は、現れるたびに説明するよう努めたが、後半で
 ## 1.1 例：音符とフレーズ
 
 題材は `factor-music-words` リポジトリの `music` 語彙である。
-音符は `{ 音高比 長さ }` という2要素の配列で、どちらも正確な有理数だ。
+音符は `{ 音高比 長さ }` という2要素の配列で、長さは正確な有理数、
+音高比は有理数か、休符を表す `f` である（§1.5）。
 音高比は周波数比で、1 が主音、5/4 が純正長三度、3/2 が完全五度、
 2 がオクターブを表す。フレーズは音符の配列である。
 
@@ -36,7 +37,7 @@ Lean の構文は、現れるたびに説明するよう努めたが、後半で
 
 ```factor
 : note ( ratio dur -- note ) 2array ;
-: pitch ( note -- ratio ) first ;
+: pitch ( note -- ratio/f ) first ;
 : dur ( note -- dur ) second ;
 
 :: transpose-note ( note ratio -- note' )
@@ -89,17 +90,22 @@ Lean 側で音符は構造体として表す。これは翻訳器が勝手に決
 
 ```lean
 structure Note where
-  pitch : Rat
+  pitch : Option Rat
   dur : Rat
 deriving DecidableEq, BEq, Repr
 
-instance : Inhabited Note := ⟨⟨1, 1⟩⟩
+instance : Inhabited Note := ⟨⟨some 1, 1⟩⟩
 
 abbrev Phrase := List Note
 ```
 
 `structure` は名前付きフィールドを持つ型の宣言である。
-`Note` は `pitch` と `dur` という2つの有理数（`Rat`）フィールドを持つ。
+`Note` は `pitch` と `dur` の2フィールドを持つ。
+`dur` は有理数（`Rat`）であり、`pitch` は `Option Rat`、
+すなわち有理数か、値の不在を表す `none` のどちらかである。
+Factor 側で休符の音高は `f` であり、模型では `none` に対応する
+（2026-12-24 にこの模型へ移行した。それ以前は `pitch : Rat` で、
+休符を含むワードは型付けできなかった。§1.5）。
 `Phrase` は音符のリスト `List Note` の略記である。
 `deriving` の行は表示（`Repr`）と等号判定（`DecidableEq`、`BEq`）の
 仕組みを自動生成させるものである。差分テストの比較自体は、
@@ -118,10 +124,11 @@ Factor の配列が Lean のリストに対応するのは、順序付き列と�
 他のワードが使うもの）も含まれている。
 
 ```factor
-LEAN-TYPES: { { "ratio" "Rat" } { "dur" "Rat" } { "factor" "Rat" }
+LEAN-TYPES: { { "ratio" "Rat" } { "ratio/f" "Option Rat" }
+              { "dur" "Rat" } { "factor" "Rat" }
               { "base" "Rat" } { "note" "Note" } { "phrase" "Phrase" }
-              { "voices" "List Phrase" } { "freq" "Rat" }
-              { "freqs" "List Rat" } } ;
+              { "voices" "List Phrase" } { "freq" "Option Rat" }
+              { "freqs" "List (Option Rat)" } } ;
 ```
 
 ここが本章の核心である。効果宣言 `( note ratio -- note' )` は、
@@ -133,7 +140,7 @@ LEAN-TYPES: { { "ratio" "Rat" } { "dur" "Rat" } { "factor" "Rat" }
 | Factor の効果 | Lean の型 |
 |---|---|
 | `( ratio dur -- note )` | `Rat → Rat → Note` |
-| `( note -- ratio )` | `Note → Rat` |
+| `( note -- ratio/f )` | `Note → Option Rat` |
 | `( note ratio -- note' )` | `Note → Rat → Note` |
 | `( phrase ratio -- phrase' )` | `Phrase → Rat → Phrase` |
 | `( phrase -- phrase' )` | `Phrase → Phrase` |
@@ -145,6 +152,10 @@ LEAN-TYPES: { { "ratio" "Rat" } { "dur" "Rat" } { "factor" "Rat" }
 
 ただし、宣言と模型の正しさ自体は誰も保証しない。
 `ratio` も `dur` も `Rat` なので、対応を取り違えても型検査は黙っている。
+（以下の取り違え実験は `pitch : Rat` だった模型での実測である。
+現在の `Option Rat` 模型では、フィールド順を取り違えると
+型そのものが合わず、型検査で止まる。取り違えが型検査を
+すり抜けるかどうか自体が、模型の選び方で変わる。）
 例えば前置きの `Note` のフィールド順を `dur`、`pitch` と
 書き間違えた模型で実際に検証すると、翻訳は型検査を通り、
 逆行の法則は証明でき、音高と長さが等しい値だけの差分テストケースも
@@ -162,13 +173,13 @@ LEAN-TYPES: { { "ratio" "Rat" } { "dur" "Rat" } { "factor" "Rat" }
 本章で使う部分をそのまま引く。
 
 ```lean
-def note (ratio : Rat) (dur : Rat) : Note := ⟨ ratio, dur ⟩
+def note (ratio : Rat) (dur : Rat) : Note := ⟨ some ratio, dur ⟩
 
-def pitch (note : Note) : Rat := Note.pitch note
+def pitch (note : Note) : Option Rat := Note.pitch note
 
 def dur (note : Note) : Rat := Note.dur note
 
-def transposeNote (note : Note) (ratio : Rat) : Note := ⟨ (pitch note * ratio), dur note ⟩
+def transposeNote (note : Note) (ratio : Rat) : Note := ⟨ Option.map (fun x => (x * ratio)) (pitch note), dur note ⟩
 
 def up (phrase : Phrase) (ratio : Rat) : Phrase := List.map (fun n => transposeNote n ratio) phrase
 
@@ -181,7 +192,12 @@ def totalDur (phrase : Phrase) : Rat := List.foldl (fun acc n => (acc + dur n)) 
 `⟨ a, b ⟩` は構造体 `Note` の値の構成である。
 ワード名のハイフンは大文字化で消える（`transpose-note` → `transposeNote`）。
 `curry map` は `List.map` とラムダ式 `fun n => ...` になり、
-`reduce` は `List.foldl` になる。`dup` や `swap` のような
+`reduce` は `List.foldl` になる。
+`transposeNote` の `Option.map (fun x => x * ratio) (pitch note)` は、
+音高が `some r` なら `some (r * ratio)`、`none`（休符）なら
+`none` のまま、という意味である。Factor 側の `pitch ratio *` は、
+`f` に数を掛けても `f` のままであるという Factor の真偽値の
+使い方に乗っており、橋はそれを `Option.map` として模型化する。`dup` や `swap` のような
 シャッフルワード（スタック上の値の複製・入れ替えだけを行うワード）は
 記号スタック上で正確に処理されるので、出力には現れない。
 数値リテラルの型は Lean が文脈から決める。`totalDur` の初期値 `0` は、
@@ -209,8 +225,8 @@ def totalDur (phrase : Phrase) : Rat := List.foldl (fun acc n => (acc + dur n)) 
 ```lean
 theorem law_transposeNote_one : ∀ (n : Note), transposeNote n 1 = n := by
   intro n
-  show (⟨ pitch n * 1, dur n ⟩ : Note) = n
-  rw [Rat.mul_one]
+  show (⟨ Option.map (fun x => x * 1) (pitch n), dur n ⟩ : Note) = n
+  simp only [Rat.mul_one, Option.map_id']
   cases n with
   | mk p d => rfl
 ```
@@ -236,10 +252,13 @@ n : Note
 
 ```text
 n : Note
-⊢ { pitch := pitch n * 1, dur := dur n } = n
+⊢ { pitch := Option.map (fun x => x * 1) (pitch n), dur := dur n } = n
 ```
 
-`rw [Rat.mul_one]` は有理数の補題「a * 1 = a」で書き換える。
+`simp only [Rat.mul_one, Option.map_id']` は、有理数の補題
+「a * 1 = a」と、「恒等関数の `Option.map` は何もしない」という
+補題で書き換える。休符（`none`）の場合も、この書き換えで
+場合分けなしに処理される。
 
 ```text
 n : Note
@@ -258,12 +277,17 @@ theorem law_transposeNote_comp :
     ∀ (n : Note) (r s : Rat),
       transposeNote (transposeNote n r) s = transposeNote n (r * s) := by
   intro n r s
-  show (⟨ pitch n * r * s, dur n ⟩ : Note) = ⟨ pitch n * (r * s), dur n ⟩
-  rw [Rat.mul_assoc]
+  show (⟨ Option.map (fun x => x * s) (Option.map (fun x => x * r) (pitch n)), dur n ⟩ : Note)
+      = ⟨ Option.map (fun x => x * (r * s)) (pitch n), dur n ⟩
+  cases hp : pitch n with
+  | none => rfl
+  | some p => simp [Rat.mul_assoc]
 ```
 
-証明は結合律1回である。`show` で両辺を展開すると、
-違いは括弧の位置だけになることが見える。
+証明は、休符かどうかで場合分けして、音符の場合は結合律1回である。
+`show` で両辺を展開すると、違いは括弧の位置だけになることが見える。
+`cases hp : pitch n` は音高が `none` か `some p` かで分ける指定で、
+休符の場合は両辺とも `none` で `rfl` が閉じる。
 これが「定義を展開して、既知の補題で閉じる」という基本形である。
 
 逆行の対合性は、リストの標準補題にそのまま帰着する。
@@ -312,9 +336,11 @@ Factor 側では要素数が
 
 しかしこれはリストに対する帰納法を要する。翻訳器の自動証明は
 小さなタクティクの組（`rfl`、`decide`、`simp` の変種）を試すだけであり、
-この法則はその範囲を超える。`music` 語彙の検証報告では、
-この法則は証明済みではなく未証明として正直に残る（次節）。
+この法則はその範囲を超える。長く、`music` 語彙の検証報告では、
+この法則は証明済みではなく未証明として正直に残っていた。
 証明したければ、帰納法のタクティクを宣言側に書き添える。
+2026-12-24 に実際に書き添えられ、現在は証明済みである（次節）。
+自動証明の範囲を超えることと、証明できないことは、やはり別である。
 法則宣言の `"tactic"` 欄にタクティク列を文字列で書くのである。
 実際、同じ語彙の `law_totalDur_seq`（連結したフレーズの総長は和）は、
 帰納法を書き添えることで証明済みになっている。
@@ -330,22 +356,36 @@ Factor 側では要素数が
 文字列として入っている。）
 自動化の限界と、証明可能性の限界は別物である。
 
-第二に、型が付けられないものがある。`music.forms` 語彙では
-休符は音高が `f` の音符として表される。
+第二に、型が付けられないものがあった。休符である。
+`music.forms` 語彙では、休符は音高が `f` の音符として表される。
 
 ```factor
-:: rest-note ( dur -- note ) f swap 2array ;
-:: rest-note? ( note -- ? ) pitch not ;
+: rest-note ( dur -- note ) f swap 2array ;
+: rest-note? ( note -- ? ) pitch not ;
 ```
 
 `rest-note?` の効果 `( note -- ? )` の `?` は真偽値を表すスロットで、
 `not` は `f` を真、それ以外を偽に変える。つまり「音高が `f` か」を
-判定している。`pitch` フィールドが `Rat` である `Note` 型には `f` は
-入らない。したがって休符を含むワードは現在の模型では翻訳できず、
-名前を挙げて報告される。これは翻訳器の怠慢ではなく模型の選択である。
-音高を `Option Rat`（有理数か、値の不在を表す `none` のどちらか）に
-変えれば休符は入るが、移調の法則の形も変わる。
-何を型に入れ、何を外に置くかは、設計判断として残る。
+判定している。旧い模型では `pitch` フィールドが `Rat` であり、
+`f` の居場所が無かった。休符を含むワードは翻訳できず、
+名前を挙げて報告されていた。これは翻訳器の怠慢ではなく模型の選択である。
+
+2026-12-24 に、模型の側が変わった。音高は `Option Rat` になり、
+休符は `none`、`rest-note?` は「音高が `none` か」の判定として
+翻訳される。移調の法則の形も変わったことは §1.4 で見た通りである。
+休符に触れる5ワードは同日に `music.forms` へ再統合され、
+現在は依存する `music` の分を含めて
+法則21件が証明済み、ケース22件が合格する（実測。第7章 §7.8）。
+内訳は `music` の法則6件・ケース8件と `music.forms` の
+法則15件・ケース14件であり、21/22は休符に触れる5ワード
+だけの数ではない。その5ワードの分は `music.forms` 側の
+法則7件・ケース7件として15/14の中に含まれている。
+ただし模型の移行には代償がある。音高を取り出す `pitch` の型が
+`Option Rat` になり、音高を使う側はすべて `some` / `none` の
+場合分けを引き受ける。`freq-of` の戻り値も `Option Rat` であり、
+休符の周波数は `none` である。何を型に入れ、何を外に置くかは、
+移行した後も設計判断として残る。型に入れた分だけ、
+場合分けの義務が利用側へ移るのである。
 
 ついでに小さな注意を1つ。同じ語彙の `freq-of` は、基準周波数 `base` に
 音高比を掛けて実周波数を求めるワードである。
@@ -355,7 +395,7 @@ Factor 側では要素数が
 ```
 
 Factor では最後に `>float` で浮動小数点に落とすが、翻訳では
-有理数のまま恒等写像になる。
+有理数のまま恒等写像になる（休符では `none` のままである）。
 橋は有理数モードで動いており、浮動小数点の意味論は扱わない。
 したがって `freq` についての法則が証明できても、それは有理数としての
 値についての主張であり、実際の浮動小数点の丸めについては何も言っていない。
@@ -375,7 +415,8 @@ LAWS: {
      { "statement" "∀ (n : Note), transposeNote n 1 = n" } }
   ...
   H{ { "name" "law_totalDur_up" }
-     { "statement" "∀ (p : Phrase) (r : Rat), totalDur (up p r) = totalDur p" } }
+     { "statement" "∀ (p : Phrase) (r : Rat), totalDur (up p r) = totalDur p" }
+     { "tactic" "intro p r\n  have h : ..." } }
 } ;
 ```
 
@@ -384,7 +425,7 @@ LAWS: {
 ```factor
 CASES: {
   H{ { "name" "totalDur" }
-     { "lean" "totalDur [⟨1, 1⟩, ⟨9/8, 1⟩, ⟨5/4, 1⟩, ⟨1, 1⟩]" }
+     { "lean" "totalDur [⟨some 1, 1⟩, ⟨some (9/8), 1⟩, ⟨some (5/4), 1⟩, ⟨some 1, 1⟩]" }
      { "factor" [ { { 1 1 } { 9/8 1 } { 5/4 1 } { 1 1 } } total-dur ] } }
   ...
 } ;
@@ -408,9 +449,9 @@ USING: factor.lean prettyprint assocs kernel ;
 ```text
 proved:
 { "law_retro_retro" "law_transposeNote_one" "law_stretchNote_one"
-  "law_totalDur_singleton" "law_totalDur_seq" }
+  "law_totalDur_singleton" "law_totalDur_seq" "law_totalDur_up" }
 unproved:
-{ "law_totalDur_up" }
+{ }
 passed:
 { "totalDur" "freqs" "freqsUp" "retroPitches" "augmentTotal"
   "seqTotal" "parTotals" "retroHead" }
@@ -423,7 +464,9 @@ unsupported: { }
 範囲外のワードがあれば、黙って誤訳されず、名前を挙げてここに現れる。
 `passed` は差分テスト（L2）のケースで、同じ入力を Factor と Lean の
 両方で実行し、結果を正準表示形（有理数は `n/d`、音符は `⟨r, d⟩`、
-リストは `[a, b]`）の文字列にして比べる。Lean 側は `#eval` の表示を、
+休符は `⟨false, d⟩`、リストは `[a, b]`）の文字列にして比べる。
+`some` は表示では剥がされ、`none` は `false` になる。
+Factor 側の `f` と同じ表示に寄せるためである。Lean 側は `#eval` の表示を、
 Factor 側は橋が同じ形に整形したものを用いる。
 値の等号そのものではなく、表示の一致を見る方式である。
 証明は「すべての入力について」を保証するが、翻訳自体が
@@ -507,18 +550,22 @@ by the outer call's reload, and the outer call's report is the result」
 タプルから構造体への翻訳、そして部分性——例外を投げ得るワードと
 全域な部分集合の境界——を扱う。境界の外側は消えない。
 ここでも冒頭の注意が効く。純粋性は必要条件であって十分条件ではなく、
-範囲外の表にある相互再帰や2値返却のように、純粋なワードでも
+範囲外の表にある相互再帰のように、純粋なワードでも
 翻訳できないものがある。
 現在の到達範囲を大まかにまとめると次の通りである。
 
 | 範囲内 | 範囲外（名前を挙げて報告される） |
 |---|---|
 | 算術・比較、シャッフルワード | 入出力、FFI |
-| 列の操作（map / reduce / filter / sort など） | 破壊的変更（`set-nth`、セッター） |
+| 列の操作（map / reduce / filter / sort など） | 呼び出し側と共有する値への破壊的変更 |
 | 連想リスト、文字列（コードポイント列として） | 浮動小数点の意味論 |
 | 構造的再帰（リストの残り・自然数の前任への再帰） | 相互再帰、非構造的再帰 |
 | タプルから構造体への翻訳 | 汎用ディスパッチ、タプル継承 |
-| 条件分岐、コンビネータ、`::` ローカル | 2つの値を返すワード |
+| 条件分岐、コンビネータ、`::` ローカル | 例外の送出と捕捉（`throw` / `recover`） |
+| 複数の値を返すワード（組として） | 変数の引用を渡す `bi` / `cleave` / `compose` |
+| 自分で作った値への `set-nth`・セッター（制限付き） | `execute`、計算で作った関数値の実行 |
 
 正確な一覧は橋の HELP（`factor.lean` 語彙のドキュメント）にある。
+この表は2026-12-24 の到達範囲である。複数出力と破壊的変更の
+制限付き翻訳については第3章 §3.5 と第4章 §4.5 で述べる。
 範囲の内側では、効果宣言を書く習慣が、そのまま証明の入口になる。

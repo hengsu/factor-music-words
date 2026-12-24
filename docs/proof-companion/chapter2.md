@@ -14,12 +14,14 @@
 第三の段階も、最後はタクティクを書き添える形に帰着する。
 違うのは仕事の場所である。第二の段階では証明だけが仕事だが、
 第三の段階では、主張に使う述語の形を整えること自体が仕事になる。
-第1章で未証明のまま残した法則にも触れる。
-ただし先に断っておくと、証明できるようになるのは
-名前を変えてタクティクを添えた `seq-demo` 側の宣言であり、
-`music` 語彙側の宣言は手つかずで、報告では未証明のまま残る。
-この章は `music` 語彙の宣言を変更しない、という選択のためである
-（添えれば証明できることは §2.3 で述べる）。
+第1章で長く未証明のまま残っていた法則にも触れる。
+この章の初稿の時点では、証明できるのは名前を変えて
+タクティクを添えた `seq-demo` 側の宣言であり、
+`music` 語彙側の宣言は手つかずで、報告では未証明のまま残っていた。
+2026-12-24 に `music` 側の宣言にもタクティクが添えられ、
+現在は両方とも証明済みである（§2.3、§2.6）。
+同じ主張が、タクティクの有無で証明済みにも未証明にもなる
+という対照は、記録として残す。
 
 注意は第1章と同じである。証明されるのは翻訳された
 Lean 定義についての性質であり、翻訳の正しさは差分テストで
@@ -66,7 +68,7 @@ def seq (phrase1 : Phrase) (phrase2 : Phrase) : Phrase := (phrase1 ++ phrase2)
 
 `long-notes` は長さ1拍以上の音符だけを残し（`filter` は
 述語を満たす要素だけを残す）、`pitches` は各音符の
-音高比を取り出す。`asc` は数値の列を昇順に並べ替える。
+音高を取り出す。休符の音高は `f` である。`asc` は数値の列を昇順に並べ替える。
 `<=>` は2値を比べて順序記号 `+lt+` / `+eq+` / `+gt+` の
 いずれかを返すワードで、`sort-with` は比較の引用を受け取って
 並べ替える。実際に動かすとこうなる。
@@ -92,16 +94,20 @@ def seq (phrase1 : Phrase) (phrase2 : Phrase) : Phrase := (phrase1 ++ phrase2)
 
 ```factor
 LEAN-TYPES: { { "phrase" "Phrase" } { "ratio" "Rat" } { "dur" "Rat" }
-              { "freqs" "List Rat" } { "n" "Nat" }
+              { "freqs" "List (Option Rat)" } { "n" "Nat" }
               { "xs" "List Rat" } { "ys" "List Rat" } } ;
 ```
+
+`freqs` が `List (Option Rat)` なのは、音高が `Option Rat` で
+あるためである（第1章 §1.5）。休符を含むフレーズの `pitches` は
+`none` を含む列になる。
 
 翻訳結果はこうなる（実際の出力）。
 
 ```lean
 def longNotes (phrase : Phrase) : Phrase := List.filter (fun n => decide ((dur n ≥ 1))) phrase
 
-def pitches (phrase : Phrase) : List Rat := List.map (fun n => pitch n) phrase
+def pitches (phrase : Phrase) : List (Option Rat) := List.map (fun n => pitch n) phrase
 
 def asc (xs : List Rat) : List Rat := List.mergeSort xs (leOfCompare (fun a b => ordOfLe (fun a1 b2 => decide ((a1 ≤ b2))) a b))
 ```
@@ -243,15 +249,16 @@ ih : up (up ns r) s = up ns (r * s)
 ゴールとして残る。それは第1章の音符版の証明
 （結合律1回）に帰着する。
 
-もう1件、第1章で未証明のまま残した法則に触れる。
+もう1件、第1章で長く未証明のまま残っていた法則に触れる。
 「移調しても総長は変わらない」である。
-冒頭で断った通り、ここで証明するのは同じ主張に対する
-証明の書き方であり、宣言としては名前を変えた
-`seq-demo` 側の `law_totalDur_up_ind` になる（§2.6）。
-`music` 語彙側の `law_totalDur_up` はタクティクなしのまま
-未証明に残る。この章が `music` の宣言を変更しないためで、
-原理的には同じタクティクを `music` 側に添えれば証明済みになる
-（実際に添えて検証し、確認した）。
+ここで証明するのは同じ主張に対する証明の書き方であり、
+宣言としては名前を変えた `seq-demo` 側の
+`law_totalDur_up_ind` になる（§2.6）。
+`music` 語彙側の `law_totalDur_up` は、初稿の時点では
+タクティクなしのまま未証明に残っていた。
+同じタクティクを `music` 側に添えれば証明済みになることは
+当時から実測済みであり、2026-12-24 に実際に添えられた。
+現在は `music` 側も証明済みである。
 
 ```lean
 ∀ (p : Phrase) (r : Rat), totalDur (up p r) = totalDur p
@@ -419,21 +426,26 @@ theorem law_rondo_length :
 再帰呼び出しが `map` や `filter` の引用の中にある場合も
 範囲外である。
 
-ただし、ここに境界がある。`music.forms` 語彙全体は
-検証対象にならない。第1章で見た `rest-note?`——
-休符の音高が `f` であること——が模型に型付けできないためである。
+ただし、ここに境界があった。初稿の時点では、`music.forms`
+語彙全体は検証対象にならなかった。第1章で見た `rest-note?`——
+休符の音高が `f` であること——が模型に型付けできなかったためである。
 依存語彙の取り込みは語彙単位であり、
 範囲外のワードが1つあると、その語彙全体の翻訳が止まる。
 実際に `rondo` を使う語彙を検証すると、
 `unsupported` に `not`（`rest-note?` の本体）が現れ、
 翻訳結果は空になった。`rondo` 自体は翻訳できるのに、
 同じ語彙に住んでいるというだけで巻き添えになる。
-これは橋の現在の制限であり、純粋性が必要条件で
-あって十分条件でないことの、もう1つの現れである。
+これは純粋性が必要条件であって十分条件でないことの、
+もう1つの現れである。
 実務上の回避策は、検証したいワードを範囲外ワードの
-無い語彙へ分けて置くことである。語彙の分割は
-プログラムの構造にも効くので、検証のためだけの
-小細工とは限らない。
+無い語彙へ分けて置くことであり、実際に分割が実施された
+（第7章）。2026-12-24 に音高の模型が `Option Rat` になってからは、
+休符側も検証対象であり、分割はもはや検証のためには
+必要ではない。同日に5ワードは `music.forms` へ再統合された。
+それでも語彙単位の取り込み自体は残っており、
+範囲外ワードを含む語彙では、今も全体が巻き添えになる。
+語彙の分割はプログラムの構造にも効くので、
+検証のためだけの小細工とは限らない。
 相互再帰（2つのワードが互いを呼ぶ形）も範囲外で、
 名前を挙げて報告される。
 
@@ -573,18 +585,34 @@ b ≤ a」という全順序性の補題である。
 ケースで確かめられている。橋のデモ語彙
 `factor.lean.demo-sort` には、降順の比較関数、
 重複キーでの安定性、空・単一要素、文字列の比較など
-12件のケースがあり、すべて合格する（実際の報告で確認した）。
+20件のケースがあり、すべて合格する（2026-12-24 の報告で確認した）。
 安定性のケースは、組の列
 `[⟨1, 10⟩, ⟨0, 20⟩, ⟨1, 11⟩, ⟨0, 21⟩]` を
 第1要素で並べ替えるもので、キーが等しい組同士
 （10 と 11、20 と 21）の順序が保たれることを見る。
-安定性は原理的に証明できない性質ではない。
-標準ライブラリには安定性に関する補題
-（`List.sublist_mergeSort` など）があり、材料は存在する。
-この章では証明を試みず、ケースで押さえるに留めた、
-という位置づけである。証明していない性質は、
-差分テストが有限個の入力で押さえる。
+
+2026-12-24 に、この節の橋渡しは橋の前置きへ移った。
+`Pairwise` から `SortedBy` への変換は前置きの補題
+`sortedBy_of_pairwise`、整列性そのものは `sortedBy_mergeSort`、
+安定性は `filter_mergeSort_eq` と `filter_mergeSort_key_eq`
+（等しいキーを持つ要素だけを取り出すと、並べ替えの前後で
+列が一致する、という形）として置かれ、いずれも公理検査で
+標準公理のみに依存することが確認されている。
+前置きの定理は全部で24件である。
+デモ語彙には、これらを使って数行のタクティクで書かれた
+整列性と安定性の法則が入り、法則8件が証明済みである（実測）。
+上の手書きの証明は、その材料がどこから来たかを示す記録として残す。
+証明していない性質は、差分テストが有限個の入力で押さえる。
 第1章の両輪が、ここでも働いている。
+
+並べ替えの家族も広がった。`sort-keys` / `sort-values` と
+その逆順形、`inv-sort-by` が翻訳できるようになった。
+`natural-sort` は、実測と Factor のソース確認の結果、
+「数値部分を数として比べる」ものではなく、`sort` の
+非推奨の別名であることが分かった。文字列としては
+`"a10"` が `"a2"` より前に来る辞書式順序であり、橋は
+`sort` として翻訳する。名前から意味を推測せず、実測で
+確かめるという第6章の規律が、ここでも効いた形である。
 
 ## 2.6 読者が回す
 
@@ -606,7 +634,7 @@ USING: factor.lean.decl kernel math math.order music sequences sorting ;
 IN: seq-demo
 
 LEAN-TYPES: { { "phrase" "Phrase" } { "ratio" "Rat" } { "dur" "Rat" }
-              { "freqs" "List Rat" } { "n" "Nat" }
+              { "freqs" "List (Option Rat)" } { "n" "Nat" }
               { "xs" "List Rat" } { "ys" "List Rat" } } ;
 
 ! long-notes: keep notes of at least one beat.
@@ -633,7 +661,7 @@ LAWS: {
      { "statement" "∀ (xs : List Rat), (asc xs).length = xs.length" } }
   H{ { "name" "law_up_fusion" }
      { "statement" "∀ (p : Phrase) (r s : Rat), up (up p r) s = up p (r * s)" }
-     { "tactic" "intro p r s\n  induction p with\n  | nil => rfl\n  | cons n ns ih =>\n      show transposeNote (transposeNote n r) s :: up (up ns r) s\n        = transposeNote n (r * s) :: up ns (r * s)\n      rw [ih]\n      congr 1\n      show (⟨ pitch n * r * s, dur n ⟩ : Note)\n        = ⟨ pitch n * (r * s), dur n ⟩\n      rw [Rat.mul_assoc]" } }
+     { "tactic" "intro p r s\n  induction p with\n  | nil => rfl\n  | cons n ns ih =>\n      show transposeNote (transposeNote n r) s :: up (up ns r) s\n        = transposeNote n (r * s) :: up ns (r * s)\n      rw [ih]\n      congr 1\n      show (⟨ Option.map (fun x => x * s) (Option.map (fun x => x * r) (pitch n)), dur n ⟩ : Note)\n        = ⟨ Option.map (fun x => x * (r * s)) (pitch n), dur n ⟩\n      cases hp : pitch n with\n      | none => rfl\n      | some q => simp [Rat.mul_assoc]" } }
   H{ { "name" "law_totalDur_up_ind" }
      { "statement" "∀ (p : Phrase) (r : Rat), totalDur (up p r) = totalDur p" }
      { "tactic" "intro p r\n  have h : ∀ (q : Phrase) (t : Rat),\n      List.foldl (fun acc n => acc + dur n) t q = t + totalDur q := by\n    intro q t\n    induction q generalizing t with\n    | nil => simp [totalDur, Rat.add_zero]\n    | cons n ns ih =>\n        show List.foldl (fun acc n => acc + dur n) (t + dur n) ns\n          = t + totalDur (n :: ns)\n        rw [ih]\n        show (t + dur n) + totalDur ns\n          = t + List.foldl (fun acc n => acc + dur n) (0 + dur n) ns\n        rw [ih, Rat.zero_add, Rat.add_assoc]\n  induction p with\n  | nil => rfl\n  | cons n ns ih =>\n      show totalDur (transposeNote n r :: up ns r) = totalDur (n :: ns)\n      show List.foldl (fun acc n => acc + dur n) (0 + dur (transposeNote n r)) (up ns r)\n        = List.foldl (fun acc n => acc + dur n) (0 + dur n) ns\n      rw [h, h, ih]\n      rfl" } }
@@ -644,13 +672,13 @@ LAWS: {
 
 CASES: {
   H{ { "name" "longNotes-case" }
-     { "lean" "longNotes [⟨1, 1/2⟩, ⟨9/8, 1⟩, ⟨5/4, 2⟩]" }
+     { "lean" "longNotes [⟨some 1, 1/2⟩, ⟨some (9/8), 1⟩, ⟨some (5/4), 2⟩]" }
      { "factor" [ { { 1 1/2 } { 9/8 1 } { 5/4 2 } } long-notes ] } }
   H{ { "name" "longNotes-empty" }
      { "lean" "longNotes []" }
      { "factor" [ { } long-notes ] } }
   H{ { "name" "pitches-single" }
-     { "lean" "pitches [⟨3/2, 1⟩]" }
+     { "lean" "pitches [⟨some (3/2), 1⟩]" }
      { "shape" "list" }
      { "factor" [ { { 3/2 1 } } pitches ] } }
   H{ { "name" "asc-case" }
@@ -695,12 +723,12 @@ factor -roots=$PWD run-seq-demo.factor
 ```text
 proved:
 { "law_retro_retro" "law_transposeNote_one" "law_stretchNote_one"
-  "law_totalDur_singleton" "law_totalDur_seq"
+  "law_totalDur_singleton" "law_totalDur_seq" "law_totalDur_up"
   "law_up_seq" "law_seq_assoc" "law_retro_seq" "law_up_length"
   "law_longNotes_idem" "law_asc_length" "law_up_fusion"
   "law_totalDur_up_ind" "law_asc_sorted" }
 unproved:
-{ "law_totalDur_up" }
+{ }
 passed:
 { "totalDur" "freqs" "freqsUp" "retroPitches" "augmentTotal"
   "seqTotal" "parTotals" "retroHead"
@@ -713,14 +741,19 @@ dependencies: { "music" }
 
 `seq-demo` の法則9件はすべて証明済みである。
 自動で閉じた6件と、タクティクを添えた3件である。
-未証明に残る `law_totalDur_up` は `music` 語彙側の宣言で、
-タクティクが添えられていないため自動証明の範囲を超える。
-同じ主張が、添えるタクティクの有無で
-証明済みにも未証明にもなることが、報告の上で見えている。
+依存先 `music` の法則6件もすべて証明済みで、未証明は無い。
+初稿の時点では `law_totalDur_up` が未証明に残っており、
+同じ主張がタクティクの有無で証明済みにも未証明にもなることが
+報告の上で見えていた。2026-12-24 に `music` 側へも
+タクティクが添えられ、その対照は記録の中にだけ残る。
 差分テストは空列と単一要素の境界ケースを含み、
 すべて合格している。`dependencies` 欄は、
 取り込まれた依存語彙の一覧である。ここでは `music` だけが
 取り込まれたことが分かる。
+報告には法則とケースの出所を示す `law-vocabs` / `case-vocabs`
+欄も付くようになった（2026-12-24）。`law_totalDur_up` が
+`music`、`law_totalDur_up_ind` が `seq-demo` と引けるので、
+依存先の法則と自分の法則は報告の上でも見分けられる。
 ケース宣言の `"shape" "list"` は、結果の表示形の指定である。
 要素が2つの列は、橋の正準表示では組 `⟨a, b⟩` と
 区別がつかなくなるため、「これは列として表示せよ」と
@@ -741,6 +774,8 @@ dependencies: { "music" }
 例外を投げ得るワードと全域な部分集合の境界——を扱う。
 境界の外側は消えない。相互再帰、範囲外ワードを含む
 語彙全体の巻き添え、比較関数の性質の保証は、
-いずれも橋の外に残る。範囲の内側では、
+いずれも橋の外に残る。休符の境界は模型の移行で消えたが、
+それは境界が無くなったのではなく、場合分けの義務が
+音高を使う側へ移ったということである。範囲の内側では、
 効果宣言と帰納法が、列についての主張を
 機械で確かめる道具になる。

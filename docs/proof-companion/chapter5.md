@@ -149,6 +149,7 @@ PANIC の文字列は、報告の `diff-output` 欄（Lean の生出力）の中
 | 型付きスロットへの不正な `boa` | `bad-slot-value` | 構成子は型の値しか受けない |
 | 非構造的・相互再帰 | 止まらないことがある | 翻訳されず、理由付きで報告 |
 | 遅延リスト `lfrom` など | 無限列が作れる | 翻訳されず、名前を挙げて報告 |
+| 範囲外の `set-nth` | 例外 | `List.set` は全域（何もしない）。所有権制限付きで翻訳（第4章 §4.5） |
 
 表の用語を一言ずつ補う。
 `head` は列の先頭から指定個数を取り、`tail` は先頭から指定個数を落とす。
@@ -224,6 +225,7 @@ errors: untranslatable word: throw (in vocabulary throw-demo)
 
 デモ語彙 `partial-demo` の定義を見る。
 音符の模型は第1章と同じで、前置きファイルに `Note` 構造体と `Phrase` を置く。
+音高は `Option Rat` であり、既定の音符は `⟨some 1, 1⟩` である。
 
 ```factor
 : reciprocal ( x -- y ) 1 swap / ;
@@ -247,17 +249,17 @@ errors: untranslatable word: throw (in vocabulary throw-demo)
 ```lean
 def reciprocal (x : Rat) : Rat := (1 / x)
 def reciprocalOrZero (x : Rat) : Rat := (if (x = 0) then 0 else reciprocal x)
-def nthNote (i : Nat) (phrase : Phrase) : Note := List.getD phrase i ⟨1, 1⟩
+def nthNote (i : Nat) (phrase : Phrase) : Note := List.getD phrase i ⟨some 1, 1⟩
 def firstNote (phrase : Phrase) : Note := List.head! phrase
 def lookup (k : List Nat) (table : List ((List Nat) × Rat)) : Option Rat := assocAt k table
 def parseNum (s : List Nat) : Option Rat := parseRat s
 ```
 
-`nthNote` の既定値 `⟨1, 1⟩` は、`Note` 型の既定値である。
+`nthNote` の既定値 `⟨some 1, 1⟩` は、`Note` 型の既定値である。
 範囲外では主音・1拍の音符が返る。
 Factor では例外になる入力である。
 この既定値は橋が型から機械的に決めるもので、音楽的な意味は無い。
-しかも `⟨1, 1⟩` は普通の音符として現れる値でもある。
+しかも `⟨some 1, 1⟩` は普通の音符として現れる値でもある。
 失敗した読み取りと、本当に主音・1拍だった読み取りは、値だけでは区別が付かない。
 正しいコードは、この値が観測されない範囲でだけ使うことが前提になる。
 
@@ -273,7 +275,7 @@ LEAN-TYPES: { { "x" "Rat" } { "y" "Rat" } { "i" "Int" }
 ```
 
 ```lean
-def nthInt (i : Int) (phrase : Phrase) : Note := List.getD phrase (Int.toNat i) ⟨1, 1⟩
+def nthInt (i : Int) (phrase : Phrase) : Note := List.getD phrase (Int.toNat i) ⟨some 1, 1⟩
 ```
 
 `Int` 宣言では負の添字が型を通り、`Int.toNat` で0に倒れて先頭の音符を返す。
@@ -367,13 +369,13 @@ Factor 側でも `reciprocal-or-zero` は全域であり、模型と挙動が一
 一方、空フレーズについての法則も証明できてしまう。
 
 ```lean
-firstNote [] = ⟨1, 1⟩
+firstNote [] = ⟨some 1, 1⟩
 ```
 
 自動証明で閉じる。
 だが Factor の `{ } first-note` は `bounds-error` を投げる。
 模型の既定値についての定理が、Factor の例外を何も語らないことの、最も単純な例である。
-しかも `⟨1, 1⟩` は通常の音符と区別が付かないので、この定理の右辺だけを見ても失敗の痕跡は無い。
+しかも `⟨some 1, 1⟩` は通常の音符と区別が付かないので、この定理の右辺だけを見ても失敗の痕跡は無い。
 
 `Option` の法則は素直である。
 空の表への検索は `none` になる。
@@ -404,18 +406,18 @@ Factor の `f` と Lean の `none` が、正準表示形の上で同じものと
 ```factor
 CASES: {
   H{ { "name" "nth-case" }
-     { "lean" "nthNote 1 [⟨1, 1⟩, ⟨5/4, 1/2⟩]" }
+     { "lean" "nthNote 1 [⟨some 1, 1⟩, ⟨some (5/4), 1/2⟩]" }
      { "factor" [ 1 { { 1 1 } { 5/4 1/2 } } nth-note ] } }
   H{ { "name" "nth-oob-case" }
-     { "lean" "nthNote 5 [⟨1, 1⟩, ⟨5/4, 1/2⟩]" }
+     { "lean" "nthNote 5 [⟨some 1, 1⟩, ⟨some (5/4), 1/2⟩]" }
      { "factor" [ 5 { { 1 1 } { 5/4 1/2 } } nth-note ] } }
   H{ { "name" "nth-case-after" }
-     { "lean" "nthNote 0 [⟨1, 1⟩, ⟨5/4, 1/2⟩]" }
+     { "lean" "nthNote 0 [⟨some 1, 1⟩, ⟨some (5/4), 1/2⟩]" }
      { "factor" [ 0 { { 1 1 } { 5/4 1/2 } } nth-note ] } }
 } ;
 ```
 
-報告は次の通りである（実際の出力）。
+初稿の時点の報告は次の通りだった（当時の実際の出力）。
 
 ```text
 passed: { }
@@ -424,19 +426,41 @@ details: { }
 errors: T{ bounds-error { index 5 } { seq { { 1 1 } { 1+1/4 1/2 } } } }
 ```
 
-Factor 側で例外が出たケースが1件あると、差分テスト全体が止まり、正常なケースも含めて全件が失敗として報告される。
-仕組みは橋の実装にある。
-差分テストは全ケースの Factor 側を順に実行し、例外を個別には捕まえない。
-例外は検証全体の受け口まで伝わり、受け口は全ケースを失敗として報告し直す。
+Factor 側で例外が出たケースが1件あると、差分テスト全体が止まり、正常なケースも含めて全件が失敗として報告されていた。
+仕組みは橋の実装にあった。
+差分テストは全ケースの Factor 側を順に実行し、例外を個別には捕まえなかった。
+例外は検証全体の受け口まで伝わり、受け口は全ケースを失敗として報告し直していた。
 `details` は通常、各ケースの名前・Factor 側の表示・Lean 側の表示・一致かどうかを並べた欄である。
-巻き添えのときはこの欄自体が作られず、空になる。
-どのケースがどうずれたかは分からず、`errors` 欄の例外だけが手がかりである。
+巻き添えのときはこの欄自体が作られず、空になった。
+どのケースがどうずれたかは分からず、`errors` 欄の例外だけが手がかりだった。
 ゼロ除算のケースでも同じで、`division-by-zero` が `errors` に出て全件失敗になった（実測）。
-つまり、境界ケースを素朴に書くと、ずれの検出ではなく巻き添えが起きる。
+つまり、境界ケースを素朴に書くと、ずれの検出ではなく巻き添えが起きていた。
 これは検出の成功ではなく、診断情報の喪失である。
-橋の現在の制限であり、正直に述べておく。
-例外が起きることを期待するケース、という書き方は現状では存在しない。
+
+2026-12-24 に、各ケースは分離して実行されるようになった。
+同じ語彙を現在の橋で回すと、`nth-case` と `nth-case-after` は
+合格し、不合格は `nth-oob-case` だけである（実測）。
+その詳細は次の形で残る。
+
+```text
+{ "name" "nth-oob-case" }
+{ "lean" "⟨1, 1⟩" }
+{ "factor" "factor exception: T{ bounds-error { index 5 } ..." }
+{ "match" f }
+{ "error" "factor exception: T{ bounds-error { index 5 } ..." }
+```
+
+Lean 側は既定値 `⟨1, 1⟩`（表示形。実体は `⟨some 1, 1⟩`）を返し、
+Factor 側は例外であり、その例外が詳細の `error` 欄と
+Factor 側の表示の両方に残る。表示の失敗や、Lean 側で
+値が得られない場合も、そのケースだけが不合格になる。
+境界ケースは書けるようになった。ただし、例外が起きることを
+期待するケース、という書き方は今も存在しない。
 ケースは両側の値の一致だけを述べる形であり、例外を期待値にする欄は無い。
+理由は模型の側にある。Lean の模型は全域であり、
+「例外と既定値が対応する」という主張を書く場所が無いからである。
+例外ケースは不合格として記録される。その記録自体が、
+模型の約束が Factor の例外とずれる場所の表示である。
 
 では、ずれはどうやって確かめるのか。
 Factor 側が例外を投げない形で、Lean 側の値だけを観測する手がある。
@@ -471,11 +495,13 @@ Factor では `bounds-error` である。
 通常のケースは、Factor 側が値を返す範囲で書き、境界の外は法則の前提条件で切り分けるのが正しい使い方である。
 
 `firstNote []` のケースも同じ構造である。
-Lean 側は既定値 `⟨1, 1⟩` を返し、橋はその値を拾う。
+Lean 側は既定値 `⟨some 1, 1⟩` を返し、橋はその値を拾う。
 PANIC の表示は報告の `diff-output` 欄の中にだけ残り、画面にも `errors` にも出ない。
-Factor 側に空フレーズを渡せば例外で全体が止まる。
-だから境界ケースは、模型の値と Factor の値を比べる形では書けない。
-書けるのは、前提条件付きの法則と、全域化した防御版についての法則である。
+Factor 側に空フレーズを渡せば例外になるが、今はそのケースだけが
+不合格になり、例外が詳細に残る。
+境界ケースは書ける。ただし書けるのは「ずれている」という
+記録までであり、例外と既定値の対応を主張する法則ではない。
+主張として書けるのは、前提条件付きの法則と、全域化した防御版についての法則である。
 
 ## 5.5 非停止と遅延の境界
 
@@ -600,11 +626,11 @@ Haskell の companion が遅延を証明の対象にするのとは対照的に�
 /- Lean prelude for partial-demo: the Note/Phrase model, same
    shape as the music vocabulary's prelude. -/
 structure Note where
-  pitch : Rat
+  pitch : Option Rat
   dur : Rat
 deriving DecidableEq, BEq, Repr
 
-instance : Inhabited Note := ⟨⟨1, 1⟩⟩
+instance : Inhabited Note := ⟨⟨some 1, 1⟩⟩
 
 abbrev Phrase := List Note
 ```
@@ -658,7 +684,7 @@ LAWS: {
      { "tactic"
        "intro p h\n  cases p with\n  | nil => exact absurd rfl h\n  | cons n p => rfl" } }
   H{ { "name" "law_first_empty" }
-     { "statement" "firstNote [] = ⟨1, 1⟩" } }
+     { "statement" "firstNote [] = ⟨some 1, 1⟩" } }
   H{ { "name" "law_lookup_empty" }
      { "statement" "∀ (k : List Nat), lookup k [] = none" }
      { "tactic" "intro k\n  rfl" } }
@@ -671,10 +697,10 @@ CASES: {
      { "lean" "reciprocalOrZero 0" }
      { "factor" [ 0 reciprocal-or-zero ] } }
   H{ { "name" "nth-case" }
-     { "lean" "nthNote 1 [⟨1, 1⟩, ⟨5/4, 1/2⟩]" }
+     { "lean" "nthNote 1 [⟨some 1, 1⟩, ⟨some (5/4), 1/2⟩]" }
      { "factor" [ 1 { { 1 1 } { 5/4 1/2 } } nth-note ] } }
   H{ { "name" "first-case" }
-     { "lean" "firstNote [⟨5/4, 1/2⟩, ⟨1, 1⟩]" }
+     { "lean" "firstNote [⟨some (5/4), 1/2⟩, ⟨some 1, 1⟩]" }
      { "factor" [ { { 5/4 1/2 } { 1 1 } } first-note ] } }
   H{ { "name" "lookup-hit-case" }
      { "lean" "lookup (str \"a\") [⟨str \"a\", 3/2⟩]" }
@@ -768,7 +794,7 @@ dependencies:
 失敗がプログラムの誤りであり、例外で止まること自体が仕様なら、例外のまま境界の外に置くのがよい。
 前提条件付きの法則は、呼び出し側が前提条件を満たす義務を負う。
 その義務を誰がどう果たすかは、法則の外側の話である。
-境界ケースの巻き添えは、ずれの検出ではなく診断の喪失である。
+境界ケースの巻き添えは診断の喪失だったが、ケース分離で解消した。例外を期待する書式は今も無い。
 `string>number` の `none` は、解析失敗と模型の外の数値表記を区別しない。
 翻訳できないことは、止まらないことではない。
 有限の接頭辞の法則は、無限列の性質ではない。
@@ -776,4 +802,4 @@ dependencies:
 
 最後の章では、AI との協働を扱う。
 具体的には、`V:` / `V::` による定義時検証を実例に、法則とケースを定義のそばに置く運用、型提案 `propose-types` で宣言の下書きを作る手順、証明が閉じないときの報告の読み方を扱う。
-そして限界として、宣言の正しさは誰も保証しないこと、境界ケースの巻き添えのような橋自身の制限、証明と差分テストの両輪がどこまで届くかをまとめる。
+そして限界として、宣言の正しさは誰も保証しないこと、橋自身の制限、証明と差分テストの両輪がどこまで届くかをまとめる。
