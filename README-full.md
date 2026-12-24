@@ -52,9 +52,6 @@ music/music-docs.factor     help documentation for the core words
 music/forms/forms.factor    formatters for fixed forms (IN: music.forms)
 music/forms/forms-tests.factor   unit tests for the formatters
 music/forms/forms-docs.factor    help documentation for the formatters
-music/forms/rest/rest.factor    rests, delayed entries, canon (IN: music.forms.rest)
-music/forms/rest/rest-tests.factor   unit tests for rests and canon
-music/forms/rest/rest-docs.factor    help documentation for rests and canon
 music/optimize/optimize.factor   automatic factorization (IN: music.optimize)
 music/optimize/optimize-tests.factor   unit tests for the optimizer
 music/optimize/optimize-docs.factor  help documentation for the optimizer
@@ -112,7 +109,7 @@ examples/demo.factor        a minimal end-to-end demo (phrase model)
 examples/demo.mp3           audio rendered from the demo
 examples/turkish-march.factor   Mozart's Rondo alla Turca, full piece (event model)
 examples/turkish-march.mp3      audio rendered from the program (2:17)
-examples/canon-demo.factor  Frere Jacques as a four-voice round (music.forms.rest)
+examples/canon-demo.factor  Frere Jacques as a four-voice round (music.forms)
 examples/canon-demo.mp3     audio rendered from the canon demo
 examples/rondo-demo.factor  a five-part rondo, ABACA (music.forms)
 examples/rondo-demo.mp3     audio rendered from the rondo demo
@@ -189,16 +186,21 @@ The demo builds a four-note motif (`1, 9/8, 5/4, 3/2`), sequences it with
 itself transposed up a fifth, and finishes with the retrograde — ten
 beats in all.
 
-## Formatters (`music.forms` and `music.forms.rest` vocabularies)
+## Formatters (`music.forms` vocabulary)
 
 A formatter is a higher-order combinator: give it thematic material
 and it assembles a complete piece in a classical fixed form. The
 phrase model gains rests — a note whose pitch is `f` — so voices can
-enter late. The words that touch rests (`canon`, `rest-note`,
-`rest-note?`, `delay-by`) live in `music.forms.rest`; the rest stay
-in `music.forms`, which carries Lean bridge declarations, laws and
-differential cases and verifies as a whole (see
-`docs/proof-companion/`, chapter 7).
+enter late. All the formatters, including the words that touch
+rests (`canon`, `rest-note`, `rest-note?`, `delay-by`), live in
+`music.forms`, which carries Lean bridge declarations, laws and
+differential cases and verifies as a whole (21 laws proved and
+22 cases passed including its `music` dependency; see
+`docs/proof-companion/`, chapter 7). (The rest-touching words
+were split into `music.forms.rest` on 2026-12-20, when a rest's
+pitch `f` could not be typed in the Lean `Note` model, and
+merged back on 2026-12-24 after the model gained
+`pitch : Option Rat`.)
 
 | Word | Stack effect | Form |
 | --- | --- | --- |
@@ -1517,12 +1519,13 @@ verification (`V:`/`V::`, declarations, `verify-factor-vocab`,
 dependency pull-in) and a wider pure-computation subset
 (structural recursion, tuples as structures, strings as
 `List Nat`). The forms vocabulary was split along the rest
-boundary: `music.forms` now holds the 8 words that do not touch
-rests and verifies as a whole (with its `music` dependency:
-13 laws proved, `law_totalDur_up` unproved, 15 differential
-cases passed); the 5 rest-touching words live in
-`music.forms.rest`, outside the Lean-checked subset because a
-rest's pitch `f` still cannot be typed in the `Note` model.
+boundary on 2026-12-20, when a rest's pitch `f` could not be
+typed in the `Note` model; on 2026-12-24 the model gained
+`pitch : Option Rat` (none for a rest) and the 5 rest-touching
+words were merged back, so `music.forms` again holds all 13
+formatters and verifies as a whole (with its `music`
+dependency: 21 laws proved, none unproved, 22 differential
+cases passed).
 
 ## Definition journal and continuous verification (`factor/journal`)
 
@@ -1607,7 +1610,6 @@ USING: tools.test vocabs.loader ;
 "/path/to/factor-music-words" add-vocab-root
 "music" test
 "music.forms" test
-"music.forms.rest" test
 "music.optimize" test
 "music.midi" test
 "music.musicxml" test

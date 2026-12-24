@@ -8,7 +8,7 @@
 ! This vocabulary is the phrase model: a note is
 ! { pitch-ratio duration-in-beats }, exact rationals, and a
 ! phrase is an array of notes. A rest's pitch is f (see
-! music.forms.rest); in the Lean model pitch is Option Rat,
+! music.forms); in the Lean model pitch is Option Rat,
 ! none for a rest. Pitches are frequency ratios
 ! (just intonation), so no 12-tone grid is assumed: 1 is the tonic,
 ! 5/4 a just major third, 3/2 a perfect fifth, 2 an octave.

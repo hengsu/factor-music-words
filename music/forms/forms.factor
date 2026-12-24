@@ -4,6 +4,10 @@
 ! and it assembles a complete piece in a classical fixed form. The
 ! patterns implemented here are the standard textbook schemes:
 !
+!   canon       strict imitation: the same phrase enters voice after
+!               voice at a fixed delay, at the unison or at a fixed
+!               transposition interval (fifth, octave, ...).
+!               A round is a canon at the unison.
 !   rondo       ABACA, ABACABA, ... : a refrain returns after every
 !               episode. `rondo` takes the refrain and the array of
 !               episodes and interleaves them.
@@ -20,21 +24,36 @@
 !
 ! The declarations, laws and differential cases below are
 ! checked by verify-factor-vocab (see docs/proof-companion/,
-! chapter 7). The formatters that touch rests -- rest-note,
-! rest-note?, delay-by and canon -- live in music.forms.rest,
-! which carries its own declarations and verifies there now
-! that the Note model has pitch : Option Rat (ISSUES 15);
-! merging the two vocabularies again is possible but not done.
+! chapter 7). The rest-touching formatters -- rest-note,
+! rest-note?, delay-by and canon -- were split into
+! music.forms.rest on 2026-12-20, when a rest's pitch f had
+! no place in the Lean bridge's Note model, and merged back
+! here on 2026-12-24, after the model gained
+! pitch : Option Rat (none for a rest, ISSUES 15).
 USING: arrays combinators factor.lean.decl kernel locals math
     math.functions music sequences ;
 IN: music.forms
 
-LEAN-TYPES: { { "n" "Nat" } { "k" "Nat" } { "ratio^k" "Rat" }
-              { "refrain" "Phrase" } { "episodes" "List Phrase" }
-              { "a" "Phrase" } { "b" "Phrase" } { "theme" "Phrase" }
+LEAN-TYPES: { { "n" "Nat" } { "k" "Nat" } { "ratio" "Rat" }
+              { "ratio^k" "Rat" } { "refrain" "Phrase" }
+              { "episodes" "List Phrase" } { "a" "Phrase" }
+              { "b" "Phrase" } { "theme" "Phrase" }
               { "quots" "List (Phrase → Phrase)" }
               { "bass" "Phrase" } { "melody" "Phrase" }
-              { "step" "Rat" } } ;
+              { "step" "Rat" } { "dur" "Rat" } { "note" "Note" }
+              { "?" "Bool" } { "phrase" "Phrase" }
+              { "phrase'" "Phrase" } { "beats" "Rat" }
+              { "delay" "Rat" } { "interval" "Rat" }
+              { "voice" "Phrase" } { "voices" "List Phrase" } } ;
+
+! --- rests and delay: the phrase model gains silence ---
+! A rest is a note whose pitch is f; renderers skip it, but its
+! duration still advances the voice's clock.
+: rest-note ( dur -- note ) f swap 2array ;
+: rest-note? ( note -- ? ) pitch not ;
+
+:: delay-by ( phrase beats -- phrase' )
+    beats zero? [ phrase ] [ beats rest-note 1array phrase seq ] if ;
 
 ! --- repetition ---
 :: rep ( phrase n -- phrase' )
@@ -43,9 +62,18 @@ LEAN-TYPES: { { "n" "Nat" } { "k" "Nat" } { "ratio^k" "Rat" }
 <PRIVATE
 : (ratio^) ( ratio k -- ratio^k )
     swap <array> 1 [ * ] reduce ;
+
+:: (canon-voice) ( phrase delay interval k -- voice )
+    phrase interval k (ratio^) up delay k * delay-by ;
 PRIVATE>
 
 ! --- the formatters ---
+
+! canon: voice k is the phrase transposed by interval^k and delayed
+! by k * delay beats. interval 1 gives a round (canon at the unison);
+! 3/2 gives a canon at the fifth, 2 at the octave.
+:: canon ( phrase delay interval n -- voices )
+    n <iota> [ [ phrase delay interval ] dip (canon-voice) ] map ;
 
 ! rondo: refrain, then each episode followed by the refrain.
 ! { B C } gives ABACA; { B C B } gives ABACABA (sonata rondo).
@@ -99,6 +127,27 @@ LAWS: {
   H{ { "name" "law_variations_length" }
      { "statement" "∀ (t : Phrase) (qs : List (Phrase → Phrase)), (variations t qs).length = t.length + (qs.map (fun q => (q t).length)).sum" }
      { "tactic" "intro t qs\n  simp [variations, List.length_flatten, List.map_map, Function.comp_def]" } }
+  H{ { "name" "law_restNoteP_rest" }
+     { "statement" "∀ (d : Rat), restNote? (restNote d) = true" } }
+  H{ { "name" "law_restNoteP_note" }
+     { "statement"
+       "∀ (r d : Rat), restNote? (note r d) = false" } }
+  H{ { "name" "law_delayBy_zero" }
+     { "statement" "∀ (p : Phrase), delayBy p 0 = p" } }
+  H{ { "name" "law_delayBy_totalDur" }
+     { "statement"
+       "∀ (p : Phrase) (b : Rat), b ≠ 0 → totalDur (delayBy p b) = b + totalDur p" }
+     { "tactic"
+       "intro p b hb\n  simp only [delayBy, if_neg hb]\n  rw [law_totalDur_seq, law_totalDur_singleton]\n  simp [restNote, dur]" } }
+  H{ { "name" "law_transpose_rest" }
+     { "statement"
+       "∀ (d r : Rat), transposeNote (restNote d) r = restNote d" } }
+  H{ { "name" "law_canon_length" }
+     { "statement"
+       "∀ (p : Phrase) (d i : Rat) (n : Nat), (canon p d i n).length = n" }
+     { "tactic" "intro p d i n; simp [canon]" } }
+  H{ { "name" "law_canon_zero" }
+     { "statement" "∀ (p : Phrase) (d i : Rat), canon p d i 0 = []" } }
 } ;
 
 CASES: {
@@ -124,4 +173,29 @@ CASES: {
   H{ { "name" "stepsPitches" }
      { "lean" "(steps [⟨some 1, 2⟩, ⟨some (5/4), 1⟩] (3/2) 3).map pitch" }
      { "factor" [ { { 1 2 } { 5/4 1 } } 3/2 3 steps [ pitch ] map ] } }
+  H{ { "name" "rest-note-case" }
+     { "lean" "restNote 3" }
+     { "factor" [ 3 rest-note ] } }
+  H{ { "name" "rest-note?-case" }
+     { "lean" "restNote? (restNote 2)" }
+     { "factor" [ 2 rest-note rest-note? ] } }
+  H{ { "name" "sounding-case" }
+     { "lean" "restNote? (note 1 2)" }
+     { "factor" [ 1 2 note rest-note? ] } }
+  H{ { "name" "delay-by-case" }
+     { "lean" "(delayBy [⟨some 1, 1⟩] 3).map pitch" }
+     { "shape" "list" }
+     { "factor" [ { { 1 1 } } 3 delay-by [ pitch ] map ] } }
+  H{ { "name" "delay-by-zero-case" }
+     { "lean" "delayBy [⟨some 1, 1⟩, ⟨some (5/4), 1⟩] 0" }
+     { "shape" "list" }
+     { "factor" [ { { 1 1 } { 5/4 1 } } 0 delay-by ] } }
+  H{ { "name" "canon-case" }
+     { "lean" "canon [⟨some 1, 1⟩, ⟨some (5/4), 1⟩] 2 (3/2) 2" }
+     { "factor" [ { { 1 1 } { 5/4 1 } } 2 3/2 2 canon ] } }
+  H{ { "name" "canon-total-case" }
+     { "lean" "(canon [⟨some 1, 1⟩, ⟨some (5/4), 1⟩] 2 1 2).map totalDur" }
+     { "shape" "list" }
+     { "factor"
+       [ { { 1 1 } { 5/4 1 } } 2 1 2 canon [ total-dur ] map ] } }
 } ;

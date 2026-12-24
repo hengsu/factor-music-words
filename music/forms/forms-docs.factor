@@ -39,10 +39,33 @@ HELP: steps
     { "n" integer } { "phrase'" "the assembled sequence" } }
 { $description "A melodic sequence: the phrase repeated n times, the k-th repetition transposed by step^k." } ;
 
-{ rondo ternary binary variations ostinato steps } related-words
+HELP: rest-note
+{ $values { "dur" "a duration in beats (a number)" }
+    { "note" "a rest: a note whose pitch is f" } }
+{ $description "Builds a rest of the given duration. A rest is a note whose pitch is " { $snippet "f" } "; renderers skip it, but its duration still advances the voice's clock." } ;
+
+HELP: rest-note?
+{ $values { "note" "a note" } { "?" "a boolean" } }
+{ $description "Tests whether a note is a rest (its pitch is " { $snippet "f" } ")." } ;
+
+HELP: delay-by
+{ $values { "phrase" "a phrase" } { "beats" "a duration in beats (a number)" }
+    { "phrase'" "the phrase, preceded by a rest" } }
+{ $description "Delays a phrase's entry by the given number of beats, by prepending a rest. A delay of zero returns the phrase unchanged." } ;
+
+HELP: canon
+{ $values { "phrase" "a phrase" } { "delay" "the entry delay in beats (a number)" }
+    { "interval" "the transposition ratio between successive voices" }
+    { "n" integer } { "voices" "an array of n phrases" } }
+{ $description "Strict imitation: voice k is the phrase transposed by interval^k and delayed by k times the delay. An interval of 1 gives a canon at the unison (a round); 3/2 gives a canon at the fifth; 2 at the octave." }
+{ $examples
+    { $example "USING: music music.forms prettyprint ;" "{ { 1 1 } } 2 1 2 canon ." "{ { { 1 1 } } { { f 2 } { 1 1 } } }" } } ;
+
+{ canon rondo ternary binary variations ostinato steps
+  rest-note rest-note? delay-by } related-words
 
 ARTICLE: "music.forms" "Factor Music Words: formatters for fixed forms"
-"The " { $vocab-link "music.forms" } " vocabulary provides formatters: higher-order combinators that assemble complete pieces in classical fixed forms from thematic material, on top of the phrase model of the " { $vocab-link "music" } " vocabulary. Its words carry Lean bridge declarations, laws and differential cases, and the vocabulary verifies as a whole. The formatters that touch rests -- rests, delayed entries and canon -- live in the " { $vocab-link "music.forms.rest" } " vocabulary."
-{ $subsections rondo ternary binary variations ostinato steps rep } ;
+"The " { $vocab-link "music.forms" } " vocabulary provides formatters: higher-order combinators that assemble complete pieces in classical fixed forms from thematic material, on top of the phrase model of the " { $vocab-link "music" } " vocabulary, including the formatters that touch rests -- rests, delayed entries and canon. Its words carry Lean bridge declarations, laws and differential cases, and the vocabulary verifies as a whole."
+{ $subsections canon rondo ternary binary variations ostinato steps rep rest-note rest-note? delay-by } ;
 
 ABOUT: "music.forms"

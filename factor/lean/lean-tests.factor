@@ -1634,13 +1634,15 @@ unit-test
   (guarded-summary-or) ]
 unit-test
 
-! Rests verify (ISSUES 15): music.forms.rest pulls in music,
-! so the summary is music's 6 proved / 8 passed plus rest's
-! own 7 laws (rest-note? on rest/sounding, delay-by zero and
-! total, transposing a rest, canon length/zero) and 7 cases
+! Rests verify (ISSUES 15) and the rest-touching words are
+! merged back into music.forms (2026-12-24): it pulls in
+! music, so the summary is music's 6 proved / 8 passed plus
+! forms' own 15 laws (8 formatter laws and 7 rest laws:
+! rest-note? on rest/sounding, delay-by zero and total,
+! transposing a rest, canon length/zero) and 14 cases
 ! (including the canon voices with a leading rest).
-[ { 13 0 15 0 0 } ]
-[ "music.forms.rest" { 13 0 15 0 0 } (guarded-summary-or) ]
+[ { 21 0 22 0 0 } ]
+[ "music.forms" { 21 0 22 0 0 } (guarded-summary-or) ]
 unit-test
 
 ! A type-environment conflict across the closure is
@@ -1695,11 +1697,10 @@ unit-test
 unit-test
 
 ! Match rate against the known-good music+forms environment:
-! 8 of 22 slots match exactly; the 14 misses are the
+! 12 of 27 slots match exactly; the 15 misses are the
 ! structure-derived slots (Note/Phrase and lists of them)
 ! and the Option Rat slots (ratio/f, freq, freqs), whose f
-! case usage alone cannot see. (The rest-touching words
-! live in music.forms.rest, taking their slots with them.)
+! case usage alone cannot see.
 :: (known-music-forms-env) ( -- env )
     H{
         { "ratio" "Rat" } { "ratio/f" "Option Rat" }
@@ -1732,29 +1733,30 @@ unit-test
     ] each
     matched total ;
 
-[ { 8 22 } ]
+[ { 12 27 } ]
 [ (proposal-match-count) 2array ]
 unit-test
 
 ! Single-vocabulary propose-types on a vocabulary calling
-! external words (music.forms.rest calling music pitch/seq/up):
+! external words (music.forms calling music pitch/seq/up):
 ! the external-word note is recorded, not crashed on, and
 ! the text is exactly the propose-types-files text over
 ! the same single file.
 [ t ]
-[ "music.forms.rest" propose-types
-  dup { "music/forms/rest/rest.factor" } propose-types-files =
+[ "music.forms" propose-types
+  dup { "music/forms/forms.factor" } propose-types-files =
   swap "! note: unknown word pitch; stack effect only"
   subseq-of? and ]
 unit-test
 
 ! Proposal notes are deduplicated per external word, in
-! first-seen order: forms calls seq five times and
-! total-dur twice, but each note appears once.
-[ { "unknown word seq; stack effect only, types unknown"
+! first-seen order: forms calls seq and total-dur several
+! times, but each note appears once.
+[ { "unknown word pitch; stack effect only, types unknown"
+    "unknown word seq; stack effect only, types unknown"
+    "unknown word up; stack effect only, types unknown"
     "unknown word total-dur; stack effect only, types unknown"
-    "unknown word par; stack effect only, types unknown"
-    "unknown word up; stack effect only, types unknown" } ]
+    "unknown word par; stack effect only, types unknown" } ]
 [ { "music/forms/forms.factor" } (propose-types-report-files)
   "notes" of ] unit-test
 

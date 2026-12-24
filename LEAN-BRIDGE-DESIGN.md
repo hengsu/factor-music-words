@@ -557,7 +557,9 @@ curry/call/dip/keep/bi/bi@/cleave/compose、if/when/unless、
    休符ノート { f dur } のペア表示。music（proved 6/passed 8）
    と music.forms（14/15）は不変、music.forms.rest が宣言を
    持って検証可能になった（music 込み proved 13/passed 15）。
-   語彙の再合体は未実施（(ratio^) の重複が残る）。
+   → 語彙の再合体を実施（2026-12-24）：5ワードを music.forms へ
+   戻し、(ratio^) の重複を解消、music.forms.rest は削除。
+   music.forms は music 込み proved 21/passed 22、未証明0。
 4. サブセット外のワードは従来どおり名前を挙げて報告され、
    誤変換されない。
 
