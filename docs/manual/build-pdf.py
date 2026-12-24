@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Build manual.pdf via the original route:
+markdown-it-py -> HTML -> LibreOffice headless -> PDF
+-> pypdf + reportlab (page numbers, bookmarks, metadata).
+
+Run with the maintained venv:
+  ~/workspace/tools/pdf-env/bin/python build-pdf.py
+"""
+import io
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from markdown_it import MarkdownIt
+from pypdf import PdfReader, PdfWriter
+from reportlab.pdfgen import canvas
+
+HERE = Path(__file__).resolve().parent
+TITLE = "Factor Music Words 使い手の手引き"
+AUTHOR = "金行秀"
+# (file, bookmark title, unique marker text to locate its first page)
+SECTIONS = [
+    ("contents.md", "目次", None),
+    ("part1.md", "第1部 システムの全体像", "1.1 何をするシステムか"),
+    ("part2.md", "第2部 インストール", "2.1 必要なもの"),
+    ("part3.md", "第3部 使い方", "3.1 最小の例"),
+    ("part4.md", "第4部 補足：新しいwordを追加する手順", "4.1 語彙の置き場所"),
+]
+CSS = """
+@page { size: A4; margin: 2cm 1.8cm; }
+body { font-family: "Noto Serif CJK JP", serif; font-size: 10.5pt; line-height: 1.7; }
+h1 { font-size: 17pt; } h2 { font-size: 13.5pt; } h3 { font-size: 11.5pt; }
+code, pre { font-family: "Noto Sans Mono CJK JP", monospace; font-size: 8.5pt; }
+pre { white-space: pre-wrap; word-wrap: break-word; background: #f4f4f4; padding: 6pt; }
+table { border-collapse: collapse; font-size: 9pt; }
+th, td { border: 0.5pt solid #999; padding: 2pt 5pt; }
+section { page-break-before: always; }
+.titlepage { text-align: center; margin-top: 35%; }
+.titlepage h1 { font-size: 24pt; line-height: 1.5; }
+"""
+
+
+def build_html() -> str:
+    md = MarkdownIt("commonmark").enable("table")
+    parts = [
+        "<!DOCTYPE html><html lang='ja'><head><meta charset='utf-8'>",
+        f"<title>{TITLE}</title><style>{CSS}</style></head><body>",
+        "<div class='titlepage'><h1>Factor Music Words<br>"
+        "使い手の手引き</h1>"
+        f"<p>{AUTHOR}</p><p>2026年12月</p></div>",
+    ]
+    for fname, _bm, _marker in SECTIONS:
+        text = (HERE / fname).read_text(encoding="utf-8")
+        parts.append("<section>" + md.render(text) + "</section>")
+    parts.append("</body></html>")
+    return "\n".join(parts)
+
+
+def norm(s: str) -> str:
+    return re.sub(r"\s+", "", s or "")
+
+
+def main() -> int:
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        (td / "book.html").write_text(build_html(), encoding="utf-8")
+        subprocess.run(
+            ["libreoffice", "--headless", "--convert-to", "pdf",
+             "--outdir", str(td), str(td / "book.html")],
+            check=True, capture_output=True, text=True, timeout=600,
+        )
+        reader = PdfReader(str(td / "book.pdf"))
+        writer = PdfWriter()
+        for page in reader.pages:
+            writer.add_page(page)
+
+        # page numbers via reportlab overlay (skip title page)
+        for i, page in enumerate(writer.pages):
+            if i == 0:
+                continue
+            w = float(page.mediabox.width)
+            buf = io.BytesIO()
+            c = canvas.Canvas(buf, pagesize=(w, float(page.mediabox.height)))
+            c.setFont("Helvetica", 9)
+            c.drawCentredString(w / 2, 24, str(i + 1))
+            c.save()
+            buf.seek(0)
+            page.merge_page(PdfReader(buf).pages[0])
+
+        # top-level bookmarks located by unique marker text
+        texts = [norm(p.extract_text()) for p in reader.pages]
+        found = {}
+        search_from = 1
+        for _fname, bm, marker in SECTIONS:
+            if marker is None:
+                continue
+            m = norm(marker)
+            for i in range(search_from, len(texts)):
+                if m in texts[i]:
+                    # chapter title sits on same page as first subsection
+                    found[bm] = i
+                    search_from = i + 1
+                    break
+        found['目次'] = 1
+        # section bookmarks + subsection bookmarks from LibreOffice outline
+        flat = []
+        def walk(items):
+            for it in items:
+                if isinstance(it, list):
+                    walk(it)
+                else:
+                    flat.append((reader.get_destination_page_number(it), it.title))
+        walk(reader.outline)
+        section_pages = sorted((found[bm], bm) for _f, bm, _m in SECTIONS if bm in found)
+        for _f, bm, _m in SECTIONS:
+            if bm not in found:
+                print(f"WARNING: bookmark not located: {bm}", file=sys.stderr)
+        parents = {}
+        for pg, bm in section_pages:
+            parents[bm] = writer.add_outline_item(title=bm, page_number=pg)
+        starts = [pg for pg, _bm in section_pages]
+        for pg, title in flat:
+            if pg < found.get("第1部 システムの全体像", 0):
+                continue  # contents-page headings
+            owner = None
+            for spg, bm in section_pages:
+                if spg <= pg:
+                    owner = bm
+            if owner and title != owner:
+                writer.add_outline_item(title=title, page_number=pg,
+                                        parent=parents[owner])
+        writer.add_metadata({"/Title": TITLE, "/Author": AUTHOR})
+        out = HERE / "manual.pdf"
+        with open(out, "wb") as fh:
+            writer.write(fh)
+        print(f"pages={len(reader.pages)} bookmarks={found}")
+        print(out)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

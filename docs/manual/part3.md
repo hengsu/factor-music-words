@@ -1,0 +1,411 @@
+# 第3部 使い方
+
+この部のコード例は、すべて実際に実行して確かめたものです。
+先頭の `USING:` は例ごとに必要な分だけ書きます。
+
+## 3.1 最小の例
+
+```factor
+USING: arrays io kernel make music.notation
+       music.notation.pitches music.notation.lilypond ;
+IN: my-piece
+
+[ c4 q , d4 , e4 e , f4 , ] cmn >lilypond print
+! => c'4 d'4 e'8 f'8
+```
+
+読み方はこうです。引用 `[ ... ]` の中で音を並べ、`,` で
+一つずつ集め、`cmn` で声部に正規化します。`c4 q` は
+「中央ハ、四分音符」。次の `d4` には音価がありませんが、
+直前の四分音符を継承します。`e4 e` で八分音符に変わり、
+`f4` も八分音符です。これが**音価継承**です。
+
+## 3.2 音高語と音価継承
+
+音高語は LilyPond のオランダ式表記＋オクターブ番号です。
+
+- 自然音：`c4` `d4` … `b4`（中央ハが c4）
+- シャープ：`cis4` `fis4`、ダブルシャープ `cisis4`
+- フラット：`ees4`（E♭）、`bes3`（B♭）、ダブルフラット `eeses4`
+- オクターブ0〜8、変化記号 −2〜+2 の全315語
+
+音価の語は `w`（全）`h`（二分）`q`（四分）`e`（八分）`s`（十六分）
+で、付点は `q.` の形です。任意の有理数音価は `dur` で書けます。
+
+音価継承の規則は次のとおりです。
+
+- 明示がなければ直前の音価を継承する。最初は四分音符。
+- 付点もそのまま継承される。
+- 入れ子の範囲は入口の音価を継承し、中の変更は外へ漏れない。
+- 小節線ではリセットされない。休符も同じ規則。
+
+修飾の順序は自由です。`c4 q mf` でも `c4 mf q` でも同じです。
+音高語は音高を返し、修飾語がそれを音符に昇格させます。
+
+四分音は別語彙 `music.notation.microtonal` にあります
+（`cih4` など252語）。比は 35/34 の近似で、誤差は文書化
+されています。
+
+## 3.3 和音・休符・小節・声部とスコア
+
+まず収集の3語の違いです。
+
+| 語 | 入力 | 出力 | 使いどころ |
+|---|---|---|---|
+| `cmn-raw` | 引用 | 生の項目列 | 和音の中身・連符の内側 |
+| `cmn` | 引用 | 正規化済みイベント列 | 単旋律の断片 |
+| `voice` | 引用 | 声部 | スコアに載せる単位 |
+
+`cmn` は Common Music Notation の略です。正規化とは、
+裸の音高を音符にし、音価のないイベントに直前の音価を
+継承させることです。和音の中身は音価を外側で付けるので、
+内側は `cmn-raw` で生のまま集めます。
+
+和音は、音高の集まりを `cmn-raw chord` で束ねます。
+
+```factor
+! USING: は3.1節と同じ
+[ [ c4 , e4 , g4 , ] cmn-raw chord q , r e , c5 q. , ] cmn
+>lilypond print
+! => <c' e' g'>4 r8 c''4.
+```
+
+`r` が休符です（`rest` はクラス名と衝突するので短い名前です）。
+
+声部とスコアは次の形で組み立てます。
+
+```factor
+USING: arrays io kernel make music.notation
+       music.notation.pitches music.notation.lilypond
+       music.notation.sounding ;
+
+: melody ( -- voice )
+    [ c4 q mf slur-start , e4 , g4 , e4 slur-end , barline ,
+      [ f4 e , e4 e , d4 e , ] cmn-raw triplet ,
+      d4 q tie , d4 e , c4 q. , ] voice ;
+
+: bass ( -- voice )
+    [ c3 h , g2 , barline , f2 h , c3 , ] voice ;
+
+melody bass 2array treble-staff 1array <score> >lilypond print
+```
+
+階層は、スコア ＞ 譜表（グループ）＞ 声部 ＞ 小節 ＞ イベント
+です。組み立ての文法は「声部の配列 → 譜表 → 譜表の配列 →
+`<score>`」です。上の例は `melody bass 2array`（声部2つの配列）
+を `treble-staff`（一つの譜表）に載せ、`1array`（譜表1つの配列）
+にして `<score>` に渡しています。つまり一つの譜表上の二声部です。
+大譜表にしたいときは、ト音とヘ音の譜表を分けて
+`brace-group` で束ねます（`examples/` のピアノ曲参照）。`barline ,` で小節を区切ります。弱起（アウフタクト）は
+最初の不完全小節＋スコアの `partial` 宣言で表します。
+
+譜表の語には `treble-staff` `bass-staff` のほか、大譜表や
+合唱・弦楽のグループ（`choir-group` `bracket-group`
+`brace-group`）があります。移調楽器は
+`b-flat-transposition transposing` のように宣言し、
+書かれた音高で保持して、鳴らす側で実音に直します。
+
+調号・拍子・題名はスコアに刻みます。主音と調（mode）から
+調号表示が決まります。
+
+```factor
+: piece ( -- score )
+    [ g4 q , a4 , b4 , c5 , barline , d5 h , b4 h , ] voice
+    1array treble-staff 1array <score>
+    g4 >>tonic "major" >>mode { 4 4 } >>time
+    "My Piece" score-title ;
+
+piece >lilypond print
+! => \header { title = "My Piece" }
+!    \new Staff { \clef treble \key g \major \time 4/4 { ... } }
+```
+
+`>>tonic` などは、スコアを受け取って刻んで返す語です。
+弱起は `1/4 pickup` の形、曲の途中の調号変更は小節境界で
+`a3 "major" key-change ,`、拍子変更は `3 4 time-change ,` です。
+テンポは音符への修飾 `1/4 72 metronome ,` で書きます。
+
+## 3.4 修飾（強弱・スラー・タイ・連符）
+
+よく使う修飾です。
+
+- 強弱：`pp` `piano` `mp` `mf` `forte` `ff`
+  （`f` と `p` は汎用語と衝突するので長い名前です）
+- スラー：`slur-start` … `slur-end`
+- タイ：`tie`（同音高の次の音とつなぐ）
+- アーティキュレーション：`staccato` `accent` `fermata` など
+- 連符：`[ ... ] cmn-raw triplet`（入れ子も可）
+- 装飾音：`grace`、歌詞：`"a-" lyric`
+
+区間記号（スラー・ヘアピン・オッタヴァ・ペダル・連桁）は
+開始と終了の対で書きます。対が閉じていないと検証で
+エラーになります（3.8節）。
+
+反復は `repeat-twice`、`repeat-endings`、ジャンプ記号は
+`segno` `coda` `dc-al-fine` などです。鳴らす側では
+展開されます。
+
+## 3.5 調律の選び方と切り替え
+
+既定は主音C・triadicです。切り替えは文脈の差し替えです。
+
+```factor
+USING: io kernel music.notation.pitches music.notation.tuning
+       prettyprint ;
+
+septimal-tuning [ bes4 ratio>> . ] with-tuning   ! => 1+3/4（7/4）
+fifth-chain-tuning [ d4 ratio>> . ] with-tuning  ! => 1+1/8（9/8）
+d4 ratio>> .                                     ! => 1+1/9（10/9、既定triadic）
+```
+
+主音の切り替えは `with-tonic` です。スコア側には
+`c4 >>tonic`、`"major" >>mode`、`"septimal" >>tuning-name`
+のように刻みます。曲の途中の転調は、文脈を切り替える
+区間として書きます（`music.notation.modulation`）。
+
+選び方の目安です。
+
+- 三和音の響きを優先するなら triadic。
+- 属七を 4:5:6:7 で閉じたいなら septimal。
+- 五度圏の旋律感なら fifth-chain。
+- 古楽の響きの近似なら meantone。
+
+どれが正しいかではなく、コンマをどこに置くかの選択です。
+同じ曲を表ごとに実行し直して比べるのが、このシステムの
+使い方の一つです（`TUNING-ANALYSIS.md` に実測があります）。
+
+## 3.6 射影を出す
+
+```factor
+USING: arrays io kernel make music.notation
+       music.notation.pitches music.notation.lilypond
+       music.notation.abc music.notation.musicxml
+       music.notation.emit prettyprint sequences ;
+
+: piece ( -- score )
+    [ c4 q , e4 , g4 , c5 , ] voice
+    1array treble-staff 1array <score> ;
+
+piece >lilypond print     ! 組版用テキスト
+piece >abc print          ! ABC記譜
+piece >musicxml length .  ! MusicXML（文字列の長さ）
+piece score>factor-program print  ! Factorプログラムへ再生成
+```
+
+MIDIは別語彙です。ピッチベンドで正確な比を実現し、
+強弱・ヘアピン・スタッカート・フェルマータ・ペダル・
+装飾音の実現まで含む演奏層が既定で付きます。
+
+```factor
+USING: arrays kernel music.notation music.notation.pitches
+       music.notation.midi prettyprint ;
+
+[ c4 q , e4 , g4 , c5 , ] voice 1array treble-staff 1array <score>
+120 score>midi-bytes length .   ! テンポ120のMIDIバイト列
+```
+
+発音イベントだけが欲しいときは `>sounding` です。
+`{ 開始拍 比 長さ }` の列で、タイは合併され、連符は
+換算され、反復は展開されます。
+
+ファイルへの保存は通常のFactorの入出力です。
+
+```factor
+USING: io.encodings.binary io.encodings.utf8 io.files ;
+piece >lilypond "piece.ly" utf8 set-file-contents
+piece 96 score>midi-bytes "piece.mid" binary set-file-contents
+```
+
+`>lilypond` の出力は、スコアに対しては `\header` と
+`\new Staff` を含む組版可能な断片、声部やイベント列に
+対しては音符列だけの断片です。MusicXMLも同様に
+文字列を保存します。
+
+パート抽出（`music.notation.parts`）で、総譜から各パートの
+楽譜を取り出せます。長い休符へのキュー音符の差し込みも
+あります。
+
+## 3.7 打楽器
+
+打楽器は音高とは別の型です。楽器名の語と、LilyPond
+ドラムモード互換の短縮語の両方があります。
+
+```factor
+USING: arrays io kernel make music.notation
+       music.notation.percussion music.notation.lilypond ;
+
+[ kick q , snare , hihat-closed e , hihat-closed , ] cmn
+>lilypond print
+! => <bd>4 <sn>4 <hh>8 <hh>8
+```
+
+楽器表はドラムキット＋管弦楽打楽器で56件です。同時打ちは
+和音の形で書きます。ロール・フラム・ドラッグは修飾です
+（`drum-roll` `flam` `drag`。`roll` はカーネル語と衝突します）。
+ティンパニは通常の音高語＋`timpani` 修飾で、実音表記です。
+
+射影では、LilyPondは DrumStaff＋`\drummode`、MusicXMLは
+unpitched、MIDIは10ch（GMドラムマップ）になります。
+ABCでは音が失われます（対応表に記録済み）。
+有音高と打楽器を同じ譜表に混ぜると組版が崩れるので、
+譜表を分けてください。
+
+## 3.8 検証と和声チェック
+
+書いたらまず検証します。
+
+```factor
+USING: arrays io kernel make music.notation
+       music.notation.pitches music.notation.model
+       music.notation.harmony prettyprint sequences ;
+
+: satb ( -- score )
+    [ g4 h , a4 h , ] voice 1array treble-staff
+    [ e4 h , f4 h , ] voice 1array treble-staff
+    [ c4 h , d4 h , ] voice 1array bass-staff
+    [ c3 h , d3 h , ] voice 1array bass-staff
+    4array choir-group 1array <score> c4 >>tonic ;
+
+satb validate-score length .        ! => 0（構造は正しい）
+satb harmony-check [ kind>> ] map . ! => 平行五度2件・平行八度1件
+satb harmony-check harmony-verdict print
+! => harmony check: 3 error(s), 0 warning(s), 0 info
+```
+
+`validate-score` は構造の点検（区間の対、小節の拍数、
+タイ先の音高など）で、指摘の列を返します。
+`harmony-check` は書法の点検（平行・直接の完全音程、
+声部交差、導音と七度の解決、純正律のコンマ配置）です。
+定石は様式依存なので、指摘は「誤り」の宣告ではなく
+点検の入口です。
+
+## 3.9 作曲支援
+
+生成系はすべて「骨格や動機を渡すと候補が返る」形です。
+
+**動機展開**（`music.notation.develop`）：
+
+```factor
+! USING: music.notation.develop を追加。{ } はオプション（空=既定）、3 は上位3候補
+[ c4 q , d4 e , e4 e , g4 q , ] voice { } 3 develop-top length .
+! => 3（上位3候補。移調・反転・逆行・拡大など26手口から）
+```
+
+**伴奏**（`music.notation.accompaniment`）：和声骨格から
+テクスチャを生成します。1声部版と両手版があります。
+
+```factor
+USING: arrays io kernel make music.notation
+       music.notation.pitches music.notation.accompaniment
+       music.notation.lilypond music.notation.tuning ;
+
+: skeleton ( -- seq )
+    [ f2 major-chord 3 chord-beats ,
+      bes2 major-chord 3 chord-beats ,
+      d3 minor-chord 3 chord-beats ,
+      c3 dominant7-chord 3 chord-beats , ] progression ;
+
+f4 [ septimal-tuning [
+    skeleton "oom-pah" <accompaniment-options> { 3 4 }
+    accompaniment-meter accompaniment-grand-staff
+    f4 >>tonic >lilypond print
+] with-tuning ] with-tonic
+```
+
+両手テクスチャは oom-pah / alberti / arpeggio /
+block-chords / walking / stride の6種です。生成物が
+和声チェックを通る保証はありません。候補を並べて
+点検する、が前提です。
+
+**ローマ数字**（`music.notation.roman`）：進行文字列から
+骨格を作る入力と、楽譜からローマ数字を読み取る分析の
+両方向があります。
+
+```factor
+! USING: music.notation.roman を追加。引数は 進行 主音 調
+"I V7 vi IV" c4 "major" roman>skeleton length .   ! => 4
+```
+
+**形式**（`music.notation.form-plan`）：二部・三部・ロンド・
+ソナタなどの骨格（区間・小節配分・調関係・終止）を作り、
+伴奏生成へつなげます。
+
+**OMT2拡張**：Open Music Theory の概念を取り込んだ
+分析・変換群です。非和声音の分類（`.nonchord`）、
+増六（`.harmony`内）、ガラント・スキーマ（`.schema`）、
+ハイパーメーター（`.form-plan`内）、重複・傾向音、
+拍節的不協和（`.metrical`）、リハーモナイズ
+（`.reharmonize`）、声部の受け渡し（`.orchestrate`）、
+比分布ベクトル（`.ratio-distribution`）。
+各デモが `examples/` にあります。
+
+## 3.10 作曲エディタ
+
+`composition-editor/` に、ブラウザで使う作曲エディタが
+あります。Muse（このシステムの開発に使っている
+パーソナルAIエージェント）のSpace版と、外部で動く
+standalone版（2.4節）があり、外部の読者はstandalone版を
+使います。フレーズ提案・演奏パッド入力・DSL/ABC編集・
+展開支援・和声チェック・ピアノロール表示・純正律再生・
+楽譜PDF/HTML出力が一画面にあります。ステータスバーに
+調・調律表・音域・小節数・検証状態が常時出ます。
+
+正本はあくまでFactor DSLです。エディタのチェック表示は
+近似で、本体の判定が正です。standalone版の起動は
+2.4節を見てください。
+
+## 3.11 Markdown埋め込み
+
+Markdownの中に `factor-music` ブロックを書くと、
+楽譜画像・ABC・DSL・音声・分析表つきの自己完結HTMLに
+変換できます。
+
+````markdown
+```factor-music tempo=72
+[ c4 q , e4 , g4 , ] voice 1array treble-staff 1array <score>
+```
+````
+
+```sh
+python3 tools/factor-music-md.py note.md -o note.html
+```
+
+`factor-music-check` ブロックは和声チェックとローマ数字表を、
+`variant=GROUP/LABEL` は案の比較表示を出します。
+楽譜画像にはLilyPond、音声のサンプル音源にはFluidSynthが
+任意で使われ、なければ内蔵シンセに落ちます。
+実例は `examples/composition-notebook.md` と
+`examples/night-piece-notebook.md` です。
+
+## 3.12 録音からの採譜（Basic Pitch試作）
+
+`tools/basic-pitch-transcribe.py` は、Spotify Basic Pitch の
+ONNXモデルを直接動かす試作です。WAVを渡すと音符イベントを
+出し、`--factor-events` で記譜化の入力形式にもなります。
+
+前提は Python 3.12 と onnxruntime・numpy・scipy です
+（venv推奨）。モデルは初回実行時に公式リポジトリから
+取得されます。入力はWAVのみです。
+
+```sh
+python3 tools/basic-pitch-transcribe.py humming.wav --factor-events
+```
+
+合成音では検証済みですが、実録音（鼻歌・実楽器・残響）は
+未検証です。綴りと純正律比の判断は、取り込んだ後に
+Factor側で行います。
+
+## 3.13 実例の読み方
+
+`examples/` の読み順の目安です。
+
+1. `notation-demo.factor`：最小の全体像
+2. `percussion-demo.factor`：打楽器
+3. `night-piece.factor`：実作「夜の窓辺」28小節
+4. `turkish-march` 系・`bach-invention1-notation.factor`：
+   実曲の記譜と検証
+5. `*.md` ノート群：生成してHTMLで読む作曲ノート形式
+
+設計の理由を知りたいときは `NOTATION-DESIGN.md`、
+射影の損失は `CORRESPONDENCE.md`、調律の実測は
+`TUNING-ANALYSIS.md` が正本です。

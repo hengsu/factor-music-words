@@ -29,7 +29,7 @@ MIDI・ABC・Markdownノートなどへ投影します。
 
 ```factor
 USING: music.notation music.notation.pitches ;
-[ c4 q, d4, e4 e, f4, ] cmn
+[ c4 q , d4 , e4 e , f4 , ] cmn
 ```
 
 音高は綴り（step・semi）と純正律の比を分けて持ちます。調律表は
