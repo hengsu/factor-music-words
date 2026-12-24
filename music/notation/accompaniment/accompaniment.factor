@@ -4,7 +4,10 @@
 ! values, each a root pitch, a quality name and a length in
 ! quarter-note beats (or an explicit pitch set). Output is
 ! one voice-part in the notation model, barred by the meter
-! in the options, ready to drop into a staff beside a melody.
+! in the options, ready to drop into a staff beside a melody;
+! the two-hand textures at the end of the file instead
+! return both hands (accompaniment-hands) or a grand-staff
+! score (accompaniment-grand-staff).
 !
 !   [ f2 major-chord 3 chord-beats ,
 !     bes2 major-chord 3 chord-beats ,
@@ -60,7 +63,7 @@
 ! bass part is what steers generated inversions.
 USING: accessors arrays assocs combinators kernel locals
        make math math.functions math.order
-       music.notation.forms music.notation.model
+       music.notation music.notation.forms music.notation.model
        music.notation.sounding music.notation.tuning
        sequences sorting ;
 IN: music.notation.accompaniment
@@ -551,11 +554,16 @@ DEFER: (generate-segments)
         (generate-segments) events swap append
     ] if ;
 
+! The dynamic lands on the first sounding event (a
+! two-hand right hand may open with a rest).
 :: (with-dynamic) ( events dynamic -- events' )
-    dynamic events empty? not and [
-        events first clone
-        events first marks>> dynamic <mark> suffix >>marks
-        events rest swap prefix
+    dynamic events [ rest-event? not ] any? and [
+        events [ rest-event? not ] find drop :> index
+        events index head
+        index events nth clone
+        index events nth marks>>
+        dynamic <mark> suffix >>marks suffix
+        events index 1 + tail append
     ] [ events ] if ;
 
 PRIVATE>
@@ -626,3 +634,191 @@ PRIVATE>
 :: pedal-voice ( skeleton pitch options -- voice )
     skeleton "pedal"
     options clone pitch >>pedal accompaniment-voice ;
+
+! --- two-hand accompaniment ---
+!
+! The one-voice textures above state the harmony in a
+! single staff. The two-hand textures split the work the
+! way a pianist does: the left hand owns the bass (root,
+! fifth, walking line) in the skeleton's register, the
+! right hand owns the chord body (stabs, Alberti figure,
+! arpeggio, block chords) an octave or more above. The
+! right-hand register is chosen once for the whole
+! skeleton -- the smallest whole-octave shift, at least
+! one octave, that puts every right-hand tone strictly
+! above every left-hand tone -- so the hands never cross
+! and the right hand does not jump register mid-piece.
+! Right-hand voicings still choose inversions by minimal
+! movement plus the doubling penalty, as in one voice.
+!
+!   skeleton "oom-pah" opts accompaniment-hands
+!     ! => { right-hand-voice left-hand-voice }
+!   skeleton "stride" opts accompaniment-grand-staff
+!     ! => piano-staff score, right hand treble,
+!     !    left hand bass, meter from the options
+
+<PRIVATE
+
+:: (rest) ( duration -- event )
+    duration { } rest-event boa ;
+
+! Upper tones of a voicing: everything but the root
+! pitch class (the left hand has the root). Falls back
+! to the whole voicing when nothing else remains.
+:: (upper-tones) ( tones voicing -- upper )
+    voicing [| pitch |
+        pitch (pc-of) tones first (pc-of) = not
+    ] filter dup empty? [ drop voicing ] when ;
+
+! Whole-octave right-hand shift: at least 1, and enough
+! that the lowest right-hand tone clears the highest
+! left-hand tone over the whole skeleton.
+:: (right-hand-shift) ( skeleton options -- octaves )
+    skeleton [ options (tones) ] map concat
+    [ semi>> ] map dup infimum swap supremum
+    :> lh-max :> rh-min
+    lh-max rh-min 12 + - :> gap
+    gap 0 < [ 1 ] [ gap 12 /i 2 + ] if ;
+
+:: (split-total) ( total -- first second )
+    total 2 / dup total swap - ;
+
+! One segment of a two-hand texture, as { rh lh } event
+! sequences. tones/voicing are the left-hand register;
+! rh-tones/rh-voicing the shifted right hand.
+:: (hands-segment) ( texture chord tones voicing
+                     rh-tones rh-voicing next options
+                     -- rh-events lh-events )
+    chord beats>> 4 / :> total
+    total options unit>> (step-durations) :> durations
+    rh-tones rh-voicing (upper-tones) :> upper
+    {
+        { [ texture "oom-pah" = ]
+          [ total 1/4 <= [
+                rh-voicing total (chord-of) 1array
+                tones first total (note) 1array
+            ] [
+                total 1/4 - options unit>> (step-durations)
+                [ upper swap (chord-of) ] map
+                1/4 (rest) prefix
+                tones first 1/4 (note)
+                total 1/4 - (rest) 2array
+            ] if ] }
+        { [ texture "alberti" = ]
+          [ rh-tones rh-tones length (alberti-pattern)
+            durations (pattern-events)
+            tones first total (note) 1array ] }
+        { [ texture "arpeggio" = ]
+          [ rh-tones
+            "arpeggio-up-down" rh-tones length
+            durations length (arpeggio-indices)
+            durations (pattern-events)
+            total (split-total) :> second-half :> first-half
+            tones first first-half (note)
+            tones length 3 >=
+            [ tones 2 swap nth ] [ tones last ] if
+            second-half (note) 2array ] }
+        { [ texture "block-chords" = ]
+          [ durations [ rh-voicing swap (chord-of) ] map
+            tones first total (note) 1array ] }
+        { [ texture "walking" = ]
+          [ total 1/4 (step-durations)
+            [| duration i |
+                i odd? [ upper duration (chord-of) ]
+                [ duration (rest) ] if
+            ] map-index
+            chord tones next options (walking-events) ] }
+        { [ texture "stride" = ]
+          [ total 1/4 (step-durations) :> quarters
+            quarters [| duration i |
+                i odd? [ upper duration (chord-of) ]
+                [ duration (rest) ] if
+            ] map-index
+            quarters [| duration i |
+                i odd? [ duration (rest) ] [
+                    i 4 mod zero? [ tones first ] [
+                        tones length 3 >=
+                        [ tones 2 swap nth ]
+                        [ tones last ] if
+                    ] if duration (note)
+                ] if
+            ] map-index ] }
+        [ "unknown two-hand texture" throw ]
+    } cond ;
+
+DEFER: (generate-hands)
+
+:: (generate-hands) ( skeleton index previous-voicing
+                      texture shift options
+                      -- rh-events lh-events )
+    index skeleton length >= [ { } { } ] [
+        index skeleton nth :> chord
+        chord options (tones) :> tones
+        tones [ shift (shift-octaves) ] map :> rh-tones
+        rh-tones previous-voicing options (choose-voicing)
+        :> rh-voicing
+        index 1 + skeleton length <
+        [ index 1 + skeleton nth ] [ f ] if :> next
+        texture chord tones tones rh-tones rh-voicing
+        next options (hands-segment)
+        :> lh-events :> rh-events
+        skeleton index 1 + rh-voicing texture shift
+        options (generate-hands)
+        :> lh-rest :> rh-rest
+        rh-events rh-rest append
+        lh-events lh-rest append
+    ] if ;
+
+:: (events>voice) ( events options -- voice )
+    events options meter>> dup time-signature-duration
+    rebar-events/time f voice-part boa ;
+
+PRIVATE>
+
+: two-hand-textures ( -- seq )
+    { "oom-pah" "alberti" "arpeggio" "block-chords"
+      "walking" "stride" } ;
+
+! accompaniment-hands: both hands over the skeleton, as
+! { right-hand-voice left-hand-voice }. The dynamic, if
+! any, lands on the right hand's first event. Bars follow
+! the options meter in each hand independently.
+:: accompaniment-hands ( skeleton texture options -- hands )
+    skeleton empty?
+    [ "accompaniment skeleton is empty" throw ] when
+    skeleton [ beats>> 0 > ] all?
+    [ "chord beats must be positive" throw ] unless
+    texture two-hand-textures member?
+    [ "unknown two-hand texture" throw ] unless
+    skeleton 0 { } texture
+    skeleton options (right-hand-shift) options
+    (generate-hands) :> lh-events :> rh-events
+    rh-events options dynamic>> (with-dynamic)
+    options (events>voice)
+    lh-events options (events>voice) 2array ;
+
+: oom-pah-hands ( skeleton options -- hands )
+    "oom-pah" swap accompaniment-hands ;
+: alberti-hands ( skeleton options -- hands )
+    "alberti" swap accompaniment-hands ;
+: arpeggio-hands ( skeleton options -- hands )
+    "arpeggio" swap accompaniment-hands ;
+: block-chord-hands ( skeleton options -- hands )
+    "block-chords" swap accompaniment-hands ;
+: walking-hands ( skeleton options -- hands )
+    "walking" swap accompaniment-hands ;
+: stride-hands ( skeleton options -- hands )
+    "stride" swap accompaniment-hands ;
+
+! accompaniment-grand-staff: the two hands as a piano
+! score (right hand treble, left hand bass), meter from
+! the options. Tonic, mode and tuning name keep the
+! <score> defaults; set them with the slot writers, as
+! the generation context is the caller's tonic/tuning.
+:: accompaniment-grand-staff ( skeleton texture options
+                               -- score )
+    skeleton texture options accompaniment-hands :> hands
+    hands first 1array treble-staff
+    hands second 1array bass-staff
+    2array piano-staff 1array <score>
+    options meter>> >>time ;

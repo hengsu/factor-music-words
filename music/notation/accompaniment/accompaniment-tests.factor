@@ -5,7 +5,8 @@ USING: accessors arrays continuations eval kernel locals
        music.notation.model music.notation.musicxml
        music.notation.from-musicxml music.notation.pitches
        music.notation.sounding music.notation.tuning
-       sequences tools.test vocabs words ;
+       sequences sequences.generalizations tools.test
+       vocabs words ;
 IN: music.notation.accompaniment.tests
 
 ! F major I-IV-vi-V7, one 3/4 bar each, authored under an
@@ -261,3 +262,132 @@ unit-test
   c4 [ e4 , g4 , c5 , ] cmn-raw voicing-doubling-penalty
   g2 [ f4 , b4 , f5 , ] cmn-raw voicing-doubling-penalty ]
 unit-test
+
+! --- two-hand accompaniment ---
+
+! every two-hand texture: both hands fill 4 bars of 3/4,
+! 12 beats each, and the hands never cross (the lowest
+! right-hand ratio stays above the highest left-hand one)
+:: hands-shape ( texture -- shape )
+    skeleton texture opts accompaniment-hands :> hands
+    hands first bars>> length
+    hands first voice-total-beats
+    hands second bars>> length
+    hands second voice-total-beats
+    hands first ratios infimum
+    hands second ratios supremum > 5 narray ;
+
+{ { { 4 12 4 12 t } { 4 12 4 12 t } { 4 12 4 12 t }
+    { 4 12 4 12 t } { 4 12 4 12 t } { 4 12 4 12 t } } }
+[ [ two-hand-textures [ hands-shape ] map ]
+  in-f-septimal ] unit-test
+
+:: oom-pah-hands-shape ( -- shape )
+    skeleton opts oom-pah-hands :> hands
+    hands second >sounding length
+    hands second ratios first
+    hands first >sounding length 3array ;
+
+! oom-pah hands: left hand one root per bar (4 notes,
+! first f2 = 1/3), right hand stabs after beat 1:
+! 4 eighths of upper tones per bar, 36 sounding events
+{ { 4 1/3 36 } }
+[ [ oom-pah-hands-shape ] in-f-septimal ] unit-test
+
+:: alberti-arpeggio-shape ( -- shape )
+    skeleton opts alberti-hands :> alberti
+    skeleton opts arpeggio-hands :> arpeggio
+    alberti first >sounding length
+    alberti second >sounding length
+    arpeggio first >sounding length
+    arpeggio second >sounding length 4array ;
+
+! alberti hands: held root under six eighths per bar;
+! arpeggio hands: root then fifth in the left hand
+{ { 24 4 24 8 } }
+[ [ alberti-arpeggio-shape ] in-f-septimal ] unit-test
+
+:: walking-hands-shape ( -- shape )
+    skeleton opts walking-hands :> hands
+    hands second >sounding length
+    hands first >sounding length 2array ;
+
+! walking hands: the left hand is the one-voice walking
+! bass unchanged; the right hand stabs only on beat 2 of
+! each 3/4 bar (upper tones 2+2+2+3 = 9 events)
+{ { 12 9 } }
+[ [ walking-hands-shape ] in-f-septimal ] unit-test
+
+{ t }
+[ [ skeleton opts walking-hands second >sounding
+    skeleton opts walking-bass-voice >sounding = ]
+  in-f-septimal ] unit-test
+
+:: stride-hands-shape ( -- shape )
+    skeleton opts stride-hands :> hands
+    hands second >sounding length
+    hands second ratios first
+    hands second ratios second 3array ;
+
+! stride hands: left hand root and fifth on beats 1 and
+! 3 (8 notes), right hand stabs on beat 2; the first
+! left-hand notes are f2 then c3 (1/3, 1/2)
+{ { 8 1/3 1/2 } }
+[ [ stride-hands-shape ] in-f-septimal ] unit-test
+
+:: block-hands-shape ( -- shape )
+    skeleton opts block-chord-hands :> hands
+    hands first >sounding length
+    hands second >sounding length 2array ;
+
+! block-chord hands: held root, full voicings in the
+! right hand (6 steps of 3, 3, 3 and 4 tones = 78)
+{ { 78 4 } }
+[ [ block-hands-shape ] in-f-septimal ] unit-test
+
+! the right hand sits strictly above the left even when
+! the skeleton roots span widely: here the shift is two
+! octaves, so the lowest right-hand tone is f4 (4/3
+! against the f3 tonic) in the alberti figure
+{ 4/3 }
+[ [ skeleton opts alberti-hands first ratios infimum ]
+  in-f-septimal ] unit-test
+
+:: narrow-hands-check ( -- ? )
+    [ c3 major-chord 4 chord-beats ,
+      g2 major-chord 4 chord-beats , ] progression
+    <accompaniment-options> alberti-hands :> hands
+    hands first ratios infimum 1 >=
+    hands first ratios infimum
+    hands second ratios supremum > and ;
+
+! a narrow skeleton needs only one octave: roots around
+! c3, right hand from c4 up
+{ t }
+[ [ narrow-hands-check ] in-f-septimal ] unit-test
+
+! grand staff: one piano-staff group of two staves,
+! treble over bass, meter from the options, and the
+! score validates clean
+:: grand-check ( -- shape )
+    skeleton "stride" opts accompaniment-grand-staff
+    :> score
+    score staves>> length
+    score staves>> first staves>> length
+    score staves>> first staves>> first clef>>
+    score staves>> first staves>> second clef>>
+    score time>>
+    score validate-score [ severity>> "error" = ] count
+    6 narray ;
+
+{ { 1 2 "treble" "bass" { 3 4 } 0 } }
+[ [ grand-check ] in-f-septimal ] unit-test
+
+! dynamic lands on the right hand's first event; an
+! unknown two-hand texture throws
+{ "pp" t }
+[ [ skeleton opts "pp" accompaniment-dynamic
+    oom-pah-hands first bars>> first events>>
+    [ rest-event? not ] find nip marks>> first kind>>
+    [ skeleton "ragtime" opts accompaniment-hands ]
+    [ drop t ] recover ] in-f-septimal ] unit-test

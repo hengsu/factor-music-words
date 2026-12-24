@@ -77,9 +77,28 @@ HELP: pedal-voice
 ARTICLE: "music.notation.accompaniment"
 "Factor Music Words: accompaniment generation"
 "The " { $vocab-link "music.notation.accompaniment" }
-" vocabulary turns a harmonic skeleton -- root, quality and beats per chord -- into an accompaniment voice in the notation model: oom-pah bass and chord stabs, Alberti figures, arpeggios, block chords, walking bass, countermelody, pedal point and ostinato patterns. Chord tones resolve through the tuning table in the current tonic context, voicing inversions minimize movement from the previous chord, and barring is delegated to rebar-events/time so the result drops into a staff beside a melody. See examples/accompaniment.md for one progression in every texture, with score, audio, harmony check and tuning analysis."
+" vocabulary turns a harmonic skeleton -- root, quality and beats per chord -- into an accompaniment voice -- or both hands, as a grand-staff score -- in the notation model: oom-pah bass and chord stabs, Alberti figures, arpeggios, block chords, walking bass, countermelody, pedal point and ostinato patterns. Chord tones resolve through the tuning table in the current tonic context, voicing inversions minimize movement from the previous chord, and barring is delegated to rebar-events/time so the result drops into a staff beside a melody. See examples/accompaniment.md for one progression in every texture, with score, audio, harmony check and tuning analysis."
 { $subsections progression accompaniment-voice
+    accompaniment-hands accompaniment-grand-staff
     pattern-voice pedal-voice chord-tones
     voicing-doubling-penalty } ;
 
 ABOUT: "music.notation.accompaniment"
+
+HELP: two-hand-textures
+{ $values { "seq" "texture names" } }
+{ $description "The texture names accompaniment-hands accepts: oom-pah, alberti, arpeggio, block-chords, walking and stride. Each splits the work between the hands: the left hand owns the bass in the skeleton's register, the right hand the chord body above it." } ;
+
+HELP: accompaniment-hands
+{ $values { "skeleton" "a sequence of harmony-chord values" }
+    { "texture" "a two-hand texture name" }
+    { "options" "accompaniment-options" }
+    { "hands" "{ right-hand-voice left-hand-voice }" } }
+{ $description "Generates both hands over the skeleton. The right-hand register is the smallest whole-octave shift, at least one octave, putting every right-hand tone strictly above every left-hand tone, chosen once for the whole skeleton so the hands never cross and the right hand does not jump register mid-piece; a skeleton whose roots span widely therefore puts the right hand high. Right-hand voicings choose inversions by minimal movement plus the doubling penalty, as in one voice; the dynamic lands on the right hand's first event. Oom-pah: left-hand root on beat 1, right-hand upper-tone stabs after it. Alberti: held left-hand root under a right-hand Alberti figure. Arpeggio: left-hand root then fifth under a right-hand up-down arpeggio. Block-chords: held root under repeated right-hand voicings. Walking: left-hand walking bass with right-hand stabs on the even beats. Stride: left hand alternates root and fifth on the odd beats, right hand stabs on the even beats. The named words oom-pah-hands, alberti-hands, arpeggio-hands, block-chord-hands, walking-hands and stride-hands fix the texture." } ;
+
+HELP: accompaniment-grand-staff
+{ $values { "skeleton" "a sequence of harmony-chord values" }
+    { "texture" "a two-hand texture name" }
+    { "options" "accompaniment-options" }
+    { "score" "a grand-staff score" } }
+{ $description "The two hands as a piano score: right hand on the treble staff, left hand on the bass staff, meter from the options. Tonic, mode and tuning name keep the <score> defaults; set them with the slot writers to match the generation context." } ;
