@@ -40,6 +40,8 @@ const FILE_PATHS = [
   "client/src/generated/musicData.ts",
   "client/src/nightPiece.ts",
   "client/src/notation.ts",
+  "client/src/omt2Check.ts",
+  "client/src/omt2Check.test.ts",
   "client/src/percussion.test.ts",
   "client/src/pianoRoll.ts",
   "client/src/pianoRoll.test.ts",

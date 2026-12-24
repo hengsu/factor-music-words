@@ -215,7 +215,7 @@ export const Actions = {
 
   exportSource: defineAction({
     description:
-      "Returns the full source code export (42 files, no personal data) as a list of file paths with text or base64 contents, identical to the source ZIP download.",
+      "Returns the full source code export (44 files, no personal data) as a list of file paths with text or base64 contents, identical to the source ZIP download.",
     request: z.object({}),
     response: z.object({
       file_count: z.number(),

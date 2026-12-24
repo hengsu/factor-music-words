@@ -42,6 +42,15 @@ import { Player, blobToBase64, renderWav } from "./audio";
 import { layoutScore, layoutToPdf, layoutToSvg } from "./notation";
 import { ABC_SNIPPETS, ABC_TEMPLATE, parseAbc, scoreToAbc } from "./abc";
 import { PushPanel, type PushSettingsState } from "./pushPanel";
+import {
+  metricalDissonances,
+  metricalFindingLabel,
+  metricalLayerLabel,
+  nonchordToneLabel,
+  nonchordTones,
+  ratioDistribution,
+  type NonchordKind,
+} from "./omt2Check";
 import { PianoRollView } from "./pianoRollPanel";
 import {
   scoreBarAtBeat,
@@ -1179,6 +1188,7 @@ function Editor({
               <CheckPanel
                 score={score}
                 findings={findings}
+                tuning={tuning}
                 parseErrors={notation === "abc" ? abcErrors : parsed.errors}
               />
             )}
@@ -1909,13 +1919,34 @@ function VariantsPanel({
 function CheckPanel({
   score,
   findings,
+  tuning,
   parseErrors,
 }: {
   score: Score;
   findings: ReturnType<typeof harmonyCheck>;
+  tuning: string;
   parseErrors: { message: string }[];
 }) {
   const analyses = useMemo(() => tuningAnalysis(score), [score]);
+  // OMT2拡張チェック (非和声音・拍節的不協和・比分布)。本体
+  // (Factor) の判定が正で、こちらは近似 (詳細は omt2Check.ts)。
+  const tones = useMemo(() => nonchordTones(score, tuning), [score, tuning]);
+  const metrical = useMemo(() => metricalDissonances(score), [score]);
+  const ratioSummary = useMemo(
+    () => ratioDistribution(score, tuning),
+    [score, tuning],
+  );
+  const toneCounts = useMemo(() => {
+    const counts = new Map<NonchordKind, { ja: string; count: number }>();
+    for (const tone of tones) {
+      const entry = counts.get(tone.kind) ?? { ja: tone.kindJa, count: 0 };
+      entry.count++;
+      counts.set(tone.kind, entry);
+    }
+    return [...counts.entries()].map(
+      ([kind, entry]) => `${entry.ja} ${kind} ${entry.count}件`,
+    );
+  }, [tones]);
   const best = analyses.reduce(
     (acc, a) => (a.meanDeviation < acc.meanDeviation ? a : acc),
     analyses[0] as (typeof analyses)[number],
@@ -1950,10 +1981,119 @@ function CheckPanel({
           ))}
         </ul>
       )}
+      <h3 className="font-serif-jp pt-4 font-bold">OMT2拡張チェック（近似）</h3>
+      <p className="text-xs text-[var(--dim)]">
+        非和声音・拍節的不協和・比分布は本体（Factor）の
+        music.notation.nonchord / metrical / ratio-distribution
+        が正本で、判定が食い違う場合は本体が正です。エディタ側は近似で、
+        非和声音の「どの和音の外か」は拍単位で推定した和音
+        （本体はローマ数字解析の和音判定）、比は浮動小数点の調律表から
+        分数へ復元して数えます。
+      </p>
+
+      <h4 className="font-serif-jp pt-3 font-bold">
+        非和声音{tones.length > 0 ? `（${tones.length}件）` : ""}
+      </h4>
+      {tones.length === 0 ? (
+        <p className="pt-1 text-sm text-[var(--dim)]">
+          推定和音の外にある装飾音は見つかりませんでした。
+        </p>
+      ) : (
+        <>
+          <p className="pt-1 text-sm text-[var(--dim)]">
+            {toneCounts.join("、")}
+          </p>
+          <ul className="grid max-h-72 gap-1 overflow-y-auto pt-2 text-sm">
+            {tones.map((tone, i) => (
+              <li
+                key={i}
+                className="rounded-lg border border-[var(--border)] px-3 py-1.5"
+              >
+                {nonchordToneLabel(tone)}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      <h4 className="font-serif-jp pt-3 font-bold">拍節的不協和</h4>
+      <p className="pt-1 text-sm text-[var(--dim)]">
+        {metrical.layers.length === 0
+          ? "等間隔4音以上の層はないため、判定対象がありません（変化に富むリズムは層とみなしません）。"
+          : `推定した層: ${metrical.layers.map(metricalLayerLabel).join("、")}。等間隔4音以上の連なりだけを層とし、整数比の細分は協和として出しません。`}
+      </p>
+      {metrical.layers.length > 0 &&
+        (metrical.findings.length === 0 ? (
+          <p className="pt-1 text-sm">拍節的不協和はありません。</p>
+        ) : (
+          <ul className="grid gap-1 pt-2 text-sm">
+            {metrical.findings.map((finding, i) => (
+              <li
+                key={i}
+                className="rounded-lg border border-[var(--border)] px-3 py-1.5"
+              >
+                {metricalFindingLabel(finding)}
+              </li>
+            ))}
+          </ul>
+        ))}
+
+      <h4 className="font-serif-jp pt-3 font-bold">比分布</h4>
+      {ratioSummary.sonorities === 0 ? (
+        <p className="pt-1 text-sm text-[var(--dim)]">
+          同時音がないため、比のペアがありません。
+        </p>
+      ) : (
+        <>
+          <p className="pt-1 text-sm text-[var(--dim)]">
+            調律表 {ratioSummary.tuning} で、同時音
+            {ratioSummary.sonorities}か所の音級ペア比を長さで重み付け。
+            比の種類は{ratioSummary.distinctRatios}種、全ペア量
+            {ratioSummary.totalWeight.toFixed(1)}拍。
+          </p>
+          <div className="overflow-x-auto pt-2">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="text-[var(--dim)]">
+                  <th className="py-1 pr-3">よく現れる比</th>
+                  <th className="py-1 pr-3">重み（拍）</th>
+                  <th className="py-1">割合</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ratioSummary.top.map((component) => (
+                  <tr key={component.ratio}>
+                    <td className="py-1 pr-3 font-medium">
+                      {component.ratio}
+                    </td>
+                    <td className="py-1 pr-3">
+                      {component.weight.toFixed(1)}
+                    </td>
+                    <td className="py-1">
+                      {(component.share * 100).toFixed(1)}%
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="pt-1 text-sm">
+            コンマ摩擦（81/80）: {ratioSummary.commaFriction.toFixed(1)}拍
+            {ratioSummary.totalWeight > 0
+              ? `（全ペアの${((ratioSummary.commaFriction / ratioSummary.totalWeight) * 100).toFixed(1)}%）`
+              : ""}
+            {ratioSummary.otherWeight > 0 &&
+            !ratioSummary.top.some((c) => c.ratio === "その他")
+              ? `。分子・分母128を超える比（その他）: ${ratioSummary.otherWeight.toFixed(1)}拍`
+              : ""}
+          </p>
+        </>
+      )}
+
       <h3 className="font-serif-jp pt-4 font-bold">調律表の比較</h3>
       <p className="text-xs text-[var(--dim)]">
         同時音ごとにバスに対する音程の純正比からの偏差を測り、長さで重み付けした平均。
-        現在の調律は {score.tuning}、主音 {pitchName(score.tonic)}。
+        現在の調律は {tuning}、主音 {pitchName(score.tonic)}。
       </p>
       <div className="overflow-x-auto pt-2">
         <table className="w-full text-left text-sm">
@@ -1974,7 +2114,7 @@ function CheckPanel({
               >
                 <td className="py-1 pr-3">
                   {a.name}
-                  {a.name === score.tuning ? " (現在)" : ""}
+                  {a.name === tuning ? " (現在)" : ""}
                   {a.name === best.name ? " ★最小" : ""}
                 </td>
                 <td className="py-1 pr-3">{a.meanDeviation.toFixed(2)}¢</td>
@@ -2294,7 +2434,7 @@ function HelpPanel({
         <li>譜面の上の「楽譜／ピアノロール」で表示を切り替える。ピアノロールは横軸が拍・縦軸が音高で、声部ごとに色分けされ、打楽器は下部の楽器名レーンに出る。音符ブロックをタップするとその音が純正律で鳴り、背景をドラッグすると再生位置をスクラブできる (再生中はその位置から鳴り直し、停止中は次の Run がそこから始まる)。</li>
         <li>演奏パッドタブで8×8パッドを弾いて入力する。スケール配置 (右=音階の次、上=完全四度) が既定で、純正律格子 (右=五度3/2、上=長三度5/4)、半音階配置、ドラム配置 (楽器表56件の全面配置) に切り替えられる。ステップ入力は音価を選んで弾き、指を離すと声部の末尾へ入る。リアルタイム録音はカウントイン後に弾き、停止時にクオンタイズして入る。</li>
         <li>展開支援で動機の次の一手を順位付きで比べ、末尾に追加していく。</li>
-        <li>チェックで和声と調律表を確認し、出力からPDF / HTML / LilyPond を書き出す。</li>
+        <li>チェックで和声・非和声音・拍節的不協和・比分布と調律表を確認し、出力からPDF / HTML / LilyPond を書き出す。OMT2拡張チェックは近似で、本体（Factor）の判定が正。</li>
       </ol>
       <p className="pt-2 text-sm text-[var(--dim)]">
         Sonic Pi (sonic-pi.net/code.html) から取り入れたのは体験だけです:

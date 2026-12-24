@@ -8,7 +8,12 @@
 Muse の Web アーティファクト (Space) として動作する TypeScript アプリです。
 正本は Factor DSL (cmn 記法の部分集合) で、ABC 記譜法でも作成・修正できます。
 純正律 (septimal / triadic / fifth-chain / meantone) で再生し、和声チェックと
-動機展開候補の提示を行います。トランスポート帯の下段にはステータスバーを
+動機展開候補の提示を行います。チェック欄にはOMT2拡張の成果として
+非和声音の分類 (経過音・刺繍音・倚音・掛留音など、音と位置つき)・
+拍節的不協和 (grouping/displacement、等間隔4音以上の層だけが対象)・
+比分布の要約 (よく現れる比とコンマ摩擦 81/80 の量) も表示します。
+これらは本体 (Factor) の判定が正本で、エディタ側は近似です
+(和音は拍単位で推定し、比は浮動小数点の調律表から分数へ復元)。トランスポート帯の下段にはステータスバーを
 常時表示し、現在の調 (主音・調号)・調律表・音域・小節数・検証状態
 (検証OK／エラー件数) が編集・プロジェクト切替・調律変更に追随します。
 初期データとしてピアノ小品「夜の窓辺」
@@ -28,6 +33,9 @@ Muse の Web アーティファクト (Space) として動作する TypeScript �
   - `client/src/pianoRollPanel.tsx` — ピアノロール表示UI (プレイヘッド・
     鳴っている音の強調・音符タップ試聴・背景ドラッグのスクラブ)
   - `client/src/pianoRoll.test.ts` — ピアノロール配置とスクラブのテスト (`bun test`)
+  - `client/src/omt2Check.ts` — OMT2拡張チェックの純粋ロジック (非和声音分類・
+    拍節的不協和・比分布)。React/DOM/WebAudio非依存
+  - `client/src/omt2Check.test.ts` — 分類・層推定・比分布のテスト (`bun test`)
   - `client/src/music.ts` — Factor DSL パーサ、調律表、フレーズ生成、展開、和声チェック、LilyPond 出力
   - `client/src/abc.ts` — ABC 記譜法 (2.1 の部分集合) の読み書きと DSL との相互変換
   - `client/src/notation.ts` — 譜面レイアウト、SVG / PDF 描画
