@@ -2,6 +2,9 @@
 
 フレーズ提案・演奏パッド入力・手入力・展開支援・視聴・楽譜PDF/HTML出力を備えた作曲エディタ。
 打楽器記譜にも対応します (下記「打楽器」)。
+譜面表示は楽譜とピアノロール (横軸=拍・縦軸=音高、声部ごとに色分け、
+打楽器は下部の楽器名レーン、音符タップで試聴、背景ドラッグで再生位置
+スクラブ) を切り替えられます。
 Muse の Web アーティファクト (Space) として動作する TypeScript アプリです。
 正本は Factor DSL (cmn 記法の部分集合) で、ABC 記譜法でも作成・修正できます。
 純正律 (septimal / triadic / fifth-chain / meantone) で再生し、和声チェックと
@@ -20,6 +23,11 @@ Muse の Web アーティファクト (Space) として動作する TypeScript �
   - `client/src/pushPanel.tsx` — 演奏パッドタブUI (支援パネル2番目)
   - `client/src/push.test.ts` — 純粋関数とDSL往復不変条件のテスト (`bun test`)
   - `client/src/percussion.test.ts` — 打楽器のDSL/ABC往復・配置・再生展開のテスト (`bun test`)
+  - `client/src/pianoRoll.ts` — ピアノロールの純粋ロジック (自動音域・小節グリッド・
+    声部色分け・打楽器レーン・スクラブ吸着)。React/DOM/WebAudio非依存
+  - `client/src/pianoRollPanel.tsx` — ピアノロール表示UI (プレイヘッド・
+    鳴っている音の強調・音符タップ試聴・背景ドラッグのスクラブ)
+  - `client/src/pianoRoll.test.ts` — ピアノロール配置とスクラブのテスト (`bun test`)
   - `client/src/music.ts` — Factor DSL パーサ、調律表、フレーズ生成、展開、和声チェック、LilyPond 出力
   - `client/src/abc.ts` — ABC 記譜法 (2.1 の部分集合) の読み書きと DSL との相互変換
   - `client/src/notation.ts` — 譜面レイアウト、SVG / PDF 描画

@@ -72,3 +72,20 @@
 .font-dsl {
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
+
+/* ピアノロール: 音符ブロックと再生中の強調。背景ドラッグのスクラブは
+   横方向だけを受け取り、縦スクロールはページ側へ渡す。 */
+.piano-roll-plot {
+  touch-action: pan-y;
+  cursor: ew-resize;
+}
+.piano-roll-note {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.piano-roll-note[data-active="true"] {
+  filter: brightness(1.45) saturate(1.35);
+  outline: 2px solid var(--text);
+  outline-offset: 0;
+  z-index: 5;
+}

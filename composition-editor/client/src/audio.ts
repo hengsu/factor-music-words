@@ -19,6 +19,11 @@ export interface PlayOptions {
   loop: boolean;
   volume: number;
   startBar: number;
+  /**
+   * 開始位置 (0始まりの拍)。指定時は startBar より優先する
+   * (ピアノロールのスクラブ用)。曲の長さで丸められる。
+   */
+  startBeat?: number;
   onBar?: (bar: number) => void;
   onEnd?: () => void;
 }
@@ -697,8 +702,23 @@ export class Player {
   private master: GainNode | null = null;
   private timers: number[] = [];
   private generation = 0;
+  // 再生位置の追跡 (ピアノロールのプレイヘッド用)。
+  // 開始時刻・開始拍・拍あたり秒数から現在拍を導出する。
+  private startedAtCtx = 0;
+  private startedBeat = 0;
+  private secPerBeat = 0.5;
+  private totalBeatsValue = 0;
   playing = false;
   currentBar = 0;
+
+  /** 現在の再生位置 (0始まりの拍)。停止中は null。 */
+  positionBeats(): number | null {
+    if (!this.playing || !this.ctx) return null;
+    const pos =
+      this.startedBeat +
+      (this.ctx.currentTime - this.startedAtCtx) / this.secPerBeat;
+    return Math.min(this.totalBeatsValue, Math.max(this.startedBeat, pos));
+  }
 
   private ensureCtx(): AudioContext {
     if (!this.ctx) {
@@ -751,8 +771,16 @@ export class Player {
     );
   }
 
-  /** 演奏パッドのドラム配置の即時発音。 */
-  playDrum(instrument: string, volume: number, velocity: number): void {
+  /**
+   * 演奏パッドのドラム配置の即時発音。freq はティンパニ等の
+   * 有音高打楽器用 (無音高は 0)。
+   */
+  playDrum(
+    instrument: string,
+    volume: number,
+    velocity: number,
+    freq = 0,
+  ): void {
     const ctx = this.ensureCtx();
     void ctx.resume();
     if (this.master) {
@@ -763,7 +791,7 @@ export class Player {
       ctx,
       this.master as GainNode,
       instrument,
-      0,
+      freq,
       ctx.currentTime + 0.005,
       Math.min(1, Math.max(0.05, velocity)),
     );
@@ -819,13 +847,39 @@ export class Player {
     }
     const events = scoreToEvents(score, opts.tuning);
     const barBeats = barBeatsOf(score);
-    const startBeat = Math.max(0, (opts.startBar - 1) * barBeats);
-    const secPerBeat = 60 / opts.tempo;
     const total = totalBeats(score);
+    const startBeat = Math.min(
+      Math.max(0, total),
+      Math.max(0, opts.startBeat ?? (opts.startBar - 1) * barBeats),
+    );
+    const secPerBeat = 60 / opts.tempo;
     const t0 = ctx.currentTime + 0.06;
     this.playing = true;
+    this.startedAtCtx = t0;
+    this.startedBeat = startBeat;
+    this.secPerBeat = secPerBeat;
+    this.totalBeatsValue = total;
     for (const ev of events) {
-      if (ev.startBeat < startBeat - 1e-9) continue;
+      if (ev.startBeat + ev.beats <= startBeat + 1e-9) continue;
+      if (ev.startBeat < startBeat - 1e-9) {
+        // 開始位置をまたいで鳴っている音は、残りの長さで即時発音する
+        // (スクラブ・途中小節からの再生)。無音高打楽器は打ち直さない。
+        if (ev.instrument && ev.freq <= 0) continue;
+        const ringBeats = ev.ringBeats - (startBeat - ev.startBeat);
+        if (ringBeats <= 0.02) continue;
+        if (ev.instrument)
+          synthDrum(ctx, this.master as GainNode, ev.instrument, ev.freq, t0, ev.velocity);
+        else
+          synthNote(
+            ctx,
+            this.master as GainNode,
+            ev.freq,
+            t0,
+            ringBeats * secPerBeat,
+            ev.velocity,
+          );
+        continue;
+      }
       const start = t0 + (ev.startBeat - startBeat) * secPerBeat;
       if (ev.instrument)
         synthDrum(ctx, this.master as GainNode, ev.instrument, ev.freq, start, ev.velocity);
@@ -839,8 +893,9 @@ export class Player {
           ev.velocity,
         );
     }
-    const bars = Math.ceil(total / barBeats);
-    for (let bar = opts.startBar; bar <= bars; bar++) {
+    const bars = Math.max(1, Math.ceil(total / barBeats));
+    const firstBar = Math.min(bars, Math.floor(startBeat / barBeats) + 1);
+    for (let bar = firstBar; bar <= bars; bar++) {
       const at = (bar - 1) * barBeats;
       const delayMs = Math.max(0, (at - startBeat) * secPerBeat * 1000);
       const timer = window.setTimeout(() => {
@@ -850,11 +905,11 @@ export class Player {
       }, delayMs);
       this.timers.push(timer);
     }
-    const endMs = (total - startBeat) * secPerBeat * 1000 + 400;
+    const endMs = Math.max(0, (total - startBeat) * secPerBeat * 1000) + 400;
     const endTimer = window.setTimeout(() => {
       if (this.generation !== gen) return;
       if (opts.loop) {
-        this.play(score, { ...opts, startBar: 1 });
+        this.play(score, { ...opts, startBar: 1, startBeat: 0 });
       } else {
         this.playing = false;
         this.currentBar = 0;

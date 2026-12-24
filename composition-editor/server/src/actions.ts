@@ -23,6 +23,8 @@ const settingsSchema = z.object({
   loop: z.boolean().optional(),
   volume: z.number().min(0).max(1).optional(),
   notation: z.string().max(16).optional(),
+  // 楽譜表示の切替 (楽譜 / ピアノロール)
+  scoreView: z.enum(["score", "piano-roll"]).optional(),
   // 演奏パッドの状態 (遅延補正値は端末依存のため保存しない)
   pushLayout: z.enum(["scale", "lattice", "chromatic", "drums"]).optional(),
   pushMode: z.enum(["step", "realtime"]).optional(),
@@ -213,7 +215,7 @@ export const Actions = {
 
   exportSource: defineAction({
     description:
-      "Returns the full source code export (39 files, no personal data) as a list of file paths with text or base64 contents, identical to the source ZIP download.",
+      "Returns the full source code export (42 files, no personal data) as a list of file paths with text or base64 contents, identical to the source ZIP download.",
     request: z.object({}),
     response: z.object({
       file_count: z.number(),

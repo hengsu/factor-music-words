@@ -42,6 +42,12 @@ import { Player, blobToBase64, renderWav } from "./audio";
 import { layoutScore, layoutToPdf, layoutToSvg } from "./notation";
 import { ABC_SNIPPETS, ABC_TEMPLATE, parseAbc, scoreToAbc } from "./abc";
 import { PushPanel, type PushSettingsState } from "./pushPanel";
+import { PianoRollView } from "./pianoRollPanel";
+import {
+  scoreBarAtBeat,
+  scoreBarStartBeat,
+  scorePositionLabel,
+} from "./pianoRoll";
 import {
   SOURCE_FILES,
   SOURCE_TOTAL_BYTES,
@@ -60,6 +66,7 @@ type Settings = {
   loop?: boolean;
   volume?: number;
   notation?: string;
+  scoreView?: "score" | "piano-roll";
 } & PushSettingsState;
 
 const BLANK_DSL = `f4 [ septimal-tuning [
@@ -473,6 +480,15 @@ function Editor({
   const [playingLabel, setPlayingLabel] = useState<string | null>(null);
   const [currentBar, setCurrentBar] = useState(0);
   const [startBar, setStartBar] = useState(1);
+  // 楽譜表示の切替 (楽譜 / ピアノロール)。設定に保存して次回も保つ。
+  const [scoreView, setScoreView] = useState<"score" | "piano-roll">(
+    project.settings.scoreView === "piano-roll" ? "piano-roll" : "score",
+  );
+  // ピアノロールのスクラブで決めた再生開始位置 (拍)。開始小節の
+  // 入力を触ると解除され、小節頭からの再生に戻る。
+  const [startBeatOverride, setStartBeatOverride] = useState<number | null>(
+    null,
+  );
   const [confirmDelete, setConfirmDelete] = useState(false);
   // 演奏パッド入力直前の DSL スナップショット (取り消し用、設計9)
   const [pushUndoStack, setPushUndoStack] = useState<string[]>([]);
@@ -634,7 +650,12 @@ function Editor({
     (
       target: Score,
       label: string,
-      opts?: { startBar?: number; loop?: boolean; onDone?: () => void },
+      opts?: {
+        startBar?: number;
+        startBeat?: number;
+        loop?: boolean;
+        onDone?: () => void;
+      },
     ) => {
       playerRef.current?.play(target, {
         tempo,
@@ -642,6 +663,7 @@ function Editor({
         loop: opts?.loop ?? false,
         volume,
         startBar: opts?.startBar ?? 1,
+        startBeat: opts?.startBeat,
         onBar: (bar) => setCurrentBar(bar),
         onEnd: () => {
           setPlayingLabel(null);
@@ -665,11 +687,50 @@ function Editor({
     }
     compareRef.current = false;
     const target = { ...parsed.score, tempo, tuning, title };
-    playScore(target, "editor", { startBar, loop });
+    playScore(target, "editor", {
+      startBar,
+      startBeat:
+        startBeatOverride ?? scoreBarStartBeat(target, startBar),
+      loop,
+    });
     addLog(
-      `▶ Run「${title}」${barCount(target)}小節 ♩=${tempo} ${tuning}${loop ? " loop" : ""} 第${startBar}小節から`,
+      `▶ Run「${title}」${barCount(target)}小節 ♩=${tempo} ${tuning}${loop ? " loop" : ""} ${
+        startBeatOverride !== null
+          ? `${scorePositionLabel(target, startBeatOverride)}から`
+          : `第${startBar}小節から`
+      }`,
     );
-  }, [parsed, tempo, tuning, title, playScore, startBar, loop, addLog, notation, abcErrors]);
+  }, [parsed, tempo, tuning, title, playScore, startBar, startBeatOverride, loop, addLog, notation, abcErrors]);
+
+  // ピアノロールのスクラブ確定: 開始位置として保持し、再生中なら
+  // その位置から鳴らし直す。停止中は次の Run がそこから始まる。
+  const onScrub = useCallback(
+    (beat: number) => {
+      setStartBeatOverride(beat);
+      if (score) {
+        setStartBar(
+          Math.min(
+            barCount(score) || 1,
+            Math.max(1, scoreBarAtBeat(score, beat)),
+          ),
+        );
+      }
+      if (playingLabel !== null && parsed.score) {
+        compareRef.current = false;
+        const target = { ...parsed.score, tempo, tuning, title };
+        playScore(target, "editor", { startBeat: beat, loop });
+        addLog(
+          `スクラブ: ${scorePositionLabel(target, beat)}から再生`,
+        );
+      }
+    },
+    [score, playingLabel, parsed, tempo, tuning, title, playScore, loop, addLog],
+  );
+
+  const switchScoreView = useCallback((next: "score" | "piano-roll") => {
+    setScoreView(next);
+    setSettings((s) => ({ ...s, scoreView: next }));
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -893,7 +954,10 @@ function Editor({
           max={score ? barCount(score) : 1}
           className={`${inputCls} w-16`}
           value={startBar}
-          onChange={(e) => setStartBar(Math.max(1, Number(e.target.value) || 1))}
+          onChange={(e) => {
+            setStartBar(Math.max(1, Number(e.target.value) || 1));
+            setStartBeatOverride(null);
+          }}
         />
         <label className={labelCls} htmlFor="volume-range">
           音量
@@ -922,19 +986,66 @@ function Editor({
       <div className="grid gap-4 pt-4 lg:grid-cols-[minmax(400px,5fr)_7fr]">
         {/* score */}
         <section aria-label="譜面" className="order-1 lg:order-2">
-          <div className="rounded-xl bg-[var(--paper)] p-3 shadow">
-            {displayScore ? (
-              <div
-                ref={scoreRef}
-                className="max-h-[70vh] overflow-auto"
-                dangerouslySetInnerHTML={{ __html: svg }}
+          <div className="flex items-center justify-end gap-1 pb-2">
+            <div
+              className="flex gap-1"
+              role="group"
+              aria-label="楽譜表示の切替"
+            >
+              <button
+                type="button"
+                className={scoreView === "score" ? btnAccent : btn}
+                aria-pressed={scoreView === "score"}
+                onClick={() => switchScoreView("score")}
+              >
+                楽譜
+              </button>
+              <button
+                type="button"
+                className={scoreView === "piano-roll" ? btnAccent : btn}
+                aria-pressed={scoreView === "piano-roll"}
+                onClick={() => switchScoreView("piano-roll")}
+              >
+                ピアノロール
+              </button>
+            </div>
+          </div>
+          {scoreView === "piano-roll" ? (
+            displayScore ? (
+              <PianoRollView
+                score={displayScore}
+                tuning={tuning}
+                volume={volume}
+                playerRef={playerRef}
+                playing={playingLabel === "editor"}
+                startBeat={
+                  startBeatOverride ??
+                  scoreBarStartBeat(displayScore, startBar)
+                }
+                onScrub={onScrub}
               />
             ) : (
-              <p className="p-6 text-[var(--ink)]">
-                DSLを解析できません。左のエラーを直してください。
-              </p>
-            )}
-          </div>
+              <div className="rounded-xl bg-[var(--paper)] p-3 shadow">
+                <p className="p-6 text-[var(--ink)]">
+                  DSLを解析できません。左のエラーを直してください。
+                </p>
+              </div>
+            )
+          ) : (
+            <div className="rounded-xl bg-[var(--paper)] p-3 shadow">
+              {displayScore ? (
+                <div
+                  ref={scoreRef}
+                  className="max-h-[70vh] overflow-auto"
+                  dangerouslySetInnerHTML={{ __html: svg }}
+                />
+              ) : (
+                <p className="p-6 text-[var(--ink)]">
+                  DSLを解析できません。左のエラーを直してください。
+                </p>
+              )}
+            </div>
+          )}
           <div className="flex flex-wrap gap-1 pt-3" role="tablist" aria-label="支援パネル">
             {(
               [
@@ -2180,6 +2291,7 @@ function HelpPanel({
       <ol className="list-decimal pt-1 pl-5 text-sm leading-relaxed">
         <li>フレーズ提案で案を聴き比べ、採用するか案として保存する。</li>
         <li>DSLかABC記譜法を手で直すか音符入力で足し、▶ Run (⌘/Ctrl+Enter) でその場で鳴らす。演奏中に直してもう一度 Run すれば新しい譜面で鳴り直す。記譜法はいつでも切り替えられ、編集は自動で相互変換・保存される。</li>
+        <li>譜面の上の「楽譜／ピアノロール」で表示を切り替える。ピアノロールは横軸が拍・縦軸が音高で、声部ごとに色分けされ、打楽器は下部の楽器名レーンに出る。音符ブロックをタップするとその音が純正律で鳴り、背景をドラッグすると再生位置をスクラブできる (再生中はその位置から鳴り直し、停止中は次の Run がそこから始まる)。</li>
         <li>演奏パッドタブで8×8パッドを弾いて入力する。スケール配置 (右=音階の次、上=完全四度) が既定で、純正律格子 (右=五度3/2、上=長三度5/4)、半音階配置、ドラム配置 (楽器表56件の全面配置) に切り替えられる。ステップ入力は音価を選んで弾き、指を離すと声部の末尾へ入る。リアルタイム録音はカウントイン後に弾き、停止時にクオンタイズして入る。</li>
         <li>展開支援で動機の次の一手を順位付きで比べ、末尾に追加していく。</li>
         <li>チェックで和声と調律表を確認し、出力からPDF / HTML / LilyPond を書き出す。</li>
