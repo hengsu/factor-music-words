@@ -118,6 +118,8 @@ TUPLE: accompaniment-options meter unit register voicing
       "italian-sixth" "french-sixth" "german-sixth"
       "common-tone-augmented-sixth"
       "common-tone-diminished7"
+      "dominant9" "major9" "minor9" "dominant13"
+      "dominant-flat9" "dominant-sharp11"
       "explicit" } ;
 
 :: <harmony-chord> ( root quality -- chord )
@@ -151,6 +153,26 @@ TUPLE: accompaniment-options meter unit register voicing
     "common-tone-augmented-sixth" <harmony-chord> ;
 : common-tone-diminished7-chord ( root -- chord )
     "common-tone-diminished7" <harmony-chord> ;
+
+! Tension qualities (OMT2 extension 8): the 9th is the
+! compound 2nd { 8 14 }, the 13th the compound 6th
+! { 12 21 }, flat-9 the compound flat-2 { 7 13 } and
+! sharp-11 the compound sharp-4 { 10 18 }. Their ratios
+! are whatever the spelling resolves to under the current
+! tonic/tuning anchor: anchored at the root in the triadic
+! table, flat-9 is 25/12 (the table's chromatic semitone
+! 25/24, not 16/15) and sharp-11 is 45/16. The choice is
+! the table's, stated here so it is reproducible.
+: dominant9-chord ( root -- chord )
+    "dominant9" <harmony-chord> ;
+: major9-chord ( root -- chord ) "major9" <harmony-chord> ;
+: minor9-chord ( root -- chord ) "minor9" <harmony-chord> ;
+: dominant13-chord ( root -- chord )
+    "dominant13" <harmony-chord> ;
+: dominant-flat9-chord ( root -- chord )
+    "dominant-flat9" <harmony-chord> ;
+: dominant-sharp11-chord ( root -- chord )
+    "dominant-sharp11" <harmony-chord> ;
 
 :: chord-beats ( chord beats -- chord' )
     beats dup number? [ 0 > ] [ drop f ] if
@@ -200,6 +222,18 @@ TUPLE: accompaniment-options meter unit register voicing
           { { 0 0 } { 2 4 } { 4 7 } { 5 10 } } }
         { "common-tone-diminished7"
           { { 0 0 } { 2 3 } { 4 6 } { 5 9 } } }
+        { "dominant9"
+          { { 0 0 } { 2 4 } { 4 7 } { 6 10 } { 8 14 } } }
+        { "major9"
+          { { 0 0 } { 2 4 } { 4 7 } { 6 11 } { 8 14 } } }
+        { "minor9"
+          { { 0 0 } { 2 3 } { 4 7 } { 6 10 } { 8 14 } } }
+        { "dominant13"
+          { { 0 0 } { 2 4 } { 4 7 } { 6 10 } { 12 21 } } }
+        { "dominant-flat9"
+          { { 0 0 } { 2 4 } { 4 7 } { 6 10 } { 7 13 } } }
+        { "dominant-sharp11"
+          { { 0 0 } { 2 4 } { 4 7 } { 6 10 } { 10 18 } } }
     } at ;
 
 :: (shift-octaves) ( p octaves -- pitch' )

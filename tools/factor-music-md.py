@@ -143,7 +143,9 @@ USING: accessors arrays assocs hashtables io kernel make
        music.notation.form-plan music.notation.forms
        music.notation.harmony
        music.notation.midi music.notation.modulation
-       music.notation.roman
+       music.notation.orchestrate
+       music.notation.ratio-distribution
+       music.notation.reharmonize music.notation.roman
        music.notation.model
        music.notation.pitches music.notation.tuning parser
        sequences vocabs words ;
