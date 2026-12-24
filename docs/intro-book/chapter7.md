@@ -7,8 +7,8 @@
 （第4章）、フレーズ記法（第5章）は、どれも本書の
 ために書かれたものである。最終章では、実在の語彙を
 通す。対象は音楽語彙群 `factor-music-words`、中心は
-形式の語彙 `music.forms` と、その分割相手
-`music.forms.rest` である。
+形式の語彙 `music.forms` である（休符側は一時
+`music.forms.rest` へ分かれていた）。
 
 主張は3つである。第一に、実在の語彙は本書の各章の
 判断の集積として読める。効果宣言、抽象の壁、状態の
@@ -17,6 +17,8 @@
 第二に、境界は設計の失敗ではなく設計そのものである。
 休符を別語彙へ分けた分割は、証明できる範囲を守る
 ための判断であり、その代償も含めて記録されている。
+2026-12-24 に模型が変わって境界は消え、同日に分割の
+構造も再統合で戻された。その後始末も含めて読む。
 第三に、出口はある。ただし一本道ではない。フレーズ
 模型、イベント模型、記譜模型という3つの模型があり、
 音と楽譜への接続は模型ごとに違う形をしている。
@@ -42,7 +44,7 @@ factor -roots=$PWD スクリプト.factor
 
 ```factor
 USING: arrays kernel music music.forms
-music.forms.rest prettyprint sequences ;
+prettyprint sequences ;
 ```
 
 主題は各実演で使うため、定義として置く。
@@ -63,8 +65,7 @@ music.forms.rest prettyprint sequences ;
 まず全体像を置く。この語彙群には、音楽の模型が
 3つある。
 
-- **フレーズ模型**（`music`、`music.forms`、
-  `music.forms.rest`）：音符は `{ 比 長さ }` の配列、
+- **フレーズ模型**（`music`、`music.forms`）：音符は `{ 比 長さ }` の配列、
   フレーズは音符の配列。比は周波数比の正確な有理数で、
   12音の格子を前提にしない。第2章の模型はこれの
   教材版である。
@@ -95,13 +96,12 @@ music.forms.rest prettyprint sequences ;
 ことの、実在の規模での姿がこれである。
 
 本章の中心はフレーズ模型である。形式の語彙
-`music.forms` は127行、休符側 `music.forms.rest` は
-42行、土台の `music` は宣言と法則を含めて105行で
-ある。実在の語彙と言っても、読める大きさである。
+`music.forms` は宣言と法則を含めて201行、土台の
+`music` は109行である（2026-12-24 再統合後）。実在の語彙と言っても、読める大きさである。
 まず形式を通してみる。
 
 語彙の配置も地図に加えておく。フレーズ模型は
-`music`、`music.forms`、`music.forms.rest`。イベント
+`music`、`music.forms`。イベント
 模型の入力は `music.abc`、`music.midi`、
 `music.musicxml`、`music.scor`。記譜模型は
 `music.notation` の下に、模型（`music.notation.model`）、
@@ -134,7 +134,7 @@ music.forms.rest prettyprint sequences ;
 「まずファイル冒頭のコメントを読む」という読み順の
 根拠である。
 
-大きさの感覚も置く。形式の語彙は127行と42行で
+大きさの感覚も置く。形式の語彙は201行で
 読める大きさだが、記譜模型と射影はその何倍もある
 （模型と作譜だけでも1000行を超える）。本章が通した
 のは読める中心であり、全体ではない。実在の語彙を
@@ -272,8 +272,8 @@ call-site ( a -- b )
 担当である。検査できる範囲とできない範囲の線が、
 ここにも引かれている。
 
-テストも実在の形がある。`music.forms` のテストは8件、
-`music.forms.rest` は4件で、音高列や総拍数のような
+テストも実在の形がある。`music.forms` のテストは12件で、
+音高列や総拍数のような
 観測可能な量で主張が書かれている。実在のテストを
 1件置く。
 
@@ -355,7 +355,7 @@ unit-test
   `( phrase -- phrase )` でない引用を渡した場合の
   失敗形を観測せよ。形は合うがフレーズでない値を返す
   引用では何が起きるかも確かめよ。
-- 演習7.11：`music.forms` のテスト8件を読み、主張が
+- 演習7.11：`music.forms` のテスト12件を読み、主張が
   観測可能な量で書かれていることを確認せよ。テストが
   主張していないことを1つ挙げよ。
 
@@ -373,12 +373,14 @@ unit-test
 描画側は読み飛ばす。この表現は簡潔だが、型の上では
 嘘を含む。音高のスロットは有理数のはずが、`f` が入る。
 
-この嘘が効いてくるのが証明である。Lean 橋の模型では
-音符は構造体 `Note` で、`pitch` は `Rat` である。`f` の
-居場所が無い。休符に触るワードを含む語彙は、橋の
-検証を全体として通せない。
+この嘘が効いてくるのが証明である。旧い Lean 橋の模型では
+音符は構造体 `Note` で、`pitch` は `Rat` だった。`f` の
+居場所が無く、休符に触るワードを含む語彙は、橋の
+検証を全体として通せなかった。2026-12-24 に模型は
+`pitch : Option Rat` になり、`f` は `none` として居場所を得た。
+以下、分割の経緯と、境界が消えた後の状態を順に読む。
 
-実在の解は分割である。休符に触らない形式8ワード
+実在の解は分割だった。休符に触らない形式8ワード
 （`rep`、`(ratio^)`、`rondo`、`ternary`、`binary`、
 `variations`、`ostinato`、`steps`）が `music.forms` に
 残り、休符に触る5ワード（`rest-note`、`rest-note?`、
@@ -386,12 +388,15 @@ unit-test
 `music.forms.rest` へ移った。5ワードのうち
 `(canon-voice)` は私的補助であり、公開されるのは
 残りの4ワードである。分割の理由は両方のファイル冒頭に
-コメントとして記録されている。`music.forms` 側は
+コメントとして記録されていた。`music.forms` 側は
 「橋の検証可能な部分集合に留まる形式」、`rest` 側は
 「橋が `Option Rat` の音高模型を得たら再び合流できる」
-という将来の条件まで書かれている。
+という将来の条件まで書かれていた。その条件は
+2026-12-24 に満たされ、同日に再統合が実施された。
+現在の `music.forms` の冒頭コメントは、分割と再統合の
+経緯を日付付きで記録している。
 
-カノンは休符側にある。遅れて入る声部は休符で時間を
+カノンは休符に触る側のワードである。遅れて入る声部は休符で時間を
 稼ぐからである。引数の順序は
 `canon ( phrase delay interval n -- voices )` であり、
 フレーズ、遅延（拍）、移調の間隔（比）、声部数の順で
@@ -417,24 +422,19 @@ theme 2 3/2 3 canon [ [ pitch ] map ] map .
 `{ { f 2 } { 1 1 } { 1+1/8 1 } { 1+1/4 1 } { 1+1/2 2 } }`
 を返す（実測）。
 
-分割の代償も記録されている。`(ratio^)` という3行の
-補助ワードが両方の語彙に重複している。`rest` 側を
+分割の代償も記録されていた。`(ratio^)` という3行の
+補助ワードが両方の語彙に重複していた。`rest` 側を
 検証可能な側へ依存させないための意図的な重複であり、
-その旨がコメントにある。第4章の言葉では、共有を
+その旨がコメントにあった。第4章の言葉では、共有を
 断つことで境界を守る判断である。重複は悪だが、依存の
 方向を間違えるよりは安い、という勘定が読める。
+再統合でこの重複は解消した。境界が消えたことと、
+境界に合わせて作った構造を戻すことは別の判断であり、
+後者は利用側の参照を全数洗い直す作業として行われた。
 
-検証の側から境界を確認する。`music.forms.rest` を
-検証にかけると、報告は次の通りである（実測）。
-
-```factor
-USING: assocs factor.lean kernel music.forms.rest
-prettyprint ;
-"music.forms.rest" verify-factor-vocab
-dup "proved" of . dup "unproved" of .
-dup "passed" of . dup "failed" of .
-dup "unsupported" of . "errors" of .
-```
+検証の側から境界の変化を確認する。分割直後、
+`music.forms.rest` を検証にかけると、報告は次の通りだった
+（当時の実測）。
 
 ```text
 { }
@@ -445,13 +445,13 @@ dup "unsupported" of . "errors" of .
 { "no Lean type for slot: ?" }
 ```
 
-宣言が無いので、型対応の無いスロット `?` で止まる。
+宣言が無いので、型対応の無いスロット `?` で止まっていた。
 名指しで止まるのであって、黙って誤訳されるのでは
 ない。第5章のコンパイラが未知の名前を黙って落とした
 ことと対比すると、橋の失敗形は「止まって名指しする」
 側に設計されている。
 
-では、宣言を足せば通るのか。分割前の語彙に宣言を
+では、宣言を足せば通ったのか。分割前の語彙に宣言を
 付けた実験の記録を、本書の範囲で要約する。失敗は
 層になっていた。第一層は上の通り、宣言なしでは
 型対応の無いスロットで止まる。第二層は、宣言を
@@ -466,58 +466,65 @@ dup "unsupported" of . "errors" of .
 となり、`Rat` の場所に `false` が入る。どの層を
 直しても次の層が現れる。`Option Rat` 模型への移行は
 橋自体の仕事であり、宣言の書き換えだけでは済まない
-ことが測られている。分割は、その橋の仕事を将来に
-送り、現在の証明可能な範囲を守る判断である。将来の
-条件がファイル冒頭に書かれているのは、判断を
+ことが測られていた。分割は、その橋の仕事を将来に
+送り、証明可能な範囲を守る判断だった。将来の
+条件がファイル冒頭に書かれていたのは、判断を
 蒸し返さないためであり、同時に、条件が満たされたら
-合流してよいという許可でもある。
+合流してよいという許可でもあった。
 
-一方 `music.forms` は、依存する `music` を引き込んで
-検証が通る。報告の要点は次の通りである（実測）。
+2026-12-24 に、その橋の仕事が実施された。休符側は
+宣言を持ち、検証報告は proved 13件（music 6件＋rest 7件）、
+passed 15件（music 8件＋rest 7件）になった（当時の実測）。
+同日に再統合が実施され、現在の `music.forms` は
+依存する `music` を引き込んで全体が検証を通る。
+報告の要点は次の通りである（再統合後の実測）。
 
 ```text
 dependencies { "music" }
-proved 13 件
-unproved { "law_totalDur_up" }
-passed 15 件
+proved 21 件
+unproved { }
+passed 22 件
 failed { }
 unsupported { }
-errors 1 件（未証明法則の unsolved goals 表示）
+errors { }
 ```
 
-proved の13件は、`music` の5法則と `music.forms` の
-8法則である。名前の一覧を置く。`music` 側は
+proved の21件は、`music` の6法則と `music.forms` の
+15法則である。名前の一覧を置く。`music` 側は
 `law_retro_retro`、`law_transposeNote_one`、
 `law_stretchNote_one`、`law_totalDur_singleton`、
-`law_totalDur_seq`。`music.forms` 側は
-`law_rondo_empty`、`law_rondo_length`、
+`law_totalDur_seq`、`law_totalDur_up`。`music.forms` 側は
+形式の8法則（`law_rondo_empty`、`law_rondo_length`、
 `law_ternary_totalDur`、`law_binary_unfold`、
 `law_rep_length`、`law_ostinato_voices`、
-`law_steps_length`、`law_variations_length` である。
-passed の15件は両語彙の差分ケースであり、`music` 側が
+`law_steps_length`、`law_variations_length`）と休符の
+7法則（`law_restNoteP_rest`、`law_restNoteP_note`、
+`law_delayBy_zero`、`law_delayBy_totalDur`、
+`law_transpose_rest`、`law_canon_length`、
+`law_canon_zero`）である。休符の法則には、休符を移調しても
+休符のままであること、遅延で総拍数が遅延分だけ増えること、
+カノンの声部数が一致することなどが含まれる。
+passed の22件は両語彙の差分ケースであり、`music` 側が
 `totalDur`、`freqs`、`freqsUp`、`retroPitches`、
 `augmentTotal`、`seqTotal`、`parTotals`、`retroHead` の
-8件、`music.forms` 側が `rondoPitches`、`ternaryDurs`、
-`binaryPitches`、`repTotal`、`variationsPitches`、
-`ostinatoTotals`、`stepsPitches` の7件である。
+8件、`music.forms` 側が形式の7件（`rondoPitches`、
+`ternaryDurs`、`binaryPitches`、`repTotal`、
+`variationsPitches`、`ostinatoTotals`、`stepsPitches`）と
+休符の7件である。証明されるのは翻訳された定義についての
+性質であり、ケースは有限個である。境界は消えたが、
+保証の形は変わらない。
 
-unproved は `law_totalDur_up`（移調で総拍数は
-変わらない）1件で、これは `music` 側の法則である。
-タクティクを添えれば証明できることが、複製した語彙での
-実験で測られている。証明の形は、蓄積値を一般化した
-補助命題への帰納法である。実在の宣言にまだ添えられて
-いないのは、橋の限界ではなく保守作業の未実施であり、
-添えるかどうかはリポジトリ側の判断である。本書は
-リポジトリを変更しないため、ここでは「添えれば
-proved に移ることが測られている」ところまでを記録し、
-タクティク本文は証明コンパニオン第2章の材料に委ねる。
-errors の1件は、その未証明法則に対する Lean の
-「unsolved goals」表示である。未証明があることと、
-エラー欄が空でないことは、ここでは同じ事実の両面で
-ある。
+`law_totalDur_up`（移調で総拍数は変わらない）は長く
+未証明に残っていた。タクティクを添えれば証明できることが
+複製した語彙での実験で測られており、証明の形は蓄積値を
+一般化した補助命題への帰納法である。2026-12-24 に
+実在の宣言へタクティクが添えられ、proved に移った。
+未証明だった理由は橋の限界ではなく保守作業の未実施であり、
+報告はそれを正直に表示していた。タクティク本文は
+証明コンパニオン第2章の材料に委ねる。
 
-この状態の読み方が重要である。13件証明済み・1件
-未証明・15件合格という報告は、「形式の語彙は正しい」
+この状態の読み方が重要である。21件証明済み・未証明なし・
+22件合格という報告は、「形式の語彙は正しい」
 という主張ではない。証明されたのは長さと総拍数の
 骨格であり、音楽としての正しさ（ロンドがロンドらしく
 聞こえるか）は証明の外にある。第4章・第5章・第6章で
@@ -532,9 +539,9 @@ errors の1件は、その未証明法則に対する Lean の
 ならない。第2章でタプルと総称ワードを検証用語彙から
 外した判断、第5章で評価器の断片だけを証明した判断は、
 同じ形の小さい版である。実在の分割では、境界が保守の
-単位そのものになっている。休符側を変更しても検証
-可能な側の報告は変わらず、形式側を変更すれば法則が
-それを検出する。
+単位そのものになっていた。境界が消えた現在も、
+語彙単位の取り込み自体は残る。範囲外のワードを含む
+語彙では、今も全体が巻き添えになる。
 
 ### 演習（§7.3）
 
@@ -747,8 +754,8 @@ SCORE 由来のテキストは、外部で作られた楽譜をイベント
 ## 7.5 状態の置き場所：第4章の回収
 
 実在のシステムで状態はどこにあるか。フレーズ模型の
-変換は状態を持たない。`music` と `music.forms` と
-`music.forms.rest` に、書き換えのワードは無い。奏者は
+変換は状態を持たない。`music` と `music.forms` に、
+書き換えのワードは無い。奏者は
 いない。現在位置のような状態は、変換の外、演奏する
 側の責任である。第4章で「実在の語彙は状態を持たない
 変換に寄せている」と述べたのはこのことであり、それが
@@ -868,7 +875,7 @@ TUPLE: walk-state onset results pending repeats? factor ;
 
 ```factor
 USING: arrays kernel locals music music.forms
-music.forms.rest prettyprint sequences sorting
+prettyprint sequences sorting
 tools.time words ;
 :: bench-median ( quot -- ns )
     5 [ quot benchmark ] replicate sort third ; inline
@@ -1011,30 +1018,33 @@ FFI は外部の彫譜・再生の側、イメージは配布の側の
 - カノンの声部数：
   `∀ (p : Phrase), (canon p 2 1 3).length = 3`
 
-3つ目は、述べる前に気づくべきことがある。`canon` は
-`music.forms.rest` にあり、この検証の依存には入って
-いない。法則文に書いても、翻訳された Lean の側に
-`canon` という名前が無い。なお法則文の引数順は
-Factor 側の `canon ( phrase delay interval n -- voices )`
+3つ目は、述べる前に気づくべきことがある。分割の間、
+`canon` は `music.forms.rest` にあり、`music.forms` だけを
+使う検証の依存には入っていなかった。法則文に書いても、
+翻訳された Lean の側に `canon` という名前が無かった。
+再統合後は `canon` も依存の内側にある。ただし同じ名前の
+法則 `law_canon_length` が既に宣言されているため、
+新規法則の名前は `law_canon_three` とする（同じ名前で
+内容が違う宣言は、衝突として報告され全体が止まる。実測）。
+なお法則文の引数順は Factor 側の
+`canon ( phrase delay interval n -- voices )`
 と同じ順であり、`canon p 2 1 3` は遅延2・間隔1・
 3声部を意味する。実際に3法則を宣言して検証すると、
-報告は次の形になる（実測、要点）。
+報告は次の形になる（2026-12-24 再統合後の実測、要点）。
 
 ```text
-proved    既存13件（新規は無し）
-unproved  { "law_totalDur_up"
-            "law_ternary_length"
-            "law_binary_totalDur"
-            "law_canon_length" }
-passed    既存15件
+proved    22件（既存21件＋law_canon_three）
+unproved  { "law_ternary_length"
+            "law_binary_totalDur" }
+passed    既存22件
 failed    { }
-errors    unsolved goals ほか、
-          canon については名前が無い旨のエラー
+errors    unsolved goals
 ```
 
-新規3法則は、タクティクなしではいずれも未証明である。
+カノンの法則はタクティクなしで proved に入る。
+残る2法則は、タクティクなしでは未証明である。
 `law_ternary_length` にはタクティクを添えると proved に
-移る（実測）。タクティクは文字列として宣言に置き、
+移り、proved は23件になる（実測）。タクティクは文字列として宣言に置き、
 改行は `\n` で書く形である。
 
 ```text
@@ -1054,18 +1064,21 @@ errors    unsolved goals ほか、
 まま記録するのが正しい扱いであり、演習ではその記録の
 型まで含めて問う。
 
-`law_canon_length` は別の種類の失敗である。法則が
-偽なのではない。検証の範囲の外にある。範囲を広げる
-には `music.forms.rest` を依存に入れる必要があるが、
-入れれば休符の境界に当たる。§7.3 の分割が、法則を
-述べられる範囲そのものを決めている。境界は、証明の
-可否以前に、主張の可否を決める。
+`law_canon_three` の扱いが示すのは、別の種類の境界である。
+分割の間は法則が偽なのではなく、検証の範囲の外にあった。
+範囲を広げるには休符側を依存に入れる必要があった。
+再統合後は範囲の内側に入り、代わりに名前の衝突が
+境界になった。§7.3 の分割が、法則を述べられる範囲
+そのものを決めていた。境界は、証明の可否以前に、
+主張の可否を決める。境界が消えた後も、依存の範囲と
+名前の範囲が主張の範囲を決めることは変わらない。
 
-既存の未証明 `law_totalDur_up` も同じ読み方をする。
-タクティクを添えれば証明できることは測られている
-（§7.3）。実在の宣言に添えられていないのは、誰かが
+`law_totalDur_up` の読み方も同じだった。
+タクティクを添えれば証明できることは測られていた
+（§7.3）。実在の宣言に添えられていなかったのは、誰かが
 まだその保守作業をしていないという事実であり、報告は
-それを正直に表示している。法則演習の最後の教訓は、
+それを正直に表示していた。2026-12-24 に添えられ、
+proved に移った。法則演習の最後の教訓は、
 証明の技術ではなく、報告の読み方である。proved の
 一覧、unproved の一覧、errors の中身を、それぞれの
 意味の範囲で読むこと。
@@ -1084,8 +1097,8 @@ factor -roots=$PWD:/path/to/work law-run.factor
 
 語彙の中身は法則宣言だけである。検証は語彙単位で
 翻訳するため、`main` のような出力の無いワードを同じ
-語彙に入れると、翻訳がそこで止まる（実測：
-`exactly one output slot is supported`）。検証したい核と
+語彙に入れると、翻訳がそこで止まる（実測：値を返す
+ワードを模型化する旨の名指し）。検証したい核と
 実行の入口を分ける、第2章の判断がここでも効く。
 
 ```factor
@@ -1101,7 +1114,7 @@ LAWS: {
   H{ { "name" "law_binary_totalDur" }
      { "statement"
        "∀ (a b : Phrase), totalDur (binary a b) = 2 * (totalDur a + totalDur b)" } }
-  H{ { "name" "law_canon_length" }
+  H{ { "name" "law_canon_three" }
      { "statement"
        "∀ (p : Phrase), (canon p 2 1 3).length = 3" } }
 } ;
@@ -1121,9 +1134,14 @@ IN: law-run
 MAIN: main
 ```
 
-この形で検証すると、`law_ternary_length` は proved に
-入り（proved は14件）、残り2件は unproved に残る
-（実測）。タクティクを外すと3件とも unproved である。
+この形で検証すると、`law_ternary_length` と
+`law_canon_three` は proved に入り（既存21件と合わせて
+proved は23件）、`law_binary_totalDur` だけが unproved に
+残る（2026-12-24 再統合後の実測）。タクティクを外すと
+`law_ternary_length` が unproved へ戻り、proved は22件、
+unproved は `law_ternary_length` と `law_binary_totalDur`
+の2件になる。`law_canon_three` はタクティクなしでも
+proved のままである。
 演習7.12〜7.14 はこの材料の上で行う。
 
 報告の欄ごとの読み方を、最後に固定しておく。
@@ -1154,9 +1172,10 @@ passed が減れば、翻訳と実行の一致が崩れた。どれも、
 - 演習7.13（法則）：`law_binary_totalDur` に挑戦せよ。
   証明できなければ、どこで止まるかと、必要な補題の
   形を記録の型で残せ。
-- 演習7.14（法則）：`canon` についての法則を述べようと
-  し、検証の範囲の外にあることを報告で確認せよ。
-  範囲を広げる方法と、その代償を言葉で述べよ。
+- 演習7.14（法則）：`canon` についての法則を述べよ。
+  既存の法則と同名で内容が違う宣言を置いた場合に
+  報告がどうなるか確認し、名前の範囲が主張の範囲を
+  決めることを言葉で述べよ。
 
 ## 7.8 本書がしたこと、しなかったこと
 
@@ -1250,8 +1269,13 @@ Factor の本格的な GUI や配布の形も扱わなかった。証明は
 いずれかで主張する。第四に、ドキュメントへ説明と例を
 書く。第五に、長さか総拍数の法則を1つ宣言し、検証
 報告を読む。証明できなければ未証明として記録し、理由を
-添える。第六に、休符に触るかどうかを判定し、触るなら
-休符側の語彙へ置く。この手順の各段は、本書の各章に
+添える。第六に、休符に触るかどうかを判定する。現在の
+模型（音高 `Option Rat`）では休符に触るワードも同じ語彙に
+置いて検証でき、置き場所は構造の判断であり、検証のため
+だけの分離は要らない。歴史的には、休符の音高 `f` に居場所が
+無かった時期（2026-12-20〜24）には、休符側を
+`music.forms.rest` へ分けて検証範囲を守るのが手順だった。
+この手順の各段は、本書の各章に
 対応する。契約、データ、テスト、言葉、法則、境界で
 ある。手順が章立てと一致するのは、本書が実在の保守の
 型を抽象したものだからである。
@@ -1292,8 +1316,10 @@ Factor の本格的な GUI や配布の形も扱わなかった。証明は
 まとめ：実在の音楽語彙には3つの模型があり、形式の
 語彙は効果宣言と列のインターフェースの上に立つ。
 休符の境界で語彙は分割され、証明できる範囲が守られて
-いる。検証報告は proved 13件・unproved 1件・passed
-15件で、骨格の証明と未証明の正直な表示が同居する。
+きた。2026-12-24 に模型が変わって休符側も検証でき、
+同日に再統合された。検証報告は proved 21件・
+passed 22件で、未証明は無い。
+骨格の証明と、範囲の正直な表示が同居する。
 出口は模型ごとに違い、フレーズは周波数へ、記譜は
 LilyPond・ABC・発音・MIDI へ射影される。状態は境界と
 動的文脈に封じられ、費用は条件付きで測れる。境界は
@@ -1317,7 +1343,7 @@ LilyPond・ABC・発音・MIDI へ射影される。状態は境界と
 
 ```factor
 USING: arrays assocs factor.lean io kernel music
-music.abc music.forms music.forms.rest music.notation
+music.abc music.forms music.notation
 music.notation.abc music.notation.lilypond
 music.notation.midi music.notation.pitches
 music.notation.sounding music.optimize prettyprint
@@ -1356,8 +1382,8 @@ IN: ch7-confirm
 MAIN: confirm
 ```
 
-確認出力は次の通りである（実測）。`errors` は本文の
-通り未証明法則の表示を含むため、件数だけを示す。
+確認出力は次の通りである（2026-12-24 実測）。
+`errors` は件数だけを示す。
 
 ```text
 5
@@ -1406,10 +1432,10 @@ C2 D2 E2 G4 |]
     { { 1+1/2 2 } { 1+1/4 1 } { 1+1/8 1 } { 1 1 } }
 }
 { "music" }
-13
-{ "law_totalDur_up" }
-15
+21
+{ }
+22
 { }
 { }
-1
+0
 ```

@@ -26,7 +26,7 @@ Factor では2要素の配列で表せる。まず構成子と選択子に
 
 ```factor
 : note ( ratio dur -- note ) 2array ;
-: pitch ( note -- ratio ) first ;
+: pitch ( note -- ratio/f ) first ;
 : dur ( note -- dur ) second ;
 5/4 2 note .
 ! => { 1+1/4 2 }
@@ -345,10 +345,11 @@ Factor の特徴で、どちらが何を保証するかは区別して読む必�
 入れる案では、選択子 `pitch` の契約はどうなるか。
 移調は休符に対して何をすべきか。言葉で述べよ。
 この問題の決着は本書の後半に置く。記譜模型では
-休符は別タプル（`rest-event`）として既に分離されており、
-証明の側では音高を `Option Rat` とする模型変更が
-橋の将来課題として記録されている。終章の実在語彙の
-事例で、休符に触れるワードが検証の外に残る形で再び現れる。
+休符は別タプル（`rest-event`）として既に分離されている。
+証明の側では、音高を `Option Rat` とする模型変更が
+2026-12-24 に実施され、休符に触れるワードも検証の
+内側に入った。終章の実在語彙の事例で、分割とその後の
+形で再び現れる。
 
 ## 2.4 総称ワード：型で分岐する
 
@@ -547,19 +548,21 @@ B を B-A に置き換える」とし、`{ A }` から始めて
   `∀ (a b : Phrase), totalDur (seq a b) = totalDur a + totalDur b`
 
 橋に渡すには、スロット名への型対応と、Lean 側の模型が要る。
-模型は構造体 `Note`（`pitch` と `dur`、どちらも `Rat`）と、
-その列 `Phrase` である。第1章の `intro-demo` と同じく、
+模型は構造体 `Note`（`pitch` は `Option Rat`、`dur` は `Rat`）と、
+その列 `Phrase` である。実在の `music` 語彙の模型と同じ形であり、
+休符の音高 `f` は `none` に対応する（2026-12-24 に移行）。
+模型の選び方が、扱える範囲と場合分けの義務を決める。第1章の `intro-demo` と同じく、
 リポジトリ直下に `music-proof/music-proof.factor` と
 前置きファイル `music-proof-prelude.lean` を置く。
 前置きの中身は次の通りである。
 
 ```lean
 structure Note where
-  pitch : Rat
+  pitch : Option Rat
   dur : Rat
 deriving DecidableEq, BEq, Repr
 
-instance : Inhabited Note := ⟨⟨1, 1⟩⟩
+instance : Inhabited Note := ⟨⟨some 1, 1⟩⟩
 
 abbrev Phrase := List Note
 ```
@@ -587,7 +590,8 @@ USING: arrays assocs combinators factor.lean factor.lean.decl
 kernel locals math prettyprint sequences ;
 IN: music-proof
 
-LEAN-TYPES: { { "ratio" "Rat" } { "dur" "Rat" } { "factor" "Rat" }
+LEAN-TYPES: { { "ratio" "Rat" } { "ratio/f" "Option Rat" }
+              { "dur" "Rat" } { "factor" "Rat" }
               { "n" "Note" } { "note" "Note" } { "phrase" "Phrase" } } ;
 LEAN-PRELUDE-FILE: "music-proof-prelude.lean" ;
 
@@ -614,10 +618,10 @@ LAWS: {
 } ;
 CASES: {
   H{ { "name" "theme-total" }
-     { "lean" "totalDur [⟨1, 1⟩, ⟨9/8, 1⟩, ⟨5/4, 1⟩, ⟨3/2, 2⟩]" }
+     { "lean" "totalDur [⟨some 1, 1⟩, ⟨some (9/8), 1⟩, ⟨some (5/4), 1⟩, ⟨some (3/2), 2⟩]" }
      { "factor" [ { { 1 1 } { 9/8 1 } { 5/4 1 } { 3/2 2 } } total-dur ] } }
   H{ { "name" "up-retro-pitches" }
-     { "lean" "(retro (up [⟨1, 1⟩, ⟨9/8, 1⟩, ⟨5/4, 1⟩, ⟨3/2, 2⟩] (3/2))).map pitch" }
+     { "lean" "(retro (up [⟨some 1, 1⟩, ⟨some (9/8), 1⟩, ⟨some (5/4), 1⟩, ⟨some (3/2), 2⟩] (3/2))).map pitch" }
      { "factor" [ { { 1 1 } { 9/8 1 } { 5/4 1 } { 3/2 2 } } 3/2 up retro [ pitch ] map ] } }
 } ;
 ```
@@ -658,14 +662,14 @@ dup "failed" of . "errors" of .'
 { "law_totalDur_seq" }
 { "theme-total" "up-retro-pitches" }
 { }
-{ "/tmp/factor-temp/factor-lean-check.lean:963:93: error: unsolv..." }
+{ "/tmp/factor-temp/factor-lean-check.lean:1040:93: error: unsolv..." }
 ```
 
 表示が切り詰められているのは報告の表示の都合であり、
 `errors` の中身を `print` で出せば全文が読める。
 
 ```text
-/tmp/factor-temp/factor-lean-check.lean:963:93: error: unsolved goals
+/tmp/factor-temp/factor-lean-check.lean:1040:93: error: unsolved goals
 ```
 
 順に `proved`、`unproved`、`passed`、`failed`、`errors` である。
@@ -691,7 +695,7 @@ Lean 側は `(retro (up [...] (3/2))).map pitch` と書かれている。
 
 留保は第1章と同じである。証明は翻訳された定義についてであり、
 宣言は主張であり、ケースは有限個である。特にここでは、
-`ratio` と `dur` の両方が `Rat` であるため、対応を
+構成子の `ratio` と `dur` の両方が `Rat` であるため、対応を
 取り違えても型検査は黙っている。非対称なケース
 （比と長さが違う音符、移調と逆行の合成）が、その取り違えを
 捕まえる側に回る。法則の選び方とケースの選び方が、

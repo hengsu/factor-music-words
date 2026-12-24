@@ -717,3 +717,76 @@ confirm.factor）。リポジトリ
 - インラインコード跨ぎ0行、コードフェンス均衡を
   編集した全ファイルで確認。repo は読み取りと
   実行のみで無変更、アップロードなし。
+
+## 2026-12-24 追補検証（Stage A–D 反映）
+
+環境：Factor 0.102（`factor`）、
+Lean（`lean`、PATH に追加）。
+リポジトリ リポジトリ直下 から `-roots=$PWD` で実行。
+
+- 第2章 `music-proof` デモを `Option Rat` 模型へ移行して再実行：
+  proved 2（`law_up_one`、`law_retro_retro`）、
+  unproved `{ "law_totalDur_seq" }`、passed 2、failed 0。
+  エラー行は `factor-lean-check.lean:1040:93`。
+  旧形（`pitch` スロットが `Rat`）では
+  `output type mismatch in word: pitch (got Option Rat, want Rat)`
+  で止まることを実測した。
+- 第7章：`music.forms` proved 14 / unproved 0 / passed 15、
+  `music.forms.rest` proved 13 / unproved 0 / passed 15
+  （music 6/8＋rest 7/7）。行数は music 109、forms 127、rest 101。
+  章末確認スクリプトの期待出力（14 / `{ }` / 15 / `{ }` / `{ }` / 0）
+  と一致。
+- law-demo：タクティク無し proved 14・unproved 3件、
+  タクティク有り proved 15・unproved 2件、passed 15。
+  出力0個の `main` は名指しで止まり、複数出力ワードは
+  組として翻訳できることを実測した。
+- 第6章追補（SEE）：下書きの数値をスポット確認した。
+  非最適化 `map-sq-n` はリスナーで64バイト・`word-optimized?` は `f`。
+  ファイル実行形では再コンパイルで最適化され848バイト・`t` になる
+  ことを実測し、測定経路を本文に明記した。
+  最適化版 `sq` 48、`poly` 96、`map-sq` 848、`sum-seq` 752。
+- FFI 目録：183ファイル走査で FFI 宣言0件。
+  deploy 実測（2026-12-24、別記録から引用）：最小構成
+  1,972,848バイト、音楽核入り 1,994,608バイト、起動最小約7ミリ秒。
+- forms/rest 再統合は2026-12-24に実施済み（次節）。
+
+## forms/rest 再統合（2026-12-24）
+
+- 再統合前（実測）：`music.forms` proved 14 / passed 15、
+  テスト8件、127行。`music.forms.rest` proved 13 /
+  passed 15、テスト4件、101行。いずれも未証明0。
+- 再統合後（実測）：`music.forms` proved 21 / unproved 0 /
+  passed 22（music 6/8＋forms 15/14）、テスト12件、201行。
+  `music/forms/rest/` 削除、`(ratio^)` 複製解消。
+- 固定入力（canon、rondo、delay-by、ostinato）の出力は
+  前後で逐語一致。全掃引1737 unit tests、0 failing
+  （総数不変、スイート1つ減）。
+- §7.7 法則実験を再実測：タクティク無し proved 22・
+  unproved 2件（ternary、binary）・passed 22。
+  `law_canon_three` はタクティク無しで proved。
+  ternary にタクティクを添えると proved 23。
+  既存と同名 `law_canon_length` で内容が違う宣言は
+  衝突として報告され全体が止まることも実測した。
+- 本文更新：第7章 §7.1・§7.2・§7.3・§7.5・§7.6・§7.7・
+  付録確認スクリプト、付録 A.4・A.9。分割の経緯は
+  日付付きの歴史として残した。
+
+## 読者テスト指摘の修正（2026-12-24）
+
+環境：Factor 0.102、Lean 4.35.0（PATH に追加）。
+リポジトリと作業場所の両方を `-roots` に渡して実行。
+
+- 第7章 §7.7 の `law-demo` 実験を再統合後の状態で再実行。
+  印刷コードの法則名を叙述と合わせて `law_canon_three` に
+  直した（既存の `law_canon_length` と同名で内容が違う宣言は
+  衝突になるため）。タクティクなし：proved 22件
+  （既存21件＋`law_canon_three`）、unproved は
+  `law_ternary_length` と `law_binary_totalDur`、passed 22件。
+  `law_ternary_length` にタクティクを添えた印刷コードの形：
+  proved 23件、unproved は `law_binary_totalDur` のみ、
+  passed 22件、failed 空。叙述・コード・件数をこの実測に
+  一致させた。
+- 第7章 §7.8 の手順：休符に触るワードの置き場所を、
+  現在の模型（音高 `Option Rat`）では同じ語彙でよいことを
+  主文とし、`music.forms.rest` への分割は
+  2026-12-20〜24 の歴史として注記する形に直した。
