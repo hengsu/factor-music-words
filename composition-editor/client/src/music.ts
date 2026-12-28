@@ -234,7 +234,7 @@ type TuningTable = Map<string, number>;
 
 // 表示順は Space 側の選択 (既定の septimal を先頭に)。表そのものは
 // 生成データが正本で、新しい表が本体に増えたら末尾に付く。
-const TUNING_DISPLAY_ORDER = ["septimal", "triadic", "fifth-chain", "meantone"];
+const TUNING_DISPLAY_ORDER = ["septimal", "triadic", "fifth-chain", "meantone", "equal"];
 export const TUNING_NAMES: readonly string[] = [
   ...TUNING_DISPLAY_ORDER.filter((name) => name in TUNING_TABLES),
   ...Object.keys(TUNING_TABLES).filter(
@@ -814,6 +814,7 @@ function evalSeq(nodes: Node[], ctx: Ctx, stack: Value[]): void {
       case "triadic-tuning":
       case "fifth-chain-tuning":
       case "meantone-tuning":
+      case "equal-tuning":
         stack.push({ kind: "tuning", name: tok.replace("-tuning", "") });
         break;
       case "with-tonic": {
@@ -1975,7 +1976,7 @@ export function scoreToLilypond(score: Score): string {
     ``,
     `\\header {`,
     `  title = "${title}"`,
-    `  tagline = "Factor DSL / ${score.tuning} tuning (just intonation)"`,
+    `  tagline = "Factor DSL / ${score.tuning} tuning (${score.tuning === "equal" ? "12-tone equal temperament" : "just intonation"})"`,
     `}`,
     ``,
     `\\score {`,

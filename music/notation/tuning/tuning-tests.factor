@@ -99,7 +99,36 @@ unit-test
     ratio-cents 1000 * round 1000 /
 ] with-tuning ] unit-test
 
+! equal: each degree is 2^(k/12) to well under a
+! thousandth of a cent (largest error 0.000644 cents)
+{ t }
+[ 12 <iota> [| k |
+    k equal-semitone-ratios nth ratio-cents k 100 * -
+    abs 0.001 <
+] all? ] unit-test
+
+{ { 1 1769/1576 3002/1785 1393/985 } }
+[ equal-tuning [ ratios ] with-tuning ] unit-test
+
+! enharmonic spellings are exactly equal, B# included
+{ 1 }
+[ equal-tuning [
+    32 6 spelled ratio>> 31 6 spelled ratio>> /
+] with-tuning ] unit-test
+
+{ 2 2 }
+[ equal-tuning [
+    34 12 spelled ratio>> 35 12 spelled ratio>>
+] with-tuning ] unit-test
+
+! the octave is exact
+{ 2 }
+[ equal-tuning [
+    35 12 spelled ratio>> 28 0 spelled ratio>> /
+] with-tuning ] unit-test
+
 ! registry: every name resolves, unknown names throw
+{ t } [ "equal" tuning-names member? ] unit-test
 { t }
 [ tuning-names [ tuning-by-name assoc? ] all? ] unit-test
 

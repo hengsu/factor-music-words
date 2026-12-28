@@ -118,12 +118,12 @@ function escHtml(s: string): string {
 }
 
 const btn =
-  "rounded-lg border border-[var(--border)] bg-[var(--surface2)] px-3 py-1.5 text-sm text-[var(--text)] active:opacity-70 disabled:opacity-40";
+  "rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-inset)] px-3 py-1.5 type-body text-[var(--color-text-primary)] active:opacity-70 disabled:opacity-40";
 const btnAccent =
-  "rounded-lg bg-[var(--accent)] px-4 py-1.5 text-sm font-bold text-[var(--on-accent)] active:opacity-80 disabled:opacity-40";
+  "rounded-lg bg-[var(--color-accent)] px-4 py-1.5 type-body font-bold text-[var(--color-on-accent)] active:opacity-80 disabled:opacity-40";
 const inputCls =
-  "rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-sm text-[var(--text)]";
-const labelCls = "text-xs font-bold text-[var(--dim)]";
+  "rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-2 py-1.5 type-body text-[var(--color-text-primary)]";
+const labelCls = "type-supporting font-bold text-[var(--color-text-secondary)]";
 
 export function App() {
   const queryClient = useQueryClient();
@@ -160,8 +160,8 @@ export function App() {
   const project = projectQuery.data?.project ?? null;
 
   return (
-    <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
-      <SafeAreaTopScrim backgroundColor="var(--bg)" />
+    <div className="min-h-screen bg-[var(--color-bg-body)] text-[var(--color-text-primary)]">
+      <SafeAreaTopScrim backgroundColor="var(--color-bg-body)" />
       <main className="mx-auto max-w-[1500px] px-3 pb-10 sm:px-4">
         <header className="flex flex-wrap items-center gap-2 py-3">
           <label className={labelCls} htmlFor="project-select">
@@ -195,9 +195,9 @@ export function App() {
           >
             「夜の窓辺」を読み込む
           </button>
-          {list.isPending && <span className="text-sm text-[var(--dim)]">読み込み中…</span>}
+          {list.isPending && <span className="type-body text-[var(--color-text-secondary)]">読み込み中…</span>}
           {list.error && (
-            <span className="text-sm text-[var(--danger)]">
+            <span className="type-body text-[var(--color-error)]">
               読み込みに失敗しました: {String(list.error)}
             </span>
           )}
@@ -213,7 +213,7 @@ export function App() {
             }}
           />
         ) : (
-          <p className="py-10 text-center text-[var(--dim)]">
+          <p className="py-10 text-center text-[var(--color-text-secondary)]">
             {selectedId === null
               ? "プロジェクトを準備しています…"
               : "プロジェクトを読み込んでいます…"}
@@ -303,7 +303,7 @@ function NewProjectButtons({
         複製
       </button>
       {create.error && (
-        <span className="text-sm text-[var(--danger)]">
+        <span className="type-body text-[var(--color-error)]">
           作成に失敗しました: {String(create.error)}
         </span>
       )}
@@ -316,7 +316,7 @@ function MiniScore({ score, label }: { score: Score; label: string }) {
   return (
     <div
       aria-label={label}
-      className="max-h-64 overflow-auto rounded-lg bg-[var(--paper)] p-2"
+      className="max-h-64 overflow-auto rounded-lg bg-[var(--color-bg-paper)] p-2"
       dangerouslySetInnerHTML={{ __html: svg }}
     />
   );
@@ -409,15 +409,15 @@ function StatusBar({
 }) {
   const item = (label: string, value: string) => (
     <span key={label} className="whitespace-nowrap">
-      <span className="text-[var(--dim)]">{label} </span>
-      <span className="font-medium text-[var(--text)]">{value}</span>
+      <span className="text-[var(--color-text-secondary)]">{label} </span>
+      <span className="font-medium text-[var(--color-text-primary)]">{value}</span>
     </span>
   );
   return (
     <div
       role="status"
       aria-label="ステータスバー"
-      className="flex w-full flex-wrap items-center gap-x-3 gap-y-0.5 border-t border-[var(--border)] pt-1.5 text-xs leading-5"
+      className="flex w-full flex-wrap items-center gap-x-3 gap-y-0.5 border-t border-[var(--color-border)] pt-1.5 type-supporting leading-5"
     >
       {item(
         "調",
@@ -429,21 +429,21 @@ function StatusBar({
       {item("音域", score ? pitchRangeLabel(score) : "—")}
       {item("小節数", score ? `${barCount(score)}小節` : "—")}
       {errorCount > 0 ? (
-        <span className="whitespace-nowrap font-bold text-[var(--danger)]">
+        <span className="whitespace-nowrap font-bold text-[var(--color-error)]">
           エラー {errorCount}件
         </span>
       ) : (
-        <span className="whitespace-nowrap font-bold text-[var(--teal)]">
+        <span className="whitespace-nowrap font-bold text-[var(--color-success)]">
           検証OK
           {warningCount > 0 && (
-            <span className="font-normal text-[var(--dim)]">
+            <span className="font-normal text-[var(--color-text-secondary)]">
               （注意 {warningCount}件）
             </span>
           )}
         </span>
       )}
       {stale && (
-        <span className="whitespace-nowrap text-[var(--dim)]">
+        <span className="whitespace-nowrap text-[var(--color-text-secondary)]">
           ※調・音域・小節数は直前の正常な譜面の値
         </span>
       )}
@@ -607,12 +607,10 @@ function Editor({
     if (!root) return;
     root.querySelectorAll(".bar-highlight").forEach((el) => {
       const bar = Number(el.getAttribute("data-bar"));
-      el.setAttribute(
-        "fill",
+      (el as SVGElement).style.fill =
         playingLabel === "editor" && bar === currentBar
-          ? "rgba(224,164,88,0.28)"
-          : "rgba(224,164,88,0)",
-      );
+          ? "var(--color-accent-muted)"
+          : "transparent";
     });
   }, [currentBar, playingLabel, svg]);
 
@@ -844,19 +842,19 @@ function Editor({
         <input
           {...FIELDS.saveProject.title}
           aria-label="曲名"
-          className="font-serif-jp min-w-44 flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xl font-bold"
+          className="font-serif-jp min-w-44 flex-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-3 py-1.5 type-title font-bold"
           value={title}
           onChange={(e) => {
             setTitle(e.target.value);
             updateAbcHeader(/^T:.*$/m, `T:${e.target.value}`);
           }}
         />
-        <span className="text-xs text-[var(--dim)]" role="status">
+        <span className="type-supporting text-[var(--color-text-secondary)]" role="status">
           {saveState}
         </span>
         {confirmDelete ? (
           <>
-            <span className="text-sm text-[var(--danger)]">削除しますか?</span>
+            <span className="type-body text-[var(--color-error)]">削除しますか?</span>
             <button
               type="button"
               className={btn}
@@ -877,7 +875,7 @@ function Editor({
       </div>
 
       {/* transport: Sonic Pi 的 Run / Stop / Loop */}
-      <div className="sticky top-0 z-10 -mx-1 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 pt-safe shadow-sm">
+      <div className="sticky top-0 z-10 -mx-1 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-3 py-2 pt-safe shadow-[var(--shadow-card)]">
         <button type="button" className={btnAccent} onClick={runEditor} aria-label="実行して再生">
           ▶ Run
         </button>
@@ -893,7 +891,7 @@ function Editor({
         >
           ↻ Loop
         </button>
-        <span className="text-sm text-[var(--dim)]" role="status">
+        <span className="type-body text-[var(--color-text-secondary)]" role="status">
           {playingLabel
             ? playingLabel === "editor"
               ? `再生中 第${currentBar}小節`
@@ -1034,14 +1032,14 @@ function Editor({
                 onScrub={onScrub}
               />
             ) : (
-              <div className="rounded-xl bg-[var(--paper)] p-3 shadow">
-                <p className="p-6 text-[var(--ink)]">
+              <div className="rounded-xl bg-[var(--color-bg-paper)] p-3 shadow-[var(--shadow-card)]">
+                <p className="p-6 text-[var(--color-ink)]">
                   DSLを解析できません。左のエラーを直してください。
                 </p>
               </div>
             )
           ) : (
-            <div className="rounded-xl bg-[var(--paper)] p-3 shadow">
+            <div className="rounded-xl bg-[var(--color-bg-paper)] p-3 shadow-[var(--shadow-card)]">
               {displayScore ? (
                 <div
                   ref={scoreRef}
@@ -1049,7 +1047,7 @@ function Editor({
                   dangerouslySetInnerHTML={{ __html: svg }}
                 />
               ) : (
-                <p className="p-6 text-[var(--ink)]">
+                <p className="p-6 text-[var(--color-ink)]">
                   DSLを解析できません。左のエラーを直してください。
                 </p>
               )}
@@ -1206,7 +1204,7 @@ function Editor({
                     addLog={addLog}
                   />
                 ) : (
-                  <p className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-sm text-[var(--dim)]">
+                  <p className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3 type-body text-[var(--color-text-secondary)]">
                     楽譜の出力は、DSLのエラーを直すと使えます。
                   </p>
                 )}
@@ -1234,7 +1232,7 @@ function Editor({
         {/* editor */}
         <section aria-label="記譜エディタ" className="order-2 lg:order-1">
           <div className="flex flex-wrap items-center gap-2 pb-1">
-            <h2 className="font-serif-jp text-base font-bold">
+            <h2 className="font-serif-jp type-input font-bold">
               {notation === "abc" ? "ABC記譜法" : "Factor DSL (cmn記法)"}
             </h2>
             <div className="flex gap-1" role="group" aria-label="記譜法の切替">
@@ -1275,7 +1273,7 @@ function Editor({
                 />
               </label>
             )}
-            <span className="ml-auto text-xs text-[var(--dim)]">
+            <span className="ml-auto type-supporting text-[var(--color-text-secondary)]">
               ⌘/Ctrl+Enter で Run、Esc で Stop
             </span>
           </div>
@@ -1283,7 +1281,7 @@ function Editor({
             <textarea
               ref={textareaRef}
               aria-label="ABC記譜法本文"
-              className="font-dsl h-[46vh] w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-[13px] leading-relaxed text-[var(--text)]"
+              className="font-dsl h-[46vh] w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3 type-code leading-relaxed text-[var(--color-text-primary)]"
               value={abcText}
               onChange={(e) => applyAbc(e.target.value)}
               spellCheck={false}
@@ -1293,27 +1291,27 @@ function Editor({
               {...FIELDS.saveProject.dsl}
               ref={textareaRef}
               aria-label="Factor DSL本文"
-              className="font-dsl h-[46vh] w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-[13px] leading-relaxed text-[var(--text)]"
+              className="font-dsl h-[46vh] w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3 type-code leading-relaxed text-[var(--color-text-primary)]"
               value={dsl}
               onChange={(e) => setDsl(e.target.value)}
               spellCheck={false}
             />
           )}
           {notation === "abc" && abcErrors.length > 0 ? (
-            <ul className="rounded-lg border border-[var(--danger)] bg-[var(--surface)] p-2 text-sm text-[var(--danger)]">
+            <ul className="rounded-lg border border-[var(--color-error)] bg-[var(--color-bg-surface)] p-2 type-body text-[var(--color-error)]">
               {abcErrors.slice(0, 8).map((e, i) => (
                 <li key={i}>ABC検証エラー: {e.message}</li>
               ))}
             </ul>
           ) : notation === "dsl" && parsed.errors.length > 0 ? (
-            <ul className="rounded-lg border border-[var(--danger)] bg-[var(--surface)] p-2 text-sm text-[var(--danger)]">
+            <ul className="rounded-lg border border-[var(--color-error)] bg-[var(--color-bg-surface)] p-2 type-body text-[var(--color-error)]">
               {parsed.errors.slice(0, 8).map((e, i) => (
                 <li key={i}>検証エラー: {e.message}</li>
               ))}
             </ul>
           ) : (
             <p
-              className={`pt-1 text-sm ${statusErrorCount > 0 ? "text-[var(--danger)]" : "text-[var(--teal)]"}`}
+              className={`pt-1 type-body ${statusErrorCount > 0 ? "text-[var(--color-error)]" : "text-[var(--color-success)]"}`}
               role="status"
             >
               {statusErrorCount > 0
@@ -1325,7 +1323,7 @@ function Editor({
             </p>
           )}
           {notation === "abc" && abcWarnings.length > 0 && (
-            <ul className="pt-1 text-sm text-[var(--accent)]">
+            <ul className="pt-1 type-body text-[var(--color-accent)]">
               {abcWarnings.slice(0, 6).map((w, i) => (
                 <li key={i}>注意: {w}</li>
               ))}
@@ -1365,7 +1363,7 @@ function Editor({
               id="notes-area"
               {...FIELDS.saveProject.notes}
               aria-label="作曲ノート"
-              className="mt-1 h-28 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-sm leading-relaxed"
+              className="mt-1 h-28 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3 type-body leading-relaxed"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="選択の経緯、次に試すこと…"
@@ -1376,7 +1374,7 @@ function Editor({
             <h3 className={labelCls}>実行ログ</h3>
             <pre
               aria-label="実行ログ"
-              className="font-dsl mt-1 max-h-36 overflow-auto rounded-xl bg-[#0b0f1a] p-3 text-xs leading-relaxed text-[#c8e6c9]"
+              className="font-dsl mt-1 max-h-36 overflow-auto rounded-xl bg-[var(--color-code-bg)] p-3 type-supporting leading-relaxed text-[var(--color-code-text)]"
             >
               {log.join("\n")}
             </pre>
@@ -1431,7 +1429,7 @@ function NotePad({
           <button
             key={l}
             type="button"
-            className={`${btn} font-dsl min-w-11 text-base font-bold`}
+            className={`${btn} font-dsl min-w-11 type-input font-bold`}
             aria-label={`音 ${l}${alter}${octave} を挿入`}
             onClick={() => insertPitch(l)}
           >
@@ -1546,8 +1544,8 @@ function ProposePanel({
   };
 
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
-      <p className="text-sm text-[var(--dim)]">
+    <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3">
+      <p className="type-body text-[var(--color-text-secondary)]">
         編成・雰囲気・調を指定すると、決定的生成器が3案を提示します (同じ種では同じ案)。
         試聴して、採用するか案として保存してください。
       </p>
@@ -1611,9 +1609,9 @@ function ProposePanel({
       </div>
       <div className="grid gap-3 pt-3 xl:grid-cols-3">
         {candidates.map((cand) => (
-          <article key={cand.label} className="rounded-lg border border-[var(--border)] p-2">
+          <article key={cand.label} className="rounded-lg border border-[var(--color-border)] p-2">
             <h3 className="font-serif-jp font-bold">{cand.label}</h3>
-            <p className="pb-2 text-xs text-[var(--dim)]">{cand.note}</p>
+            <p className="pb-2 type-supporting text-[var(--color-text-secondary)]">{cand.note}</p>
             <MiniScore score={cand.score} label={`${cand.label}の譜例`} />
             <div className="flex flex-wrap gap-1 pt-2">
               <button type="button" className={btn} onClick={() => onPlay(cand.score, cand.label)} aria-label={`${cand.label}を試聴`}>
@@ -1630,7 +1628,7 @@ function ProposePanel({
         ))}
       </div>
       {candidates.length === 0 && (
-        <p className="pt-3 text-sm text-[var(--dim)]">条件を選んで「3案を提案」を押してください。</p>
+        <p className="pt-3 type-body text-[var(--color-text-secondary)]">条件を選んで「3案を提案」を押してください。</p>
       )}
     </div>
   );
@@ -1691,8 +1689,8 @@ function DevelopPanel({
   };
 
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
-      <p className="text-sm text-[var(--dim)]">
+    <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3">
+      <p className="type-body text-[var(--color-text-secondary)]">
         動機の範囲を指定すると、移調・反転・逆行・拡大・模倣などの展開候補を
         罰点 (純正律偏差・音域・跳躍・輪郭・長さ) の低い順に提示します。
       </p>
@@ -1716,17 +1714,17 @@ function DevelopPanel({
         <button type="button" className={btnAccent} onClick={generate}>
           展開候補を生成
         </button>
-        {error && <span className="text-sm text-[var(--danger)]">{error}</span>}
+        {error && <span className="type-body text-[var(--color-error)]">{error}</span>}
       </div>
       <ol className="grid gap-2 pt-3">
         {candidates.slice(0, 14).map((cand, i) => (
           <li
             key={`${cand.label}-${i}`}
-            className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2"
+            className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--color-border)] px-3 py-2"
           >
-            <span className="font-serif-jp text-lg font-bold">{i + 1}</span>
+            <span className="font-serif-jp type-heading font-bold">{i + 1}</span>
             <span className="min-w-36 font-bold">{cand.label}</span>
-            <span className="text-xs text-[var(--dim)]">
+            <span className="type-supporting text-[var(--color-text-secondary)]">
               罰点 {cand.metrics.penalty.toFixed(2)} / JI偏差 {cand.metrics.jiMeanCents.toFixed(1)}¢ /
               純正率 {Math.round(cand.metrics.exactFraction * 100)}% / 音域 {cand.metrics.rangeSemitones}半音 /
               平均跳躍 {cand.metrics.meanLeap.toFixed(1)} / 輪郭 {Math.round(cand.metrics.contour * 100)}%
@@ -1749,7 +1747,7 @@ function DevelopPanel({
         ))}
       </ol>
       {candidates.length === 0 && (
-        <p className="pt-3 text-sm text-[var(--dim)]">
+        <p className="pt-3 type-body text-[var(--color-text-secondary)]">
           例: 「夜の窓辺」なら 1段目 1〜4小節が動機です。
         </p>
       )}
@@ -1809,7 +1807,7 @@ function VariantsPanel({
   };
 
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+    <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3">
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1">
           <span className={labelCls}>案の名前</span>
@@ -1852,7 +1850,7 @@ function VariantsPanel({
       </div>
 
       <div className="flex flex-wrap items-center gap-2 pt-3">
-        <span className="text-sm">
+        <span className="type-body">
           A: {variants.find((v) => v.id === aId)?.name ?? "未選択"} / B:{" "}
           {variants.find((v) => v.id === bId)?.name ?? "未選択"}
         </span>
@@ -1868,17 +1866,17 @@ function VariantsPanel({
         {variants.map((v) => {
           const parsed = parseDsl(v.dsl);
           return (
-            <article key={v.id} className="rounded-lg border border-[var(--border)] p-2">
+            <article key={v.id} className="rounded-lg border border-[var(--color-border)] p-2">
               <h3 className="font-serif-jp font-bold">
                 {v.name}
-                {v.id === aId && <span className="pl-2 text-[var(--accent)]">[A]</span>}
-                {v.id === bId && <span className="pl-2 text-[var(--teal)]">[B]</span>}
+                {v.id === aId && <span className="pl-2 text-[var(--color-accent)]">[A]</span>}
+                {v.id === bId && <span className="pl-2 text-[var(--color-success)]">[B]</span>}
               </h3>
-              {v.note && <p className="pb-1 text-xs text-[var(--dim)]">{v.note}</p>}
+              {v.note && <p className="pb-1 type-supporting text-[var(--color-text-secondary)]">{v.note}</p>}
               {parsed.score ? (
                 <MiniScore score={parsed.score} label={`${v.name}の譜例`} />
               ) : (
-                <p className="text-sm text-[var(--danger)]">
+                <p className="type-body text-[var(--color-error)]">
                   解析エラー: {parsed.errors[0]?.message}
                 </p>
               )}
@@ -1908,7 +1906,7 @@ function VariantsPanel({
         })}
       </div>
       {variants.length === 0 && (
-        <p className="pt-3 text-sm text-[var(--dim)]">
+        <p className="pt-3 type-body text-[var(--color-text-secondary)]">
           まだ案がありません。フレーズ提案・展開支援から保存するか、現在を案として保存してください。
         </p>
       )}
@@ -1953,26 +1951,26 @@ function CheckPanel({
   );
   const sevLabel = { error: "誤り", warning: "注意", info: "情報" } as const;
   const sevColor = {
-    error: "text-[var(--danger)]",
-    warning: "text-[var(--accent)]",
-    info: "text-[var(--teal)]",
+    error: "text-[var(--color-error)]",
+    warning: "text-[var(--color-accent)]",
+    info: "text-[var(--color-success)]",
   } as const;
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+    <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3">
       <h3 className="font-serif-jp font-bold">{harmonyVerdict(findings)}</h3>
       {parseErrors.length > 0 && (
-        <ul className="pt-1 text-sm text-[var(--danger)]">
+        <ul className="pt-1 type-body text-[var(--color-error)]">
           {parseErrors.map((e, i) => (
             <li key={i}>記譜エラー: {e.message}</li>
           ))}
         </ul>
       )}
       {findings.length === 0 ? (
-        <p className="pt-1 text-sm text-[var(--dim)]">指摘はありません。</p>
+        <p className="pt-1 type-body text-[var(--color-text-secondary)]">指摘はありません。</p>
       ) : (
-        <ul className="grid gap-1 pt-2 text-sm">
+        <ul className="grid gap-1 pt-2 type-body">
           {findings.map((f, i) => (
-            <li key={i} className="rounded-lg border border-[var(--border)] px-3 py-1.5">
+            <li key={i} className="rounded-lg border border-[var(--color-border)] px-3 py-1.5">
               <span className={`font-bold ${sevColor[f.severity]}`}>
                 {sevLabel[f.severity]}
               </span>{" "}
@@ -1982,7 +1980,7 @@ function CheckPanel({
         </ul>
       )}
       <h3 className="font-serif-jp pt-4 font-bold">OMT2拡張チェック（近似）</h3>
-      <p className="text-xs text-[var(--dim)]">
+      <p className="type-supporting text-[var(--color-text-secondary)]">
         非和声音・拍節的不協和・比分布は本体（Factor）の
         music.notation.nonchord / metrical / ratio-distribution
         が正本で、判定が食い違う場合は本体が正です。エディタ側は近似で、
@@ -1995,19 +1993,19 @@ function CheckPanel({
         非和声音{tones.length > 0 ? `（${tones.length}件）` : ""}
       </h4>
       {tones.length === 0 ? (
-        <p className="pt-1 text-sm text-[var(--dim)]">
+        <p className="pt-1 type-body text-[var(--color-text-secondary)]">
           推定和音の外にある装飾音は見つかりませんでした。
         </p>
       ) : (
         <>
-          <p className="pt-1 text-sm text-[var(--dim)]">
+          <p className="pt-1 type-body text-[var(--color-text-secondary)]">
             {toneCounts.join("、")}
           </p>
-          <ul className="grid max-h-72 gap-1 overflow-y-auto pt-2 text-sm">
+          <ul className="grid max-h-72 gap-1 overflow-y-auto pt-2 type-body">
             {tones.map((tone, i) => (
               <li
                 key={i}
-                className="rounded-lg border border-[var(--border)] px-3 py-1.5"
+                className="rounded-lg border border-[var(--color-border)] px-3 py-1.5"
               >
                 {nonchordToneLabel(tone)}
               </li>
@@ -2017,20 +2015,20 @@ function CheckPanel({
       )}
 
       <h4 className="font-serif-jp pt-3 font-bold">拍節的不協和</h4>
-      <p className="pt-1 text-sm text-[var(--dim)]">
+      <p className="pt-1 type-body text-[var(--color-text-secondary)]">
         {metrical.layers.length === 0
           ? "等間隔4音以上の層はないため、判定対象がありません（変化に富むリズムは層とみなしません）。"
           : `推定した層: ${metrical.layers.map(metricalLayerLabel).join("、")}。等間隔4音以上の連なりだけを層とし、整数比の細分は協和として出しません。`}
       </p>
       {metrical.layers.length > 0 &&
         (metrical.findings.length === 0 ? (
-          <p className="pt-1 text-sm">拍節的不協和はありません。</p>
+          <p className="pt-1 type-body">拍節的不協和はありません。</p>
         ) : (
-          <ul className="grid gap-1 pt-2 text-sm">
+          <ul className="grid gap-1 pt-2 type-body">
             {metrical.findings.map((finding, i) => (
               <li
                 key={i}
-                className="rounded-lg border border-[var(--border)] px-3 py-1.5"
+                className="rounded-lg border border-[var(--color-border)] px-3 py-1.5"
               >
                 {metricalFindingLabel(finding)}
               </li>
@@ -2040,21 +2038,21 @@ function CheckPanel({
 
       <h4 className="font-serif-jp pt-3 font-bold">比分布</h4>
       {ratioSummary.sonorities === 0 ? (
-        <p className="pt-1 text-sm text-[var(--dim)]">
+        <p className="pt-1 type-body text-[var(--color-text-secondary)]">
           同時音がないため、比のペアがありません。
         </p>
       ) : (
         <>
-          <p className="pt-1 text-sm text-[var(--dim)]">
+          <p className="pt-1 type-body text-[var(--color-text-secondary)]">
             調律表 {ratioSummary.tuning} で、同時音
             {ratioSummary.sonorities}か所の音級ペア比を長さで重み付け。
             比の種類は{ratioSummary.distinctRatios}種、全ペア量
             {ratioSummary.totalWeight.toFixed(1)}拍。
           </p>
           <div className="overflow-x-auto pt-2">
-            <table className="w-full text-left text-sm">
+            <table className="w-full text-left type-body">
               <thead>
-                <tr className="text-[var(--dim)]">
+                <tr className="text-[var(--color-text-secondary)]">
                   <th className="py-1 pr-3">よく現れる比</th>
                   <th className="py-1 pr-3">重み（拍）</th>
                   <th className="py-1">割合</th>
@@ -2077,7 +2075,7 @@ function CheckPanel({
               </tbody>
             </table>
           </div>
-          <p className="pt-1 text-sm">
+          <p className="pt-1 type-body">
             コンマ摩擦（81/80）: {ratioSummary.commaFriction.toFixed(1)}拍
             {ratioSummary.totalWeight > 0
               ? `（全ペアの${((ratioSummary.commaFriction / ratioSummary.totalWeight) * 100).toFixed(1)}%）`
@@ -2091,14 +2089,14 @@ function CheckPanel({
       )}
 
       <h3 className="font-serif-jp pt-4 font-bold">調律表の比較</h3>
-      <p className="text-xs text-[var(--dim)]">
+      <p className="type-supporting text-[var(--color-text-secondary)]">
         同時音ごとにバスに対する音程の純正比からの偏差を測り、長さで重み付けした平均。
         現在の調律は {tuning}、主音 {pitchName(score.tonic)}。
       </p>
       <div className="overflow-x-auto pt-2">
-        <table className="w-full text-left text-sm">
+        <table className="w-full text-left type-body">
           <thead>
-            <tr className="text-[var(--dim)]">
+            <tr className="text-[var(--color-text-secondary)]">
               <th className="py-1 pr-3">調律表</th>
               <th className="py-1 pr-3">平均偏差</th>
               <th className="py-1 pr-3">最大偏差</th>
@@ -2110,7 +2108,7 @@ function CheckPanel({
             {analyses.map((a) => (
               <tr
                 key={a.name}
-                className={a.name === best.name ? "font-bold text-[var(--teal)]" : ""}
+                className={a.name === best.name ? "font-bold text-[var(--color-success)]" : ""}
               >
                 <td className="py-1 pr-3">
                   {a.name}
@@ -2209,7 +2207,7 @@ audio{width:100%;margin:12px 0}
 h1{font-size:28px}h2{margin-top:36px}
 </style></head><body>
 <h1>${escHtml(score.title)}</h1>
-<p>♩=${tempo} / ${escHtml(tuning)} tuning (純正律) / ${barCount(score)}小節</p>
+<p>♩=${tempo} / ${escHtml(tuning)} tuning (${tuning === "equal" ? "12平均律" : "純正律"}) / ${barCount(score)}小節</p>
 ${notes.split("\n").filter(Boolean).map((p) => `<p>${escHtml(p)}</p>`).join("\n")}
 <div class="score">${svg}</div>
 <audio controls src="data:audio/wav;base64,${b64}"></audio>
@@ -2225,7 +2223,7 @@ ${variantSections}
     });
 
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+    <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3">
       <div className="flex flex-wrap gap-2">
         <button type="button" className={btnAccent} disabled={!!busy} onClick={exportPdf}>
           楽譜PDFをダウンロード
@@ -2289,9 +2287,9 @@ ${variantSections}
           音声WAV
         </button>
       </div>
-      {busy && <p className="pt-2 text-sm text-[var(--dim)]">{busy} を生成中…</p>}
-      {error && <p className="pt-2 text-sm text-[var(--danger)]">{error}</p>}
-      <ul className="list-disc pt-3 pl-5 text-sm leading-relaxed text-[var(--dim)]">
+      {busy && <p className="pt-2 type-body text-[var(--color-text-secondary)]">{busy} を生成中…</p>}
+      {error && <p className="pt-2 type-body text-[var(--color-error)]">{error}</p>}
+      <ul className="list-disc pt-3 pl-5 type-body leading-relaxed text-[var(--color-text-secondary)]">
         <li>
           PDFはこのエディタのベクタ描画で生成します。日本語題名はPDF内では
           英字表記に置き換わります (フォント埋込をしないため)。
@@ -2333,9 +2331,9 @@ function SourceExportPanel({
   };
 
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+    <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3">
       <h3 className="font-serif-jp font-bold">ソースコードを書き出す</h3>
-      <p className="pt-1 text-sm leading-relaxed text-[var(--dim)]">
+      <p className="pt-1 type-body leading-relaxed text-[var(--color-text-secondary)]">
         この作曲エディタ自身の実装コード一式 (クライアント・サーバー・
         DBマイグレーション・設定・README・アイコン、全{SOURCE_FILES.length}
         ファイル、約{totalKb}KB) をZIPでダウンロードします。
@@ -2349,21 +2347,21 @@ function SourceExportPanel({
           ソースコード一式をZIPでダウンロード
         </button>
       </div>
-      {error && <p className="pt-2 text-sm text-[var(--danger)]">{error}</p>}
+      {error && <p className="pt-2 type-body text-[var(--color-error)]">{error}</p>}
       <details className="pt-3">
-        <summary className="cursor-pointer text-sm font-bold text-[var(--text)]">
+        <summary className="cursor-pointer type-body font-bold text-[var(--color-text-primary)]">
           収録ファイル一覧 ({SOURCE_FILES.length})
         </summary>
         <ul className="pt-2">
           {SOURCE_FILES.map((entry) => (
             <li
               key={entry.path}
-              className="flex items-center gap-2 border-b border-[var(--border)] py-1 last:border-b-0"
+              className="flex items-center gap-2 border-b border-[var(--color-border)] py-1 last:border-b-0"
             >
-              <span className="font-dsl min-w-0 flex-1 truncate text-xs text-[var(--text)]">
+              <span className="font-dsl min-w-0 flex-1 truncate type-supporting text-[var(--color-text-primary)]">
                 {entry.path}
               </span>
-              <span className="text-xs whitespace-nowrap text-[var(--dim)]">
+              <span className="type-supporting whitespace-nowrap text-[var(--color-text-secondary)]">
                 {sourceFileSize(entry).toLocaleString()} B
               </span>
               <button
@@ -2420,15 +2418,15 @@ function HelpPanel({
     ["1/4 56 metronome ,", "テンポ指定"],
     ["[ ... ] voice 1array treble-staff", "声部と五線。bass-staff / piano-staff も"],
     ["f4 [ ... ] with-tonic", "主音の錨。純正律の比は主音から測る"],
-    ["septimal-tuning [ ... ] with-tuning", "調律表 (septimal / triadic / fifth-chain / meantone)"],
+    ["septimal-tuning [ ... ] with-tuning", "調律表 (septimal / triadic / fifth-chain / meantone / equal。equal は12平均律)"],
     [":: motive ( -- voice ) ... ;", "動機の定義。再利用できる"],
     ["motive -2 diatonic-transpose-voice", "音階移調。ほかに diatonic-invert-voice, voice-append, augment-voice"],
     ['f4 >>tonic "major" >>mode { 3 4 } >>time', "スコアの属性"],
   ];
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+    <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3">
       <h3 className="font-serif-jp font-bold">使い方</h3>
-      <ol className="list-decimal pt-1 pl-5 text-sm leading-relaxed">
+      <ol className="list-decimal pt-1 pl-5 type-body leading-relaxed">
         <li>フレーズ提案で案を聴き比べ、採用するか案として保存する。</li>
         <li>DSLかABC記譜法を手で直すか音符入力で足し、▶ Run (⌘/Ctrl+Enter) でその場で鳴らす。演奏中に直してもう一度 Run すれば新しい譜面で鳴り直す。記譜法はいつでも切り替えられ、編集は自動で相互変換・保存される。</li>
         <li>譜面の上の「楽譜／ピアノロール」で表示を切り替える。ピアノロールは横軸が拍・縦軸が音高で、声部ごとに色分けされ、打楽器は下部の楽器名レーンに出る。音符ブロックをタップするとその音が純正律で鳴り、背景をドラッグすると再生位置をスクラブできる (再生中はその位置から鳴り直し、停止中は次の Run がそこから始まる)。</li>
@@ -2436,7 +2434,7 @@ function HelpPanel({
         <li>展開支援で動機の次の一手を順位付きで比べ、末尾に追加していく。</li>
         <li>チェックで和声・非和声音・拍節的不協和・比分布と調律表を確認し、出力からPDF / HTML / LilyPond を書き出す。OMT2拡張チェックは近似で、本体（Factor）の判定が正。</li>
       </ol>
-      <p className="pt-2 text-sm text-[var(--dim)]">
+      <p className="pt-2 type-body text-[var(--color-text-secondary)]">
         Sonic Pi (sonic-pi.net/code.html) から取り入れたのは体験だけです:
         Run/Stop/Loop の即時実行、実行ログ、素材のワンタップ挿入、
         チュートリアルと例の同居、決定的な生成。正本は Factor DSL と
@@ -2447,10 +2445,10 @@ function HelpPanel({
         {EXAMPLES.map((ex) => (
           <div
             key={ex.name}
-            className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2"
+            className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--color-border)] px-3 py-2"
           >
             <span className="font-bold">{ex.name}</span>
-            <span className="text-sm text-[var(--dim)]">{ex.note}</span>
+            <span className="type-body text-[var(--color-text-secondary)]">{ex.note}</span>
             <span className="ml-auto flex gap-1">
               <button type="button" className={btn} onClick={() => onApply(ex.dsl, ex.name)}>
                 エディタへ
@@ -2468,10 +2466,10 @@ function HelpPanel({
       </div>
       <h3 className="font-serif-jp pt-4 font-bold">DSL早見表</h3>
       <div className="overflow-x-auto pt-2">
-        <table className="w-full text-left text-sm">
+        <table className="w-full text-left type-body">
           <tbody>
             {rows.map(([code, desc]) => (
-              <tr key={code} className="border-b border-[var(--border)]">
+              <tr key={code} className="border-b border-[var(--color-border)]">
                 <td className="font-dsl py-1.5 pr-3 whitespace-nowrap">{code}</td>
                 <td className="py-1.5">{desc}</td>
               </tr>
@@ -2480,13 +2478,13 @@ function HelpPanel({
         </table>
       </div>
       <h3 className="font-serif-jp pt-4 font-bold">ABC記譜法 早見表</h3>
-      <p className="pt-1 text-sm text-[var(--dim)]">
+      <p className="pt-1 type-body text-[var(--color-text-secondary)]">
         「新規 (ABC)」でテンプレートから始められます。既存の .abc ファイルは
         ABC表示の「ABCファイルを開く」から読み込めます。正本はDSLで、
         ABCの編集はその場でDSLへ変換されます (解析できない間はDSLを保ちます)。
       </p>
       <div className="overflow-x-auto pt-2">
-        <table className="w-full text-left text-sm">
+        <table className="w-full text-left type-body">
           <tbody>
             {(
               [
@@ -2501,10 +2499,10 @@ function HelpPanel({
                 ["!pp! !ped! !ped-end! . ~ H T", "強弱・ペダル・スタッカート・装飾"],
                 ["V:1 clef=treble / [V:2] / %%score {1 2}", "複数声部。括弧 (1 2) は同一五線の2声部"],
                 ["[K:G] [M:4/4] [L:1/8] [Q:1/4=60] [P:A]", "途中の転調・拍子・単位音価・テンポ・練習番号"],
-                ["%%factor-tuning septimal", "純正律の調律表を保持するコメント (他ツールでは無視)"],
+                ["%%factor-tuning septimal", "調律表を保持するコメント (septimal / triadic / fifth-chain / meantone / equal。他ツールでは無視)"],
               ] as [string, string][]
             ).map(([code, desc]) => (
-              <tr key={code} className="border-b border-[var(--border)]">
+              <tr key={code} className="border-b border-[var(--color-border)]">
                 <td className="font-dsl py-1.5 pr-3 whitespace-nowrap">{code}</td>
                 <td className="py-1.5">{desc}</td>
               </tr>
@@ -2513,7 +2511,7 @@ function HelpPanel({
         </table>
       </div>
       <h3 className="font-serif-jp pt-4 font-bold">制限</h3>
-      <ul className="list-disc pt-1 pl-5 text-sm leading-relaxed text-[var(--dim)]">
+      <ul className="list-disc pt-1 pl-5 type-body leading-relaxed text-[var(--color-text-secondary)]">
         <li>DSLは cmn 記法の部分集合です。外部ファイル読み込みや未対応の語はエラー表示します。</li>
         <li>ABC記譜法は ABC 2.1 の部分集合です。和音記号・装飾音・歌詞はDSLに対応物がないため警告を出して落とし、反復記号は保持しますが再生では繰り返しません。微分音と声部の重ね書き (&amp;) は未対応です。</li>
         <li>再生音は合成音 (ピアノ風) で、ペダルの共鳴や装飾音は簡略化しています。</li>

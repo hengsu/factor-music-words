@@ -45,12 +45,12 @@ export interface PushSettingsState {
 }
 
 const btn =
-  "rounded-lg border border-[var(--border)] bg-[var(--surface2)] px-3 py-1.5 text-sm text-[var(--text)] active:opacity-70 disabled:opacity-40";
+  "rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-inset)] px-3 py-1.5 type-body text-[var(--color-text-primary)] active:opacity-70 disabled:opacity-40";
 const btnAccent =
-  "rounded-lg bg-[var(--accent)] px-3 py-1.5 text-sm font-bold text-[var(--on-accent)] active:opacity-80 disabled:opacity-40";
+  "rounded-lg bg-[var(--color-accent)] px-3 py-1.5 type-body font-bold text-[var(--color-on-accent)] active:opacity-80 disabled:opacity-40";
 const inputCls =
-  "rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-sm text-[var(--text)]";
-const labelCls = "text-xs font-bold text-[var(--dim)]";
+  "rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-2 py-1.5 type-body text-[var(--color-text-primary)]";
+const labelCls = "type-supporting font-bold text-[var(--color-text-secondary)]";
 
 function formatBeat(beatInBar: number): string {
   const beat = beatInBar + 1;
@@ -415,33 +415,33 @@ export function PushPanel({
   const rows = [7, 6, 5, 4, 3, 2, 1, 0];
 
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+    <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-serif-jp font-bold">演奏パッド</h3>
-        <span className="text-sm text-[var(--dim)]" role="status">
+        <span className="type-body text-[var(--color-text-secondary)]" role="status">
           {next
             ? `次は第${next.bar}小節 ${formatBeat(next.beatInBar)}拍目 (${voiceLabel}の末尾)`
             : "声部がありません"}
         </span>
         {isDrums ? (
-          <span className="text-sm text-[var(--dim)]">
+          <span className="type-body text-[var(--color-text-secondary)]">
             楽器表56件を全面配置 (最上段は空き)
           </span>
         ) : (
-          <span className="text-sm text-[var(--dim)]">
+          <span className="type-body text-[var(--color-text-secondary)]">
             原点 {origin}
             {layout === "lattice" ? " (左から4列目・下から4段目)" : " (左下)"}
           </span>
         )}
         {phase !== "idle" && (
-          <span className="text-sm font-bold text-[var(--danger)]" role="status">
+          <span className="type-body font-bold text-[var(--color-error)]" role="status">
             {phase === "countin" ? "カウントイン" : "● 録音中"} {beatIndicator}拍目
           </span>
         )}
       </div>
 
       {disabledReason && (
-        <p className="pt-2 text-sm text-[var(--danger)]" role="alert">
+        <p className="pt-2 type-body text-[var(--color-error)]" role="alert">
           演奏パッド入力は無効です: {disabledReason}
         </p>
       )}
@@ -593,11 +593,11 @@ export function PushPanel({
                           : ""
                       }
                       disabled={disabled || pad.disabled}
-                      className={`flex aspect-square min-h-11 flex-col items-center justify-center rounded-lg border border-[var(--border)] px-0.5 py-1 leading-tight ${
+                      className={`flex aspect-square min-h-11 flex-col items-center justify-center rounded-lg border border-[var(--color-border)] px-0.5 py-1 leading-tight ${
                         pad.row <= 1
-                          ? "bg-[var(--surface2)] text-[var(--text)]"
-                          : "bg-[var(--bg)] text-[var(--text)]"
-                      } ${active ? "brightness-125 ring-2 ring-[var(--text)] ring-inset" : ""} disabled:opacity-30`}
+                          ? "bg-[var(--color-bg-inset)] text-[var(--color-text-primary)]"
+                          : "bg-[var(--color-bg-body)] text-[var(--color-text-primary)]"
+                      } ${active ? "brightness-125 ring-2 ring-[var(--color-text-primary)] ring-inset" : ""} disabled:opacity-30`}
                       onPointerDown={(e) => {
                         e.preventDefault();
                         pressDrum(pad, e.pointerId);
@@ -613,10 +613,10 @@ export function PushPanel({
                         else setAccentArm(false);
                       }}
                     >
-                      <span className="text-[11px] font-bold break-all sm:text-xs">
+                      <span className="type-pad font-bold break-all sm:type-supporting">
                         {pad.short}
                       </span>
-                      <span className="max-w-full truncate text-[9px] opacity-70">
+                      <span className="max-w-full truncate type-micro opacity-70">
                         {pad.instrument ?? ""}
                       </span>
                     </button>
@@ -629,10 +629,10 @@ export function PushPanel({
                 .map((pad) => {
               const active = activePads.has(pad.index);
               const base = pad.isTonic
-                ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                ? "bg-[var(--color-accent)] text-[var(--color-on-accent)]"
                 : pad.inScale
-                  ? "bg-[var(--surface2)] text-[var(--text)]"
-                  : "bg-[var(--bg)] text-[var(--dim)]";
+                  ? "bg-[var(--color-bg-inset)] text-[var(--color-text-primary)]"
+                  : "bg-[var(--color-bg-body)] text-[var(--color-text-secondary)]";
               return (
                 <button
                   key={pad.index}
@@ -647,10 +647,10 @@ export function PushPanel({
                   disabled={disabled || pad.disabled}
                   className={`flex aspect-square min-h-11 flex-col items-center justify-center rounded-lg border px-0.5 py-1 leading-tight ${base} ${
                     pad.warning
-                      ? "border-[var(--danger)]"
-                      : "border-[var(--border)]"
-                  } ${pad.isOrigin ? "ring-2 ring-[var(--teal)] ring-inset" : ""} ${
-                    active ? "brightness-125 ring-2 ring-[var(--text)] ring-inset" : ""
+                      ? "border-[var(--color-error)]"
+                      : "border-[var(--color-border)]"
+                  } ${pad.isOrigin ? "ring-2 ring-[var(--color-success)] ring-inset" : ""} ${
+                    active ? "brightness-125 ring-2 ring-[var(--color-text-primary)] ring-inset" : ""
                   } disabled:opacity-30`}
                   onPointerDown={(e) => {
                     e.preventDefault();
@@ -668,10 +668,10 @@ export function PushPanel({
                     else setAccentArm(false);
                   }}
                 >
-                  <span className="text-[11px] font-bold sm:text-xs">
+                  <span className="type-pad font-bold sm:type-supporting">
                     {pad.name}
                   </span>
-                  <span className="text-[10px] opacity-80">
+                  <span className="type-caption opacity-80">
                     {pad.degreeLabel}
                     {pad.isOrigin ? " 原点" : ""}
                     {pad.warning ? " ⚠" : ""}
@@ -764,7 +764,7 @@ export function PushPanel({
           >
             −
           </button>
-          <span className="text-sm" role="status">
+          <span className="type-body" role="status">
             {octaveShift > 0 ? `+${octaveShift}` : octaveShift}
           </span>
           <button
@@ -834,13 +834,13 @@ export function PushPanel({
               setLatencyMs(Math.max(-200, Math.min(200, Number(e.target.value) || 0)))
             }
           />
-          <span className="text-xs text-[var(--dim)]">
+          <span className="type-supporting text-[var(--color-text-secondary)]">
             遅延補正値は端末依存のため保存されません
           </span>
         </div>
       )}
 
-      <p className="pt-3 text-sm leading-relaxed text-[var(--dim)]">
+      <p className="pt-3 type-body leading-relaxed text-[var(--color-text-secondary)]">
         {layout === "scale" &&
           "スケール配置: 右へ音階の次の音、上へ完全四度。主音は色付き、原点は左下です。"}
         {layout === "lattice" &&

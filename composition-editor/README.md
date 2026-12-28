@@ -7,7 +7,8 @@
 スクラブ) を切り替えられます。
 Muse の Web アーティファクト (Space) として動作する TypeScript アプリです。
 正本は Factor DSL (cmn 記法の部分集合) で、ABC 記譜法でも作成・修正できます。
-純正律 (septimal / triadic / fifth-chain / meantone) で再生し、和声チェックと
+調律表 (septimal / triadic / fifth-chain / meantone の純正律と、
+12平均律 equal) で再生し、和声チェックと
 動機展開候補の提示を行います。チェック欄にはOMT2拡張の成果として
 非和声音の分類 (経過音・刺繍音・倚音・掛留音など、音と位置つき)・
 拍節的不協和 (grouping/displacement、等間隔4音以上の層だけが対象)・
@@ -36,6 +37,7 @@ Muse の Web アーティファクト (Space) として動作する TypeScript �
   - `client/src/omt2Check.ts` — OMT2拡張チェックの純粋ロジック (非和声音分類・
     拍節的不協和・比分布)。React/DOM/WebAudio非依存
   - `client/src/omt2Check.test.ts` — 分類・層推定・比分布のテスト (`bun test`)
+  - `client/src/tuning.test.ts` — 調律表 (12平均律 equal 含む) のテスト (`bun test`)
   - `client/src/music.ts` — Factor DSL パーサ、調律表、フレーズ生成、展開、和声チェック、LilyPond 出力
   - `client/src/abc.ts` — ABC 記譜法 (2.1 の部分集合) の読み書きと DSL との相互変換
   - `client/src/notation.ts` — 譜面レイアウト、SVG / PDF 描画

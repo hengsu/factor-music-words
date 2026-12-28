@@ -90,3 +90,18 @@
 - チェック欄に「OMT2拡張チェック（近似）」として既存の和声チェックと調律表比較の間に表示し、本体が正である旨を明記。値は現在の Score と調律設定から毎回導出するため DSL/ABC編集・プロジェクト切替・調律変更に追随する (調律表比較の「現在」表示も調律設定に追随するよう合わせた)。保存形式・サーバーアクションは変更なし
 - 検証は `client/src/omt2Check.test.ts` 33件 (運動分類の全種・強拍判定、経過音/刺繍音/逸音/倚音/掛留音/遅延音/先行音/保続音の実例、3対2グルーピング・転位・整数比細分の無報告・3音では層にならない・変化に富むリズムの無報告・オスティナート対拍子・打楽器層、長短三和音の同一分布・コンマ摩擦・meantone のその他、夜の窓辺での健全性)
 - ソース書き出しに omt2Check.ts / omt2Check.test.ts を追加し再生成 (44ファイル、exportSource説明も実数に合わせた)
+
+## デザイントークンの型の適用 (2026-12-25 編集)
+- 「全部入れてください」(利用者 2026-12-25)。coing-one/muse-space のデザイン方式を蒸留した `space_design_tokens` スキルの型を、運用キット以下に続いて作曲エディタにも適用。外部ソースなし、内容・機能・保存形式は不変
+- `client/src/theme.css` に意味トークンを定義し、深浅は `light-dark()` で一元化（ダーク用別ブロック廃止）。面は body→surface→card→popover の4段＋inset（従来 surface2）・paper（暗表示でも紙のまま）。状態色は info/success/warning/error/neutral の「塗り・muted・on-*」3点セット。字階は type-micro〜type-title の意味字型（@utility、従来の 9–20px を段として固定）、角丸 4/8/12/28、操作要素高さ 28/32/36、動きは fast 175ms/medium 410ms＋reduced-motion、フォーカス輪郭、和欧組版の既定（入力欄では切る）
+- コンポーネント（App.tsx / pushPanel.tsx / pianoRollPanel.tsx）は意味トークン参照のみに置換。実行ログの端末色・小節ハイライト（accent-muted）・ピアノロール下地もトークン化。例外はピアノロールの声部色（データ側カテゴリ色、pianoRoll.ts）と書き出しHTML/PDF/SVG（単体ファイルなので生成側の値のまま）
+- 色相は従来どおり（紙色・琥珀・青緑・赤）。明表示の琥珀（#b97a2e→#9c5f1e）と青緑（#2f7f72→#276e62）だけ、文字としてコントラスト 4.5:1 に届くよう一段濃くした。暗表示は従来値。演奏パッドは楽器なので min-h-11 のまま
+- ソース書き出しアーカイブを再生成した (ファイル数は不変)
+
+## 12平均律表 equal (2026-12-29 編集)
+- 「Spaceにも反映してからアップする」(利用者 2026-12-29)。本体 factor-music-words に追加済みの12平均律表 `equal` を作曲エディタへ反映。外部ソースなし
+- `client/src/generated/musicData.ts` は本体 `composition-editor/client/src/generated/musicData.ts` (tools/sync-space-data.py 出力) と同一にし、TUNING_TABLES に equal 表 (半音数 k に対して 2^(k/12) の有理近似、値は dsemi mod 12 のみで決まり異名同音は正確に一致、既存表と同じキー集合) を追加
+- 調律選択肢の表示順は septimal / triadic / fifth-chain / meantone / equal。DSL の `equal-tuning` トークン、ABC の `%%factor-tuning equal` (コロン付き `%%factor-tuning: equal` も受理) に対応。ヘルプ文・README・PUSH-TAB-DESIGN.md の調律表列挙に equal を追加し、HTML/LilyPond 出力の「純正律」表記は equal 選択時に「12平均律」へ切り替える
+- 保存形式・サーバーアクションは変更なし (settings.tuning は文字列のまま)。既存プロジェクト (夜の窓辺等) は従来の調律のまま読める。equal 選択時は再生・チェック (調律比較・比分布)・ステータスバーがそのまま動く
+- 検証は `client/src/tuning.test.ts` 8件 (表示順・キー集合と dsemi 依存・100セント刻みと異名同音一致・周波数・DSL/ABC往復・再生イベント/調律比較/比分布・夜の窓辺不変) を追加し、エディタテスト全95件が通過
+- ソース書き出しに tuning.test.ts を追加し再生成 (45ファイル、exportSource説明も実数に合わせた)

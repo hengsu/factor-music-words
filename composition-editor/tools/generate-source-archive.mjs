@@ -51,6 +51,7 @@ const FILE_PATHS = [
   "client/src/pushPanel.tsx",
   "client/src/sourceExport.ts",
   "client/src/theme.css",
+  "client/src/tuning.test.ts",
   "client/tsconfig.json",
   "drizzle/0001_initial.sql",
   "drizzle/0002_projects_table.sql",

@@ -814,7 +814,7 @@ export function parseAbc(src: string): AbcParseResult {
     if (trimmed === "") continue;
     if (trimmed.startsWith("%%")) {
       const directive = /^%%(\S+)\s*(.*)$/.exec(trimmed);
-      const name = directive?.[1] ?? "";
+      const name = (directive?.[1] ?? "").replace(/:$/, "");
       const value = directive?.[2] ?? "";
       if (name === "score") parseScoreDirective(value);
       else if (name === "factor-tuning") tuning = value.trim() || tuning;

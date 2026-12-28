@@ -171,8 +171,8 @@ unit-test
 { 0 } [ exact-score "comma-placement" kind-count ]
 unit-test
 
-! Tuning summary: four tables, triadic closes the triad.
-{ 4 } [ exact-score harmony-tuning-summary length ]
+! Tuning summary: five tables, triadic closes the triad.
+{ 5 } [ exact-score harmony-tuning-summary length ]
 unit-test
 
 ! Verdict sentence counts severities.

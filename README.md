@@ -33,7 +33,7 @@ USING: music.notation music.notation.pitches ;
 ```
 
 音高は綴り（step・semi）と純正律の比を分けて持ちます。調律表は
-triadic / fifth-chain / septimal / meantone の4種で、同じ引用を別の
+triadic / fifth-chain / septimal / meantone / equal（12平均律）の5種で、同じ引用を別の
 主音・調律文脈で実行し直せます。
 
 ## できること

@@ -22,9 +22,17 @@ HELP: meantone-fifth
 { $values { "ratio" "643/430" } }
 { $description "The rational quarter-comma meantone fifth: 643/430 = 696.578493 cents against the true 5^(1/4) at 696.578428 cents, an error of +0.000065 cents, the best approximation with denominator under 1000." } ;
 
+HELP: equal-tuning
+{ $values { "assoc" "degree { dstep dsemi } to ratio" } }
+{ $description "12-tone equal temperament as exact rationals: each degree 2^(k/12) is replaced by its best rational approximation with denominator at most 2000, largest error 0.000644 cents. The ratio depends on dsemi mod 12 alone, so enharmonic spellings are exactly equal and the octave is exact. For performing music written in equal temperament as written. Quarter-tone spellings still resolve through quarter-tone-factor on the natural." } ;
+
+HELP: equal-semitone-ratios
+{ $values { "seq" "12 ratios, entry k approximating 2^(k/12)" } }
+{ $description "The rational equal-temperament degrees: 1, 1657/1564, 1769/1576, 1785/1501, 635/504, 2659/1992, 1393/985, 2655/1772, 2797/1762, 3002/1785, 3152/1769, 2943/1559. Errors against 2^(k/12) are at most 0.000644 cents." } ;
+
 HELP: tuning-names
 { $values { "seq" "the registered tuning names" } }
-{ $description "Names of the tuning tables a score header can record: triadic, fifth-chain, septimal, meantone." } ;
+{ $description "Names of the tuning tables a score header can record: triadic, fifth-chain, septimal, meantone, equal." } ;
 
 HELP: tuning-by-name
 { $values { "name" "a tuning name" } { "assoc" "the tuning table" } }
@@ -80,6 +88,6 @@ HELP: transposition-interval
 
 ARTICLE: "music.notation.tuning" "Factor Music Words: tuning and tonic"
 "The " { $vocab-link "music.notation.tuning" } " vocabulary resolves spelling to exact ratios. Reference pitch, tonic, and tuning table are separate concepts: model ratios are fixed at C4 = 1, the table is keyed by scale degree relative to the tonic, and the dynamic context (current-tonic, current-tuning) defaults to C major triadic."
-{ $subsections triadic-tuning fifth-chain-tuning septimal-tuning meantone-tuning meantone-fifth tuning-names tuning-by-name spelled quarter-tone-factor with-tonic with-tuning sharp flat comma-up comma-down septimal-comma-up septimal-comma-down transposition-interval } ;
+{ $subsections triadic-tuning fifth-chain-tuning septimal-tuning meantone-tuning meantone-fifth equal-tuning equal-semitone-ratios tuning-names tuning-by-name spelled quarter-tone-factor with-tonic with-tuning sharp flat comma-up comma-down septimal-comma-up septimal-comma-down transposition-interval } ;
 
 ABOUT: "music.notation.tuning"

@@ -1,3 +1,13 @@
+/* 作曲エディタ — デザイントークン
+   space_design_tokens スキルの型を適用（2026-12-25、運用キット以下に続く件）。
+   コンポーネントは意味トークンの参照だけを書き、裸の hex はこのファイルの
+   トークン定義にだけ置く（例外: ピアノロールの声部色はデータのパレットとして
+   pianoRoll.ts に、書き出しHTML/PDF/SVGは単体ファイルなので生成側に残す）。
+   色相は従来の紙色＋琥珀＋青緑＋赤を保ち、変えたのは構造だけ。
+   明表示の琥珀と青緑だけ、文字として 4.5:1 に届くよう一段濃くした
+   （琥珀 #b97a2e→#9c5f1e、青緑 #2f7f72→#276e62。暗表示は従来値）。
+   余白は Tailwind の 0.25rem（4px）刻みユーティリティのみ使うことが
+   spacing トークンの運用に当たる。譜面・パッドの座標計算は対象外。 */
 @import "tailwindcss";
 @import "tailwindcss-safe-area";
 
@@ -16,61 +26,216 @@
   --text-2xl--line-height: 32px;
   --text-3xl: 30px;
   --text-3xl--line-height: 36px;
+  /* 角丸の段: inner 4 / element 8 / container 12 / page 28
+     （rounded-sm / rounded-lg / rounded-xl がこの段を指す） */
+  --radius-sm: 4px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
 }
 
 :root {
+  /* 深浅は light-dark() で一元化。ダーク用別ブロックは作らない。 */
   color-scheme: light dark;
-  --bg: #ece7da;
-  --surface: #f7f3e8;
-  --surface2: #e2dbc8;
-  --text: #2a2620;
-  --dim: #6f675a;
-  --border: #cfc6ae;
-  --accent: #b97a2e;
-  --on-accent: #fff8ec;
-  --paper: #fbf6e9;
-  --ink: #2a2620;
-  --teal: #2f7f72;
-  --danger: #b84a3a;
-  --radius: 12px;
-  --space-surface: var(--surface);
-  --space-surface-alt: var(--surface2);
-  --space-muted: var(--dim);
-  --space-border: var(--border);
-  --space-accent: var(--accent);
+
+  /* 面の階層 4 段: body（地）→ surface（面）→ card（カード）→ popover（浮くもの）
+     明暗とも上ほど明るく段を付ける。パネルとトランスポート帯は surface、
+     譜面の紙は card 相当だが暗表示でも紙のまま（--color-bg-paper）。
+     popover は浮く知らせ用に定義し、影は補助に留める。
+     inset はボタン・パッドの沈んだ塗り（従来の surface2）。 */
+  --color-bg-body: light-dark(#ece7da, #101623);
+  --color-bg-surface: light-dark(#f7f3e8, #182034);
+  --color-bg-card: light-dark(#fbf6e9, #1f2a44);
+  --color-bg-popover: light-dark(#fffdf4, #27334f);
+  --color-bg-inset: light-dark(#e2dbc8, #1f2a44);
+  --color-bg-paper: light-dark(#fbf6e9, #f7f1e3);
+  --color-ink: #2a2620;
+  --shadow-card: 0 1px 4px light-dark(rgb(42 38 32 / 0.1), rgb(0 0 0 / 0.4));
+  --shadow-popover: 0 1px 8px light-dark(rgb(42 38 32 / 0.12), rgb(0 0 0 / 0.45));
+
+  --color-text-primary: light-dark(#2a2620, #e8e4d8);
+  /* 地・面の上に直接置く補助文字。明暗ともコントラスト 4.5:1 以上。 */
+  --color-text-secondary: light-dark(#6f675a, #9aa3b8);
+  --color-border: light-dark(#cfc6ae, #2c3a5c);
+
+  /* 琥珀。明表示は文字・塗りとも 4.5:1 以上に一段濃くした。 */
+  --color-accent: light-dark(#9c5f1e, #e0a458);
+  --color-on-accent: light-dark(#fff8ec, #241a0c);
+  --color-accent-muted: light-dark(rgb(156 95 30 / 0.14), rgb(224 164 88 / 0.28));
+
+  /* 状態色は「塗り・muted（薄い背景）・on-*（その上の文字）」の 3 点セット。
+     success は青緑（検証OK・情報）、error は赤（従来の danger）。
+     info / warning はこの画面では使わず、型として定義だけ置く。 */
+  --color-info: light-dark(#3b6ea5, #8ab8e8);
+  --color-info-muted: light-dark(rgb(59 110 165 / 0.12), rgb(138 184 232 / 0.16));
+  --color-on-info: light-dark(#ffffff, #0d2036);
+
+  --color-success: light-dark(#276e62, #5fb4a5);
+  --color-success-muted: light-dark(rgb(39 110 98 / 0.14), rgb(95 180 165 / 0.18));
+  --color-on-success: light-dark(#ffffff, #0c201c);
+
+  --color-warning: light-dark(#7c550c, #e0b45c);
+  --color-warning-muted: light-dark(rgb(124 85 12 / 0.14), rgb(224 180 92 / 0.16));
+  --color-on-warning: light-dark(#ffffff, #2a1e05);
+
+  --color-error: light-dark(#b84a3a, #e06c5c);
+  --color-error-muted: light-dark(rgb(184 74 58 / 0.12), rgb(224 108 92 / 0.16));
+  --color-on-error: light-dark(#fff8ec, #2a120c);
+
+  --color-neutral: light-dark(#6f675a, #9aa3b8);
+  --color-neutral-muted: light-dark(rgb(111 103 90 / 0.14), rgb(154 163 184 / 0.16));
+  --color-on-neutral: light-dark(#ffffff, #101623);
+
+  /* 実行ログの端末面（明暗共通）。 */
+  --color-code-bg: #0b0f1a;
+  --color-code-text: #c8e6c9;
+
+  /* ピアノロールの下地（主音の行・黒鍵の陰影・レーン・格子・音符の縁）。 */
+  --color-roll-tonic: rgb(185 122 46 / 0.12);
+  --color-roll-blackkey: rgb(127 127 127 / 0.13);
+  --color-roll-lane-alt: rgb(127 127 127 / 0.08);
+  --color-roll-grid: rgb(127 127 127 / 0.2);
+  --color-note-border: rgb(0 0 0 / 0.28);
+
+  /* 字階: 従来の大きさを段として固定する。パッド内 9–11px、補助 12px、
+     DSL/ABC 編集欄 13px、本文・操作 14px、入力 16px（iOS の自動拡大回避）、
+     見出し 18px、題 20px。 */
+  --font-family-sans: system-ui, -apple-system, "Hiragino Sans",
+    "Hiragino Kaku Gothic ProN", "Yu Gothic", YuGothic, "Noto Sans JP",
+    sans-serif;
+  --font-family-serif: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP",
+    serif;
+  --font-family-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-size-micro: 0.5625rem;
+  --font-size-caption: 0.625rem;
+  --font-size-pad: 0.6875rem;
+  --font-size-supporting: 0.75rem;
+  --font-size-code: 0.8125rem;
+  --font-size-body: 0.875rem;
+  --font-size-input: 1rem;
+  --font-size-heading: 1.125rem;
+  --font-size-title: 1.25rem;
+
+  --radius-inner: 4px;
+  --radius-element: 8px;
+  --radius-container: 12px;
+  --radius-page: 28px;
+
+  /* 操作要素の高さの段: 28 / 32 / 36（タップ対象は lg = 従来の 2.25rem。
+     演奏パッドは楽器なので min-h-11 のまま対象外）。 */
+  --control-height-sm: 28px;
+  --control-height-md: 32px;
+  --control-height-lg: 36px;
+
+  /* 動きはトークン時間だけ。イージングは標準と退場の 2 種。 */
+  --duration-fast: 175ms;
+  --duration-medium: 410ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+
+  --focus-ring-width: 2px;
+
+  /* 旧トークン名の別名（SDK 側の参照用）。新規コードは意味名を使う。 */
+  --bg: var(--color-bg-body);
+  --surface: var(--color-bg-surface);
+  --surface2: var(--color-bg-inset);
+  --text: var(--color-text-primary);
+  --dim: var(--color-text-secondary);
+  --border: var(--color-border);
+  --accent: var(--color-accent);
+  --on-accent: var(--color-on-accent);
+  --paper: var(--color-bg-paper);
+  --ink: var(--color-ink);
+  --teal: var(--color-success);
+  --danger: var(--color-error);
+  --radius: var(--radius-element);
+  --space-surface: var(--color-bg-surface);
+  --space-surface-alt: var(--color-bg-card);
+  --space-muted: var(--color-text-secondary);
+  --space-border: var(--color-border);
+  --space-accent: var(--color-accent);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #101623;
-    --surface: #182034;
-    --surface2: #1f2a44;
-    --text: #e8e4d8;
-    --dim: #9aa3b8;
-    --border: #2c3a5c;
-    --accent: #e0a458;
-    --on-accent: #241a0c;
-    --paper: #f7f1e3;
-    --ink: #2a2620;
-    --teal: #5fb4a5;
-    --danger: #e06c5c;
-  }
+.font-serif-jp {
+  font-family: var(--font-family-serif);
+}
+.font-dsl {
+  font-family: var(--font-family-mono);
+}
+
+/* 意味字型: size・leading の組だけを参照する（太さはユーティリティで足す）。
+   @utility なので sm:type-supporting のような variant も効く。 */
+@utility type-micro {
+  font-size: var(--font-size-micro);
+  line-height: 1.2;
+}
+@utility type-caption {
+  font-size: var(--font-size-caption);
+  line-height: 1.2;
+}
+@utility type-pad {
+  font-size: var(--font-size-pad);
+  line-height: 1.2;
+}
+@utility type-supporting {
+  font-size: var(--font-size-supporting);
+  line-height: 1.3333;
+}
+@utility type-code {
+  font-size: var(--font-size-code);
+  line-height: 1.625;
+}
+@utility type-body {
+  font-size: var(--font-size-body);
+  line-height: 1.4286;
+}
+@utility type-input {
+  font-size: var(--font-size-input);
+  line-height: 1.5;
+}
+@utility type-heading {
+  font-size: var(--font-size-heading);
+  line-height: 1.5556;
+}
+@utility type-title {
+  font-size: var(--font-size-title);
+  line-height: 1.4;
 }
 
 @layer base {
   button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
-    min-height: 2.25rem;
+    min-height: var(--control-height-lg);
+  }
+  /* 微細な反応（ホバー・押下）は fast のみ。パッドの発音・強調は
+     filter / ring 側なので遅れない。 */
+  button, a {
+    transition:
+      background-color var(--duration-fast) var(--ease-standard),
+      color var(--duration-fast) var(--ease-standard),
+      border-color var(--duration-fast) var(--ease-standard);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    button, a {
+      transition: none;
+    }
+  }
+  button:focus-visible, input:focus-visible, select:focus-visible,
+  textarea:focus-visible, a:focus-visible, summary:focus-visible,
+  [role="button"]:focus-visible {
+    outline: var(--focus-ring-width) solid var(--color-accent);
+    outline-offset: var(--focus-ring-width);
   }
   body {
-    font-family: system-ui, -apple-system, "Hiragino Sans", sans-serif;
+    font-family: var(--font-family-sans);
+    /* 和欧組版の既定（waou_typesetting）: 禁則・約物詰め・和欧間隔。
+       DSL/ABC の入力欄では打ったとおりに見せるため下で切る。 */
+    line-break: strict;
+    text-spacing-trim: trim-start;
+    text-autospace: normal;
   }
-}
-
-.font-serif-jp {
-  font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", serif;
-}
-.font-dsl {
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  input, textarea {
+    text-autospace: no-autospace;
+    text-spacing-trim: space-all;
+  }
 }
 
 /* ピアノロール: 音符ブロックと再生中の強調。背景ドラッグのスクラブは
@@ -85,7 +250,7 @@
 }
 .piano-roll-note[data-active="true"] {
   filter: brightness(1.45) saturate(1.35);
-  outline: 2px solid var(--text);
+  outline: var(--focus-ring-width) solid var(--color-text-primary);
   outline-offset: 0;
   z-index: 5;
 }

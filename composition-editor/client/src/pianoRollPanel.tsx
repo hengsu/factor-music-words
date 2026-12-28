@@ -226,7 +226,7 @@ export function PianoRollView({
   );
 
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow">
+    <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-2 shadow-[var(--shadow-card)]">
       <div
         ref={outerRef}
         className="max-h-[70vh] overflow-x-hidden overflow-y-auto"
@@ -256,17 +256,17 @@ export function PianoRollView({
           <div
             ref={playheadRef}
             aria-hidden="true"
-            className="pointer-events-none absolute top-0 bottom-0 z-10 w-0.5 bg-[var(--danger)] opacity-90"
+            className="pointer-events-none absolute top-0 bottom-0 z-10 w-0.5 bg-[var(--color-error)] opacity-90"
             style={{
               left: `calc(${gutter}px + (100% - ${gutter}px) * ${playheadFrac})`,
             }}
           >
-            <div className="absolute top-0 -left-[3px] h-2 w-2 rotate-45 bg-[var(--danger)]" />
+            <div className="absolute top-0 -left-[3px] h-2 w-2 rotate-45 bg-[var(--color-error)]" />
           </div>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-2 text-xs">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-2 type-supporting">
         <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           {layout.voices.map((voice) => (
             <span key={voice.index} className="inline-flex items-center gap-1">
@@ -280,7 +280,7 @@ export function PianoRollView({
           ))}
         </span>
         <label className="flex min-w-44 flex-1 items-center gap-2">
-          <span className="font-bold whitespace-nowrap text-[var(--dim)]">
+          <span className="font-bold whitespace-nowrap text-[var(--color-text-secondary)]">
             再生位置
           </span>
           <input
@@ -302,7 +302,7 @@ export function PianoRollView({
             ? "再生中"
             : formatPosition(layout, displayBeat)}
         </span>
-        <span className="text-[var(--dim)]">
+        <span className="text-[var(--color-text-secondary)]">
           音符タップで試聴・背景ドラッグでスクラブ
         </span>
       </div>
@@ -376,7 +376,7 @@ const StaticLayer = memo(function StaticLayer({
       {/* 左ガター: 音高ラベルと打楽器名 */}
       <div
         aria-hidden="true"
-        className="absolute top-0 left-0 border-r border-[var(--border)]"
+        className="absolute top-0 left-0 border-r border-[var(--color-border)]"
         style={{ width: gutter, height: totalH }}
       >
         {rows
@@ -384,7 +384,7 @@ const StaticLayer = memo(function StaticLayer({
           .map((semi) => (
             <span
               key={semi}
-              className="absolute right-1 -translate-y-1/2 text-[10px] text-[var(--dim)]"
+              className="absolute right-1 -translate-y-1/2 type-caption text-[var(--color-text-secondary)]"
               style={{
                 top: RULER_H + (layout.maxSemi - semi) * rowH + rowH / 2,
               }}
@@ -396,7 +396,7 @@ const StaticLayer = memo(function StaticLayer({
           tonicSemi <= layout.maxSemi &&
           tonicSemi % 12 !== 0 && (
             <span
-              className="absolute right-1 -translate-y-1/2 text-[10px] font-bold text-[var(--accent)]"
+              className="absolute right-1 -translate-y-1/2 type-caption font-bold text-[var(--color-accent)]"
               style={{
                 top:
                   RULER_H + (layout.maxSemi - tonicSemi) * rowH + rowH / 2,
@@ -409,7 +409,7 @@ const StaticLayer = memo(function StaticLayer({
           <span
             key={lane.instrument}
             title={lane.instrument}
-            className="absolute right-1 left-1 truncate text-right text-[10px] text-[var(--dim)]"
+            className="absolute right-1 left-1 truncate text-right type-caption text-[var(--color-text-secondary)]"
             style={{
               top: lanesTop + 4 + i * LANE_H,
               lineHeight: `${LANE_H}px`,
@@ -433,7 +433,7 @@ const StaticLayer = memo(function StaticLayer({
             <span
               key={start.bar}
               aria-hidden="true"
-              className="absolute top-0.5 text-[10px] text-[var(--dim)]"
+              className="absolute top-0.5 type-caption text-[var(--color-text-secondary)]"
               style={{ left: `calc(${pct(start.startBeat)} + 2px)` }}
             >
               {start.bar}
@@ -451,13 +451,13 @@ const StaticLayer = memo(function StaticLayer({
               height: rowH,
               backgroundColor:
                 semi === tonicSemi
-                  ? "rgba(185,122,46,0.12)"
+                  ? "var(--color-roll-tonic)"
                   : isBlackKey(semi)
-                    ? "rgba(127,127,127,0.13)"
+                    ? "var(--color-roll-blackkey)"
                     : undefined,
               borderTop:
                 semi % 12 === 0
-                  ? "1px solid var(--border)"
+                  ? "1px solid var(--color-border)"
                   : undefined,
             }}
           />
@@ -468,7 +468,7 @@ const StaticLayer = memo(function StaticLayer({
           <div
             key={`beat-${i}`}
             aria-hidden="true"
-            className="absolute bottom-0 w-px bg-[rgba(127,127,127,0.20)]"
+            className="absolute bottom-0 w-px bg-[var(--color-roll-grid)]"
             style={{ left: pct(beat), top: RULER_H }}
           />
         ))}
@@ -477,13 +477,13 @@ const StaticLayer = memo(function StaticLayer({
           <div
             key={`bar-${start.bar}`}
             aria-hidden="true"
-            className="absolute bottom-0 w-px bg-[var(--dim)] opacity-50"
+            className="absolute bottom-0 w-px bg-[var(--color-text-secondary)] opacity-50"
             style={{ left: pct(start.startBeat), top: RULER_H }}
           />
         ))}
         <div
           aria-hidden="true"
-          className="absolute right-0 bottom-0 w-px bg-[var(--dim)] opacity-50"
+          className="absolute right-0 bottom-0 w-px bg-[var(--color-text-secondary)] opacity-50"
           style={{ top: RULER_H }}
         />
 
@@ -491,7 +491,7 @@ const StaticLayer = memo(function StaticLayer({
         {layout.lanes.length > 0 && (
           <div
             aria-hidden="true"
-            className="absolute right-0 left-0 border-t border-[var(--border)]"
+            className="absolute right-0 left-0 border-t border-[var(--color-border)]"
             style={{ top: lanesTop, height: totalH - lanesTop }}
           >
             {layout.lanes.map((lane, i) => (
@@ -502,7 +502,7 @@ const StaticLayer = memo(function StaticLayer({
                   top: 4 + i * LANE_H,
                   height: LANE_H,
                   backgroundColor:
-                    i % 2 === 1 ? "rgba(127,127,127,0.08)" : undefined,
+                    i % 2 === 1 ? "var(--color-roll-lane-alt)" : undefined,
                 }}
               />
             ))}
@@ -510,7 +510,7 @@ const StaticLayer = memo(function StaticLayer({
         )}
 
         {layout.notes.length === 0 && layout.lanes.length === 0 && (
-          <p className="absolute inset-x-0 text-center text-sm text-[var(--dim)]"
+          <p className="absolute inset-x-0 text-center type-body text-[var(--color-text-secondary)]"
             style={{ top: RULER_H + pitchH / 2 - 10 }}
           >
             音符がありません
@@ -538,7 +538,7 @@ const StaticLayer = memo(function StaticLayer({
                 height: Math.max(3, rowH - 1),
                 backgroundColor: voice?.color,
                 opacity: note.tieEnd ? 0.72 : 0.92,
-                border: "1px solid rgba(0,0,0,0.28)",
+                border: "1px solid var(--color-note-border)",
                 borderRadius: note.tieEnd
                   ? "0 2px 2px 0"
                   : note.tieStart
@@ -582,7 +582,7 @@ const StaticLayer = memo(function StaticLayer({
                   height: LANE_H - 6,
                   backgroundColor: voice?.color,
                   opacity: 0.92,
-                  border: "1px solid rgba(0,0,0,0.28)",
+                  border: "1px solid var(--color-note-border)",
                   borderRadius: 2,
                   zIndex: 2,
                 }}

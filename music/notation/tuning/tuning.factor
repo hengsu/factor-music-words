@@ -9,7 +9,10 @@
 ! triadic naturals and gives the altered degrees their 7-limit
 ! ratios. Meantone is quarter-comma meantone with the irrational
 ! fifth 5^(1/4) replaced by a rational approximation, so every
-! ratio stays exact; see meantone-fifth below.
+! ratio stays exact; see meantone-fifth below. Equal is
+! 12-tone equal temperament, each degree 2^(k/12) replaced by
+! a rational approximation, for performing music written in
+! equal temperament as written; see equal-semitone-ratios.
 !
 ! Pitch words call spelled, which resolves the ratio from the
 ! dynamic context (current-tonic, current-tuning). Re-executing an
@@ -147,6 +150,52 @@ PRIVATE>
     ] each
     table ;
 
+! 12-tone equal temperament, rationally approximated degree
+! by degree: entry k is the best rational approximation of
+! 2^(k/12) with denominator at most 2000. Errors in cents,
+! k = 0..11: 0, -0.000292, -0.000184, +0.000117, -0.000570,
+! -0.000644, -0.000446, -0.000091, -0.000405, -0.000117,
+! +0.000184, -0.000063; the largest is 0.000644 cents, far
+! below audibility and below the MIDI pitch-bend resolution
+! this system emits. Per-degree approximations (rather than
+! powers of one approximated semitone) keep numerators and
+! denominators four digits at most; the price is that an
+! interval's ratio depends on where it sits only through
+! these sub-thousandth-cent errors. The ratio depends on
+! dsemi mod 12 alone, never on dstep, so enharmonic
+! spellings (F# and Gb, B# and the C above) are exactly
+! equal, as equal temperament requires. The octave is
+! exact: degree 0 is 1 and spelled multiplies by 2.
+CONSTANT: equal-semitone-ratios
+    { 1 1657/1564 1769/1576 1785/1501 635/504 2659/1992
+      1393/985 2655/1772 2797/1762 3002/1785 3152/1769
+      2943/1559 }
+
+<PRIVATE
+
+:: (equal-entry) ( dstep alter -- ratio degree )
+    dstep natural-semis nth alter + 12 floored-mod :> dsemi-mod
+    dsemi-mod equal-semitone-ratios nth
+    dstep dsemi-mod 2array ;
+
+PRIVATE>
+
+! equal: 12-tone equal temperament for performing music
+! written in it as written (the modern piano repertoire,
+! for instance), where a just table would re-voice the
+! piece instead of reproducing it. Quarter-tone spellings
+! still resolve through quarter-tone-factor (50.184 cents)
+! on the natural, not through an exact 50-cent step; that
+! mechanism is shared by every table.
+:: equal-tuning ( -- assoc )
+    H{ } clone :> table
+    7 <iota> [| dstep |
+        { -2 -1 0 1 2 } [| alter |
+            dstep alter (equal-entry) table set-at
+        ] each
+    ] each
+    table ;
+
 ! --- table registry ---
 
 ! The tuning tables by the name a score header records.
@@ -158,6 +207,7 @@ PRIVATE>
         { "fifth-chain" [ fifth-chain-tuning ] }
         { "septimal" [ septimal-tuning ] }
         { "meantone" [ meantone-tuning ] }
+        { "equal" [ equal-tuning ] }
     } ;
 
 : tuning-names ( -- seq ) tuning-tables keys ;
