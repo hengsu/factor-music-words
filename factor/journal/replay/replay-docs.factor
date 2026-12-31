@@ -7,7 +7,23 @@ HELP: read-journal
 
 HELP: verify-journal-chain
 { $values { "path" "a pathname string" } { "report" "an assoc" } }
-{ $description "Verifies hash-chain linkage and recomputes every entry hash from its recorded fields. The report carries ok, entries, anchor, broken-seq and reason; the first broken link is reported. The first entry's prev is the anchor and is not checked against genesis, so a truncated head is not detected; sequence gaps, broken links and altered entries are." } ;
+{ $description "Verifies hash-chain linkage and recomputes every entry hash from its recorded fields. The head must be seq 1 chained to genesis, so truncating the head is detected; sequence gaps, broken links and altered entries are too. The report carries ok, entries, anchor, genesis-ok, tail-seq, tail-hash, broken-seq and reason; the first broken link is reported. Recomputing every hash after an alteration still passes this check alone -- the chain is tamper evidence, not cryptography -- so check whole journals against an anchor kept outside the journal with " { $link verify-journal-anchored } "." } ;
+
+HELP: verify-journal-chain/fragment
+{ $values { "path" "a pathname string" } { "report" "an assoc" } }
+{ $description "Like " { $link verify-journal-chain } ", but for a fragment cut from the middle of a journal: the first entry's prev is taken as the anchor and the head is not checked against genesis, so a truncated head is not detected. Use only when the file is known to be a fragment." } ;
+
+HELP: journal-anchor
+{ $values { "path" "a pathname string" } { "anchor" "an assoc" } }
+{ $description "The anchor pair for a journal file as it stands: entries, tail-seq and tail-hash. Recording this outside the journal (a ledger hash chain, a published anchors file; see factor/journal/ANCHORS.md) fixes the whole history up to tail-seq, because the tail hash commits to every earlier entry through the prev chain." } ;
+
+HELP: verify-journal-anchored
+{ $values { "path" "a pathname string" } { "anchor-seq" "a sequence number" } { "anchor-tail-hash" "a hash string" } { "report" "an assoc" } }
+{ $description "Verifies a journal against an anchor recorded earlier outside it: the entry at anchor-seq must still carry anchor-tail-hash. This detects what chain verification alone cannot -- a forged entry appended with a correctly recomputed hash, and any alteration followed by recomputing every later hash -- for the anchored prefix. Entries after anchor-seq are the unanchored interval: reported, not vouched for. The report is the chain report plus anchor-ok, anchored-through (the seq the anchor vouches for, f when it does not match) and unanchored-entries; ok requires both chain and anchor." } ;
+
+HELP: verify-journal-anchored/exact
+{ $values { "path" "a pathname string" } { "anchor-seq" "a sequence number" } { "anchor-tail-hash" "a hash string" } { "report" "an assoc" } }
+{ $description "Exact form of " { $link verify-journal-anchored } ": the journal must end exactly at the anchor, so a forged entry appended with a correctly recomputed hash fails instead of sitting in the unanchored interval. Use when the journal is not expected to have grown since the anchor was recorded (a milestone check); for a journal still being written, the unanchored interval is normal and " { $link verify-journal-anchored } " is the right form." } ;
 
 HELP: journal-state-at
 { $values { "entries" "a sequence of entry assocs" } { "seq" "a sequence number" } { "state" "an assoc" } }

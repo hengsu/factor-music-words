@@ -175,14 +175,37 @@ CONSTANT: replay-marker "JOURNAL-REPLAY-JSON:"
         ] if
     ] if ;
 
-:: verify-entries ( entries -- report )
+! The head of a whole journal: seq 1 chained to genesis.
+! An empty journal satisfies this vacuously.  A fragment cut
+! from the middle of a journal does not, which is why the
+! check is selectable (verify-journal-chain/fragment).
+:: genesis-head? ( entries -- ? )
+    entries empty? [ t ] [
+        entries first dup "seq" field 1 =
+        swap "prev" field journal-genesis-hash = and
+    ] if ;
+
+:: verify-entries ( entries genesis? -- report )
     entries dup empty? [ drop f ] [ first "prev" field ] if
     :> anchor
-    entries anchor f (verify-chain) :> reason :> broken
-    [ "ok" broken not 2array ,
+    entries anchor f (verify-chain) :> chain-reason :> broken
+    entries genesis-head? :> genesis-ok
+    broken [ broken chain-reason ] [
+        genesis? genesis-ok not and [
+            entries first "seq" field
+            "head is not genesis (seq 1, prev genesis expected)"
+        ] [ f f ] if
+    ] if :> reason :> broken-seq
+    entries dup empty? [ drop 0 journal-genesis-hash ]
+    [ last dup "seq" field swap "hash" field ] if
+    :> tail-hash :> tail-seq
+    [ "ok" broken-seq not 2array ,
       "entries" entries length 2array ,
       "anchor" anchor 2array ,
-      "broken-seq" broken 2array ,
+      "genesis-ok" genesis-ok 2array ,
+      "tail-seq" tail-seq 2array ,
+      "tail-hash" tail-hash 2array ,
+      "broken-seq" broken-seq 2array ,
       "reason" reason 2array , ] { } make >hashtable ;
 
 :: actual-definition ( def -- actual )
@@ -303,12 +326,84 @@ PRIVATE>
     utf8 file-lines [ empty? not ] filter [ json> ] map ;
 
 ! Verify hash-chain linkage and recompute every entry hash.
-! The first entry's prev is the anchor and is not checked
-! against genesis, so a truncated head is not detected;
-! gaps, broken links and altered entries are, at the first
-! broken sequence number.
+! The head must be seq 1 chained to genesis, so truncating
+! the head is detected; gaps, broken links and altered
+! entries are too, at the first broken sequence number.
+! The report also carries tail-seq / tail-hash: the pair an
+! external anchor records (see verify-journal-anchored).
+! Recomputing every hash after an alteration still passes
+! this check alone -- the chain is tamper evidence, not
+! cryptography -- so whole journals should also be checked
+! against an anchor kept outside the journal.
 : verify-journal-chain ( path -- report )
-    read-journal verify-entries ;
+    read-journal t verify-entries ;
+
+! Like verify-journal-chain, but for a fragment cut from
+! the middle of a journal: the first entry's prev is taken
+! as the anchor and the head is not checked against
+! genesis, so a truncated head is not detected.  Use only
+! when the file is known to be a fragment.
+: verify-journal-chain/fragment ( path -- report )
+    read-journal f verify-entries ;
+
+! The anchor pair for a journal file as it stands: entry
+! count, tail seq and tail hash.  Recording this outside
+! the journal (a ledger hash chain, a published file) fixes
+! the whole history up to tail-seq, because the tail hash
+! commits to every earlier entry through the prev chain.
+:: journal-anchor ( path -- anchor )
+    path read-journal :> entries
+    entries dup empty? [ drop 0 journal-genesis-hash ]
+    [ last dup "seq" field swap "hash" field ] if
+    :> tail-hash :> tail-seq
+    [ "entries" entries length 2array ,
+      "tail-seq" tail-seq 2array ,
+      "tail-hash" tail-hash 2array , ] { } make >hashtable ;
+
+! Verify a journal against an anchor recorded earlier
+! outside it: the entry at anchor-seq must still carry
+! anchor-tail-hash.  This detects what chain verification
+! alone cannot -- a forged entry appended with a correctly
+! recomputed hash, and any alteration followed by
+! recomputing every later hash -- for the anchored prefix.
+! Entries after anchor-seq are the unanchored interval:
+! reported, not vouched for.  The report is the chain
+! report plus anchor-ok, anchored-through (the seq the
+! anchor vouches for, f when it does not match) and
+! unanchored-entries; ok requires both chain and anchor.
+:: verify-journal-anchored ( path anchor-seq anchor-tail-hash -- report )
+    path read-journal :> entries
+    entries t verify-entries :> report
+    anchor-seq 0 = [
+        anchor-tail-hash journal-genesis-hash =
+    ] [
+        entries [ "seq" field anchor-seq = ] find nip
+        dup [ "hash" field anchor-tail-hash = ] [ drop f ] if
+    ] if :> anchor-ok
+    report "ok" field anchor-ok and report "ok" set-field drop
+    anchor-ok report "anchor-ok" set-field drop
+    anchor-ok [ anchor-seq ] [ f ] if
+    report "anchored-through" set-field drop
+    entries length anchor-ok [ anchor-seq ] [ 0 ] if -
+    report "unanchored-entries" set-field drop
+    report ;
+
+! Exact form: the journal must end exactly at the anchor.
+! A forged entry appended with a correctly recomputed hash
+! passes chain verification and sits in the unanchored
+! interval of verify-journal-anchored; here it fails,
+! because the tail no longer is the anchored tail.  Use
+! when the journal is not expected to have grown since the
+! anchor was recorded (a milestone check); for a journal
+! still being written, the unanchored interval is normal
+! and verify-journal-anchored is the right form.
+:: verify-journal-anchored/exact ( path anchor-seq anchor-tail-hash -- report )
+    path anchor-seq anchor-tail-hash verify-journal-anchored
+    :> report
+    report "ok" field
+    report "unanchored-entries" field 0 = and
+    report "ok" set-field drop
+    report ;
 
 : journal-state-at ( entries seq -- state )
     entries-up-to fold-state ;

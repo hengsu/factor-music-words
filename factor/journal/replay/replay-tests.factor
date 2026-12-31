@@ -157,3 +157,78 @@ crafted-report set-global
 unit-test
 { 1 } [ crafted-report get "replay-errors" report-field
         length ] unit-test
+
+! Head truncation: dropping the first entry is detected by
+! the genesis check, and only by it -- the fragment form
+! still accepts the remainder as a chain.
+"/tmp/factor-journal-replay.jsonl" utf8 file-lines rest
+"\n" join "\n" append
+"/tmp/factor-journal-headless.jsonl" utf8 set-file-contents
+{ f } [ "/tmp/factor-journal-headless.jsonl"
+        verify-journal-chain "ok" report-field ] unit-test
+{ f } [ "/tmp/factor-journal-headless.jsonl"
+        verify-journal-chain "genesis-ok" report-field ]
+      unit-test
+{ t } [ "/tmp/factor-journal-headless.jsonl"
+        verify-journal-chain/fragment "ok" report-field ]
+      unit-test
+{ t } [ chain-report get "genesis-ok" report-field ]
+      unit-test
+{ 5 } [ chain-report get "tail-seq" report-field ] unit-test
+
+! Anchors: the tail pair recorded outside the journal
+! vouches for the prefix up to its seq.  A shorter journal
+! than the anchor, or a different tail hash at the anchor
+! seq, does not match; entries past the anchor are the
+! unanchored interval.  (The replay journal has grown past
+! seq 5 by the rollback entries, so anchor against its
+! first five lines as they stood when chain-report was
+! taken.)
+"/tmp/factor-journal-replay.jsonl" utf8 file-lines 5 head
+"\n" join "\n" append
+"/tmp/factor-journal-anchored.jsonl" utf8 set-file-contents
+{ 5 } [ "/tmp/factor-journal-anchored.jsonl" journal-anchor
+        "tail-seq" report-field ] unit-test
+{ t } [ "/tmp/factor-journal-anchored.jsonl"
+        chain-report get "tail-seq" report-field
+        chain-report get "tail-hash" report-field
+        verify-journal-anchored "ok" report-field ] unit-test
+{ 5 } [ "/tmp/factor-journal-anchored.jsonl"
+        chain-report get "tail-seq" report-field
+        chain-report get "tail-hash" report-field
+        verify-journal-anchored "anchored-through"
+        report-field ] unit-test
+{ 0 } [ "/tmp/factor-journal-anchored.jsonl"
+        chain-report get "tail-seq" report-field
+        chain-report get "tail-hash" report-field
+        verify-journal-anchored "unanchored-entries"
+        report-field ] unit-test
+{ 2 } [ "/tmp/factor-journal-anchored.jsonl" 3
+        "/tmp/factor-journal-anchored.jsonl" read-journal
+        third "hash" report-field
+        verify-journal-anchored "unanchored-entries"
+        report-field ] unit-test
+"/tmp/factor-journal-anchored.jsonl" utf8 file-lines 4 head
+"\n" join "\n" append
+"/tmp/factor-journal-short.jsonl" utf8 set-file-contents
+{ f } [ "/tmp/factor-journal-short.jsonl"
+        chain-report get "tail-seq" report-field
+        chain-report get "tail-hash" report-field
+        verify-journal-anchored "anchor-ok" report-field ]
+      unit-test
+{ f } [ "/tmp/factor-journal-anchored.jsonl" 5
+        "0000000000000000" verify-journal-anchored
+        "ok" report-field ] unit-test
+{ f } [ "/tmp/factor-journal-anchored.jsonl" 5
+        "0000000000000000" verify-journal-anchored
+        "anchored-through" report-field ] unit-test
+{ t } [ "/tmp/factor-journal-anchored.jsonl"
+        chain-report get "tail-seq" report-field
+        chain-report get "tail-hash" report-field
+        verify-journal-anchored/exact "ok" report-field ]
+      unit-test
+{ f } [ "/tmp/factor-journal-replay.jsonl"
+        chain-report get "tail-seq" report-field
+        chain-report get "tail-hash" report-field
+        verify-journal-anchored/exact "ok" report-field ]
+      unit-test

@@ -389,6 +389,13 @@ PRIVATE>
 : journal-hash-string ( string -- hex )
     fnv1a "%016x" sprintf ;
 
+! The prev value of a journal's first entry.  Chain
+! verification (factor.journal.replay) checks the head
+! against it, so truncating the head is detected unless the
+! whole chain is renumbered and recomputed -- which only an
+! anchor kept outside the journal catches.
+: journal-genesis-hash ( -- hash ) genesis-hash ;
+
 ! Recompute an entry's chain hash from its recorded fields.
 ! factor.journal.replay uses this to verify chain integrity:
 ! an entry whose stored hash differs was altered after writing
