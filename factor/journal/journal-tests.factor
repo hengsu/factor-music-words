@@ -447,3 +447,57 @@ note-journal get journal-stop
        unit-test
 { 0 } [ note-journal get errors>> length ] unit-test
 { 0 } [ active-journals length ] unit-test
+
+! Hash-version 2 (2027-01-01 self-check samples 07/08): the
+! source body, stack effect and suppressed flag are inside
+! the hashed canonical form, so rewriting any of them while
+! keeping source-hash and the stored hash no longer
+! recomputes.  Entries without hash-version still recompute
+! under version 1 (no migration for old journals).
+:: v2-test-entry ( -- entry )
+    { { "vocab" "factor.journal.demo" } { "name" "v2-demo" }
+      { "kind" "word" } { "forgotten" f }
+      { "effect" "( -- n )" } { "source" ": v2-demo ( -- n ) 1 ;" }
+      { "source-hash" "0123456789abcdef" }
+      { "route" "file" } { "quality" "slice" }
+      { "provenance" "test" } { "provenance-quality" "explicit" } }
+    >hashtable 1array :> defs
+    { { "seq" 1 } { "time" "2027-01-01T00:00:00+09:00" }
+      { "prev" "0000000000000000" } { "hash-version" 2 }
+      { "provenance" "test" } { "provenance-quality" "explicit" }
+      { "suppressed" f } { "definitions" defs } { "summary" { } } }
+    >hashtable dup dup journal-entry-hash "hash" rot set-at ;
+
+:: tampered-def-field ( entry field value -- entry )
+    entry clone :> copy
+    "definitions" copy at first clone :> def
+    value field def set-at
+    def 1array "definitions" copy set-at
+    copy ;
+
+{ t } [ v2-test-entry dup journal-entry-hash
+        swap "hash" swap at = ] unit-test
+{ f } [ v2-test-entry dup "source" ": v2-demo ( -- n ) 9999 ;"
+        tampered-def-field journal-entry-hash
+        swap "hash" swap at = ] unit-test
+{ f } [ v2-test-entry dup "effect" "( -- m )"
+        tampered-def-field journal-entry-hash
+        swap "hash" swap at = ] unit-test
+:: tampered-entry-field ( entry field value -- entry )
+    entry clone :> copy
+    value field copy set-at
+    copy ;
+
+{ f } [ v2-test-entry "suppressed" t tampered-entry-field
+        dup journal-entry-hash swap "hash" swap at = ] unit-test
+{ f } [ v2-test-entry "hash-version" f tampered-entry-field
+        dup journal-entry-hash swap "hash" swap at = ] unit-test
+
+! A version 1 entry (no hash-version) still verifies under
+! the old canonical form.
+:: v1-test-entry ( -- entry )
+    v2-test-entry clone dup "hash-version" swap delete-at
+    dup dup journal-entry-hash "hash" rot set-at ;
+
+{ t } [ v1-test-entry dup journal-entry-hash
+        swap "hash" swap at = ] unit-test

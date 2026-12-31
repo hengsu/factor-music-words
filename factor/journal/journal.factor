@@ -217,10 +217,14 @@ CONSTANT: genesis-hash "0000000000000000"
     [ counts inc-at ] each
     counts >alist [ first2 2array ] map ;
 
-! The note is part of the hashed canonical form only when
+! Canonical form, version 1 (entries without a hash-version
+! field): seq, time, prev, provenance and quality, each
+! definition's vocab/name/provenance/source-hash, the summary,
+! and the note when present.  The note is included only when
 ! present, so entries written before note entries existed
-! still recompute to their recorded hash.
-:: canonical ( seq time prev provenance quality defs summary note -- string )
+! still recompute to their recorded hash.  Kept so journals
+! written before version 2 verify unchanged; no migration.
+:: canonical-v1 ( seq time prev provenance quality defs summary note -- string )
     seq number>string time prev provenance 4array
     quality 1array append
     defs [ { [ "vocab" of ] [ "name" of ] [ "provenance" of ]
@@ -229,6 +233,31 @@ CONSTANT: genesis-hash "0000000000000000"
         map ";" join
     summary >json 2array append
     note [ note >json suffix ] when
+    "|" join ;
+
+! Definition fields covered by canonical form version 2, in
+! order.  Source body and stack effect are included (version 1
+! covered only source-hash, so rewriting the body or effect
+! while keeping source-hash went undetected -- self-check
+! 2027-01-01, sample 07).
+CONSTANT: definition-hash-fields
+    { "vocab" "name" "kind" "forgotten" "effect" "source"
+      "source-hash" "route" "quality" "provenance"
+      "provenance-quality" }
+
+:: definition-canonical ( def -- string )
+    definition-hash-fields [ def swap of ] map >json ;
+
+! Canonical form, version 2 (hash-version 2 entries): like
+! version 1, plus the suppressed flag (flipping it was
+! undetected under version 1 -- sample 08) and every
+! definition field above, JSON-encoded so field boundaries
+! cannot be forged by separator characters in source text.
+:: canonical-v2 ( seq time prev provenance quality suppressed defs summary note -- string )
+    "v2" seq number>string time prev 4array
+    provenance quality suppressed >json 3array append
+    defs [ definition-canonical ] map >json
+    summary >json note >json 3array append
     "|" join ;
 
 :: record-error ( journal error -- )
@@ -247,12 +276,13 @@ CONSTANT: genesis-hash "0000000000000000"
     journal seq>> 1 + :> seq
     now timestamp>rfc3339 :> time
     journal prev-hash>> :> prev
-    seq time prev provenance quality defs summary note canonical
-        journal-hash-string :> hash
-    { "seq" "time" "prev" "hash" "provenance"
+    journal effective-suppressed? :> suppressed
+    seq time prev provenance quality suppressed defs summary note
+        canonical-v2 journal-hash-string :> hash
+    { "seq" "time" "prev" "hash" "hash-version" "provenance"
       "provenance-quality" "suppressed" "definitions" "summary" }
-    seq time prev hash 4array
-    provenance quality journal effective-suppressed? 3array
+    seq time prev hash 4array 2 suffix
+    provenance quality suppressed 3array
     defs summary 2array append append zip >hashtable :> entry
     note [ note "note" entry set-at ] when
     entry ;
@@ -363,12 +393,29 @@ PRIVATE>
 ! factor.journal.replay uses this to verify chain integrity:
 ! an entry whose stored hash differs was altered after writing
 ! (or written by a version with a different canonical form).
+! The canonical form is chosen by the entry's hash-version:
+! 2 for current entries, version 1 for entries without the
+! field, so pre-version-2 journals verify as written and need
+! no migration; new entries appended to such a journal are
+! version 2 and chain onto the old tail.  Removing or
+! changing hash-version on a version 2 entry recomputes under
+! the wrong form and mismatches, unless every later hash is
+! also recomputed (the known FNV-1a limit).
 :: journal-entry-hash ( entry -- hash )
-    entry "seq" of entry "time" of entry "prev" of
-    entry "provenance" of entry "provenance-quality" of
-    entry "definitions" of entry "summary" of
-    entry "note" of
-    canonical journal-hash-string ;
+    entry "hash-version" of 2 = [
+        entry "seq" of entry "time" of entry "prev" of
+        entry "provenance" of entry "provenance-quality" of
+        entry "suppressed" of >boolean
+        entry "definitions" of entry "summary" of
+        entry "note" of
+        canonical-v2
+    ] [
+        entry "seq" of entry "time" of entry "prev" of
+        entry "provenance" of entry "provenance-quality" of
+        entry "definitions" of entry "summary" of
+        entry "note" of
+        canonical-v1
+    ] if journal-hash-string ;
 
 : default-journal-prefixes ( -- prefixes )
     { "music" "factor." } ;
