@@ -278,7 +278,7 @@ satb harmony-check harmony-verdict print
 `harmony-check` は書法の点検（平行・直接の完全音程、
 声部交差、導音と七度の解決、純正律のコンマ配置）です。
 定石は様式依存なので、指摘は「誤り」の宣告ではなく
-点検の入口です。
+点検の入口です。逆向きの生成は3.10節です。
 
 ## 3.9 作曲支援
 
@@ -340,7 +340,135 @@ block-chords / walking / stride の6種です。生成物が
 比分布ベクトル（`.ratio-distribution`）。
 各デモが `examples/` にあります。
 
-## 3.10 作曲エディタ
+## 3.10 制約と論理による生成・点検（CLP）
+
+3.8節の和声チェックは「書いた楽譜を点検する」方向でした。
+その逆向き、和音進行から声部進行を生成するのが
+`music.clp-voice` です。土台は有限領域制約ソルバ
+`factor.clp` で、論理プログラミングの試作
+`factor.logic-demo` も対照として置いてあります。
+
+**声部進行生成**（`music.clp-voice`）：
+
+```factor
+USING: music.clp-voice ;
+vl-demo.
+! => E5 F5 E5 F5 D5 E5 / C5 B4 C5 C5 B4 C5 /
+!    G4 G4 G4 A4 G4 G4 / C3 G2 C3 F3 G3 C4
+!    total movement 38 semitones（I V7 I IV V I、ハ長調）
+```
+
+`voice-leading ( progression tendencies no-double -- result/f )`
+が本体です。声部はソプラノ・アルト・テノール・バスの
+4声部固定で、音域も固定です。和音は `{ pcs root-pc }` または
+`{ pcs root-pc bass }`（構成音は根音・三度・五度・七度の順、
+音級は `{ step semi }` で、step は C=0 の音名番号、semi は
+C=0 の半音番号をそれぞれ7・12で割った余り）、傾向音は
+`{ 遷移番号 音級 step差 semi差 }` の列（その和音でその音級を
+鳴らす声部は次でこの差分だけ動く）、重複禁止は音級の列で
+渡します。解けなければ `f` が返ります。結果のスロットは
+`voices>>` `cost>>` `nodes>>` `findings>>` で読めます。
+デモの入力は `vl-demo-progression` が返し、そのまま
+`vl-demo-progression voice-leading` と呼べます。自分の進行は
+同じ形で書きます。上のデモでは所見は純正律のコンマ配置の
+info のみです。
+
+硬い規則は、音域、バス音の指定、根音・三度・七度の必須
+（五度省略は基本形のみ、転回形は完全形）、第1転回で
+バスを重複しない・第2転回の三和音でバスを重複する、
+重複禁止、声部交差・重なり禁止、上声部の間隔は八度以内、
+平行五度・八度禁止（綴り考慮）、外声部の跳躍による直接
+完全音程禁止、傾向音解決です。
+
+ここで「最適」は、与えた規則と目的（総移動量）のもとでの
+厳密な最適です。規則と重みを選ぶのは使い手で、生成物は
+点検つきの候補として受け取ってください（1.1節の原則どおり）。
+生成声部は `vl-score` で楽譜モデルにできますが、主音は
+ハ長調固定です（和声チェック用）。射影へ回す前に
+主音を設定し直してください。
+
+**転回と非和声音**：バス音は指数（0根音〜3七度）、
+数字付き低音（`"6"` `"64"` `"65"` `"43"` `"42"`）、
+`f`（ソルバ選択）で指定できます。
+
+```factor
+vl-inversion-demo.   ! I V6 I IV I64 V I、移動量33
+vl-nct-demo.         ! 掛留音＋経過音つき、移動量43
+```
+
+`voice-leading/nct ( progression tendencies no-double ncts -- result/f )`
+は非和声音を1遷移に1つまで入れます。指定は
+`{ 種類 遷移番号 声部番号 }` の列です。
+経過音・刺繍音・逸音は前の和音の後半で、掛留音・遅延音・
+倚音は次の和音の頭で鳴ってその中で解決します（後者は
+上声部のみ）。種類・遷移・声部の各要素に `f` を置くと
+ソルバが選びます（ここでの `f` は「無効」ではなく
+「ソルバ選択」の意味です。バス指定の `f` も同じです）。
+非和声音の音高自体は常にソルバが決めます。入れるかどうか
+自体は指定側の判断です。装飾の出入りにも平行・直接完全音程の
+規則がかかります。所見は隠さずそのまま返ります。装飾の
+断面を和音として読む検査側の解釈で所見が出ることが
+あります。
+
+**ソフト制約**：`voice-leading/soft
+( progression tendencies no-double softs -- result/f )` は、
+跳躍への罰則、共通音保持への報酬、外声部の反行への報酬を
+目的関数に入れます。指定は `{ "leap" 重み 閾値 }`
+`{ "common-tone" 重み }` `{ "contrary" 重み }` の列で、
+重みは半音1つ分の移動量を1とする単位です（報酬は
+負の罰則として引かれます）。結果の `cost>>` が目的関数、
+`movement>>` と `penalty>>` が内訳です。硬い規則は硬いままです。デモ進行では、反行
+報酬5で移動量38→42（全遷移が反行）、2半音超の跳躍への
+罰則10で移動量46（跳躍が消える）となります。
+
+```factor
+vl-soft-demo.        ! 硬い最適とソフト制約の比較
+```
+
+**解けないときは**：`voice-leading/explain`
+（引数は `voice-leading` と同じ）が、競合する
+制約の部分集合最小の核を日本語で説明します。核のどれか
+1件を外せば解けますが、最小件数の保証はありません。
+核が空のときは、音域・バス音・構成音の範囲自体の矛盾です。
+
+```factor
+vl-unsat-demo.       ! 解けない指定3例の説明
+```
+
+**土台**（`factor.clp`）：CLP(FD) の核の試作です。
+制約は値配列への述語引用で、伝播は一般化アーク整合、
+ラベリングは first-fail、最適化は呼び出し側の下界による
+分枝限定です。`reify` で真理値変数と制約を同値に結び
+（ソフト制約の部品）、`exactly-k` 等の数え上げ、
+`clp-explain` の失敗説明があります。問題を作る語は
+問題を書き換えて返すので、問題は分岐の起点になる
+不変の値ではありません。広い制約・大きい領域では
+支持探索が組合せ列挙になり高くつきます。詳細は
+HELP と ARTICLE が正本です。
+
+**対照：論理プログラミングの試作**（`factor.logic-demo`）：
+Factor 本体の `extra/logic`（単一化・バックトラッキング）
+を、平行五度・八度の検出と語彙依存の推移閉包に試した
+ものです。デモでありライブラリではありません。事実ベースは
+大域で、読み込むと置き換わります。
+
+```factor
+USING: factor.logic-demo ;
+{ { "soprano" 0 67 } { "alto" 0 64 }
+  { "tenor" 0 60 } { "bass" 0 48 }
+  { "soprano" 1 69 } { "alto" 1 65 }
+  { "tenor" 1 62 } { "bass" 1 50 } } load-note-facts
+parallel-fifths .   ! => { { "bass" "soprano" 0 } { "soprano" "tenor" 0 } }
+clean-voices .      ! => { "alto" }（平行五度・八度に加わっていない声部）
+```
+
+MIDI番号の音程類だけで見るので綴りは区別しません
+（和声チェックとの違い）。タブリングがないため、循環する
+依存事実では `dependents-of` が停止しません。分担は、
+論理は関係の問い合わせ、CLP は領域・伝播・探索による
+生成、です。
+
+## 3.11 作曲エディタ
 
 `composition-editor/` に、ブラウザで使う作曲エディタが
 あります。Muse（このシステムの開発に使っている
@@ -355,7 +483,7 @@ standalone版（2.4節）があり、外部の読者はstandalone版を
 近似で、本体の判定が正です。standalone版の起動は
 2.4節を見てください。
 
-## 3.11 Markdown埋め込み
+## 3.12 Markdown埋め込み
 
 Markdownの中に `factor-music` ブロックを書くと、
 楽譜画像・ABC・DSL・音声・分析表つきの自己完結HTMLに
@@ -378,7 +506,7 @@ python3 tools/factor-music-md.py note.md -o note.html
 実例は `examples/composition-notebook.md` と
 `examples/night-piece-notebook.md` です。
 
-## 3.12 録音からの採譜（Basic Pitch試作）
+## 3.13 録音からの採譜（Basic Pitch試作）
 
 `tools/basic-pitch-transcribe.py` は、Spotify Basic Pitch の
 ONNXモデルを直接動かす試作です。WAVを渡すと音符イベントを
@@ -396,7 +524,7 @@ python3 tools/basic-pitch-transcribe.py humming.wav --factor-events
 未検証です。綴りと純正律比の判断は、取り込んだ後に
 Factor側で行います。
 
-## 3.13 実例の読み方
+## 3.14 実例の読み方
 
 `examples/` の読み順の目安です。
 
@@ -406,6 +534,8 @@ Factor側で行います。
 4. `turkish-march` 系・`bach-invention1-notation.factor`：
    実曲の記譜と検証
 5. `*.md` ノート群：生成してHTMLで読む作曲ノート形式
+6. `vl-demo.` 等のデモ語（`music.clp-voice`、3.10節）：
+   声部進行生成・転回・非和声音・ソフト制約・失敗説明
 
 設計の理由を知りたいときは `NOTATION-DESIGN.md`、
 射影の損失は `CORRESPONDENCE.md`、調律の実測は

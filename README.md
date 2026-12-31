@@ -42,6 +42,7 @@ triadic / fifth-chain / septimal / meantone / equal（12平均律）の5種で�
 - 投影: LilyPond組版、MusicXML入出力（.mxl含む）、MIDI（純正律ピッチベンドと演奏層）、ABC、Factorプログラム再生成
 - 打楽器: ドラムキット＋管弦楽打楽器の楽器表、DrumStaff組版、MusicXML unpitched、MIDI 10ch（GM）
 - 作曲支援: 動機展開候補、和声・純正律チェック、ローマ数字分析、伴奏・テクスチャ生成、形式の骨格生成
+- 声部進行の生成: 和音進行から移動最小の4声部進行を制約ソルバで生成（`music.clp-voice`）。転回・非和声音・ソフト制約（跳躍の罰則、共通音・反行の報酬）に対応し、解けない場合は競合する制約の組を説明します。生成結果は和声チェックで検証します
 - Markdown埋め込み: DSLブロックから楽譜画像・音声・分析表つきHTMLを生成（FluidSynth任意）
 - 作曲エディタ: [composition-editor/](composition-editor/)（Space版と、Muse外で動くstandalone版）
 
@@ -50,7 +51,7 @@ triadic / fifth-chain / septimal / meantone / equal（12平均律）の5種で�
 Factor 0.102 が必要です（0.100でも動作確認済み）。リポジトリ直下が語彙ルートです。
 
 ```sh
-./run-tests.sh        # 全テスト（1356件）と同期・生成物チェック
+./run-tests.sh        # 全テスト（1901件）と同期・生成物チェック
 ```
 
 作曲エディタを Muse の外で動かす場合:
@@ -77,6 +78,7 @@ bun install && bun run build && bun run start   # http://localhost:3000
   積む前に隔離検証するゲート（`factor.journal.gate`）と、語の現行定義・参照元・
   直近変更・検証状態を1画面に出す `word-status.`（`factor.journal.status`）を含む。既知の限界は
   [factor/journal/TODO.md](factor/journal/TODO.md)（残る限界は同ファイルに記録）
+- 制約論理（[factor/clp/](factor/clp/)、[factor/logic-demo/](factor/logic-demo/)）: 有限領域制約ソルバ `factor.clp`（一般化アーク整合による伝播、reification によるソフト制約、解けない理由の説明）と、Factor の `extra/logic` で平行五度・八度の検出と語彙依存の推移閉包を規則として書いた試作 `factor.logic-demo`（タブリングがないため循環依存では停止しません）
 - 調律分析: [TUNING-ANALYSIS.md](TUNING-ANALYSIS.md)
 
 ## 制限

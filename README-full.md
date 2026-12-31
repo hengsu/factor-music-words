@@ -21,18 +21,23 @@ they are hit:
    phrase/event models, fixed-form formatters, automatic
    factorization, input layers for MIDI, MusicXML, ABC and
    SCORE/PMX, and a notation DSL (`music.notation`) that authors
-   scores and projects them to LilyPond text and sounding events.
+   scores and projects them to LilyPond text and sounding events,
+   plus constraint-based voice-leading generation
+   (`music.clp-voice` over a finite-domain solver, `factor.clp`).
    The Turkish March example's 1,614 events match the source score
    exactly; the notation demos compile to PDF with LilyPond 2.24.
 2. **Lean bridge** (`factor/lean`, on `main`): translates a subset
    of Factor words to Lean 4 and verifies them — type checking (L0),
    stated laws proved when `#print axioms` shows no `sorryAx` (L1:
-   5 of the 6 music laws; the `totalDur`/`up` invariance law is
-   reported unproved), and differential tests against the Factor
-   originals (L2). Out of scope by design: recursion, generic
-   words/methods, IO, FFI and continuations; a rest's pitch `f`
-   cannot be typed in the `Note` model, so the rest family is
-   excluded from the Lean-checked subset.
+   all 6 music laws proved, including the `totalDur`/`up`
+   invariance law via an attached tactic), and differential tests
+   against the Factor originals (L2). A rest's pitch `f` is typed
+   as `pitch : Option Rat` (`none` for a rest) since 2026-12-24,
+   so `music.forms` verifies as a whole with its `music`
+   dependency: 21 laws proved, none unproved, 22 differential
+   cases passed. Out of scope by design: generic words/methods,
+   IO, FFI and continuations (structural recursion over lists and
+   naturals is supported).
 3. **JavaScript experiment** (branch `factor-js`): a dependency-free
    interpreter for a Factor subset (exact BigInt rationals, `::`
    locals) that loads the real `.factor` sources in the browser.
@@ -91,6 +96,7 @@ music/notation/form-plan/   form skeletons, hypermeter, phrase expansion (IN: mu
 music/notation/roman/       Roman-numeral analysis (IN: music.notation.roman)
 music/notation/schema/      galant schemata (IN: music.notation.schema)
 music/notation/modulation/  enharmonic modulation cost (IN: music.notation.modulation)
+music/clp-voice/             CLP voice-leading generation (IN: music.clp-voice)
 TUNING-ANALYSIS.md       tuning tables and comma analysis of the four pieces
 NOTATION-DESIGN.md       design notes for the notation DSL
 CORRESPONDENCE.md        projection correspondence/loss table (generated)
@@ -103,6 +109,8 @@ factor/lean/lean-docs.factor    help documentation for the translator
 LEAN-BRIDGE-DESIGN.md       design notes for the Lean translator/verifier
 factor/journal/             definition journal, continuous verification, replay, gate, status
 factor/journal/TODO.md      journal known limits and their disposition
+factor/clp/                  finite-domain constraint solver, CLP(FD) core (IN: factor.clp)
+factor/logic-demo/           extra/logic prototype: parallels, vocab dependents (IN: factor.logic-demo)
 docs/proof-companion/       book: Factor mechanical proof companion (Japanese)
 docs/intro-book/            book: Factor introductory book (Japanese)
 examples/demo.factor        a minimal end-to-end demo (phrase model)
@@ -162,7 +170,9 @@ js/README.md                (branch factor-js) plan and status of the JS experim
 
 ## The phrase model (`music` vocabulary)
 
-A note is `{ pitch-ratio duration-in-beats }`, both exact rationals.
+A note is `{ pitch-ratio duration-in-beats }`: the duration is an
+exact rational, and the pitch is an exact rational ratio — or `f`
+for a rest (see `music.forms` below).
 Pitches are frequency ratios (just intonation), so no 12-tone grid is
 assumed: `1` is the tonic, `9/8` a whole tone, `5/4` a just major third,
 `3/2` a perfect fifth, `2` an octave. A phrase is an array of notes.
@@ -1489,12 +1499,13 @@ set) exactly. Stage 3 adds layer L1 property verification:
 tactic palette (`rfl`, `decide`, `simp` over the generated
 definitions, plus Rat zero lemmas) or a spec-supplied tactic, and
 counts a law as proved only when its `#print axioms` line shows no
-`sorryAx`. On the music vocabulary the palette proves
+`sorryAx`. At that stage, on the music vocabulary the palette proved
 `retro (retro p) = p` and the two unit laws unaided; the singleton
 and append laws for `totalDur` need spec-supplied tactics; the
-`totalDur`/`up` invariance law is reported unproved — the honest
-limit of the palette, with the generated file kept as a skeleton
-for manual proofs. Stage 4 adds layer L2 differential testing:
+`totalDur`/`up` invariance law was reported unproved — the honest
+limit of the palette at the time, with the generated file kept as a
+skeleton for manual proofs (an attached induction tactic later
+proved it; all 6 music laws now prove). Stage 4 adds layer L2 differential testing:
 `diff-test-file` runs each case through the Factor original and
 the generated Lean definition and compares canonical renderings
 (rationals as n/d, a two-number array as a note, with a "shape"
@@ -1506,11 +1517,12 @@ print. Stage 5 extends the subset to `music.forms` and
 literals, `replicate`/`concat`/`<iota>`/`<array>`/`member?`/
 `suffix`/`index`/`not`, `call` on a function-typed local, the
 typed `call( a -- b )` annotation, and parsing of bodies that use
-a vocabulary's private words. 11 of the 14 forms words translate
-(`rest-note?` is out because a rest's pitch is `f`, which the
-`Note` model cannot type; `rondo` is recursion and is reported
-as such; `ostinato` needs a rational ceiling, absent from core
-Lean), and the Lean-checked subsets pass differential tests:
+a vocabulary's private words. At that stage 11 of the 14 forms
+words translated (`rest-note?` was out because a rest's pitch is
+`f`, which the then-current `Note` model could not type; `rondo`
+was recursion and was reported as such; `ostinato` needed a
+rational ceiling, absent from core Lean), and the Lean-checked
+subsets passed differential tests:
 6 forms cases (`rep`, `ternary`, `binary`, `variations`,
 `steps`) and 2 optimize cases (`expand-phrase`, `(distinct)`)
 all agree. With Stage 5, the roadmap in `LEAN-BRIDGE-DESIGN.md`
@@ -1570,6 +1582,54 @@ and a proposal gate:
 Known limits are kept in `factor/journal/TODO.md` (the parser
 connection for source slicing and the tuple-ised journal with
 write lock are done; remaining limits are recorded there).
+
+
+## Constraint logic and voice-leading generation
+
+Added 2026-12-31, after evaluating SWI-Prolog: the mechanisms
+were borrowed, the system was not installed.
+
+- `factor.clp` is a CLP(FD) core prototype: constraints are
+  quotations over value arrays, propagation is generalized arc
+  consistency, labeling is first-fail, and optimization is
+  branch-and-bound over a caller-supplied lower bound
+  (`clp-optimize`, `clp-optimize/domains`). Reification
+  (`reify`, `bool-and`/`bool-or`, `exactly-k` and friends)
+  ties a boolean variable to a constraint holding, which is
+  what soft constraints are built from. `clp-explain` explains
+  unsatisfiability with a deletion-based subset-minimal core
+  (removing any one core constraint makes it satisfiable;
+  smallest cardinality is not guaranteed, and domain-only
+  conflicts give an empty core). Builders mutate the problem.
+  Wide constraints over large domains pay for support search
+  by combination enumeration; this is a core, not clpfd.
+- `music.clp-voice` is its first consumer and the inverse of
+  `music.notation.harmony`: from a chord progression it
+  generates movement-minimal four-voice leading under the same
+  conventions and verifies the result with `harmony-check`
+  (`voice-leading`, demos `vl-demo.` and friends). Inversions
+  (figured bass or solver-chosen bass), non-chord tones
+  (`voice-leading/nct`: passing, neighbour, escape,
+  suspension, retardation, appoggiatura), soft constraints
+  (`voice-leading/soft`: leap penalties, common-tone and
+  contrary-motion rewards, hard rules staying hard) and
+  Japanese failure explanation (`voice-leading/explain`,
+  `vl-explanation.`) are included. Optimality is exact with
+  respect to the stated rules and objective; choosing the
+  rules and weights remains the user's. `vl-score` bridges to
+  the notation model with the tonic fixed at C.
+- `factor.logic-demo` tries Factor's own `extra/logic`
+  (unification and backtracking) on parallel fifths/octaves
+  over note facts and transitive vocabulary dependents over
+  dependency facts. It is a demo, not a library: the fact base
+  is global and replaced on load, there is no tabling or
+  indexing, and cyclic dependency facts do not terminate.
+  The division of labour: logic for relation queries, CLP for
+  generation with domains, propagation and search.
+
+The user manual (Japanese, `docs/manual/`) covers these in
+section 3.10. The whole suite is 1,901 tests (CI run #57
+green, commit f200f01).
 
 
 ## The event model (Turkish March example)
@@ -1635,6 +1695,9 @@ USING: tools.test vocabs.loader ;
 "factor.journal.replay" test
 "factor.journal.gate" test
 "factor.journal.status" test
+"factor.logic-demo" test
+"factor.clp" test
+"music.clp-voice" test
 
 # examples are standalone scripts
 factor examples/demo.factor

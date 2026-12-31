@@ -14,6 +14,10 @@ music/notation/<機能>/<機能>-docs.factor   HELP:
 music/notation/<機能>/<機能>-tests.factor  テスト
 ```
 
+例外として、記譜の外の語彙は `factor/<機能>/`
+（`factor.clp`、`factor.logic-demo`）や `music/clp-voice/`
+（`music.clp-voice`）に置きます。3ファイル構成は同じです。
+
 依存は一方向です。model ← tuning ← pitches ← notation、
 射影は model に依存します。循環させないでください。
 
@@ -106,6 +110,9 @@ python3 tools/sync-space-data.py --check  # ずれの検出のみ
 | 音が平均律とずれる | 仕様です。調律表の比で鳴っています。平均律で鳴らすなら equal 表 |
 | MusicXMLで比が消える | 仕様です。対応表（CORRESPONDENCE.md）参照 |
 | 打楽器と有音高が崩れる | 同じ譜表に混在。譜表を分ける |
+| `voice-leading` が `f` を返す | 解なし。`voice-leading/explain` で競合する制約を見る（3.10節） |
+| 説明の核が空 | 領域自体の矛盾（音域・バス音・構成音）。指定を見直す |
+| `dependents-of` が終わらない | 依存事実の循環。`factor.logic-demo` はタブリングなし（3.10節） |
 
 それでも分からないときは、`examples/` の近いデモを
 実行して、出力を変えながら確かめるのが近道です。

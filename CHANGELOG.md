@@ -4,6 +4,28 @@ All notable changes to Factor Music Words are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Constraint logic prototype (`factor.logic-demo`): Factor's
+  `extra/logic` tried on parallel fifths/octaves plus clean
+  voices over note facts, and transitive vocabulary dependents
+  over dependency facts. A demo, not a library: no tabling, so
+  cyclic dependency facts do not terminate.
+- Finite-domain constraint solver (`factor.clp`): a CLP(FD) core
+  with generalized arc consistency propagation, first-fail
+  labeling, branch-and-bound optimization over a caller-supplied
+  lower bound, reification for soft constraints, and
+  deletion-based failure explanation (subset-minimal core).
+- Voice-leading generation (`music.clp-voice`): the inverse of
+  `music.notation.harmony` -- movement-minimal four-voice
+  leading from a chord progression under the same conventions,
+  verified with `harmony-check`; inversions, non-chord tones,
+  soft constraints and failure explanation included.
+- Test suite grows to 1901 tests (CI run #57 green, commit
+  f200f01).
+
 ## [0.1.0] - 2026-12-16
 
 First tagged release. It fixes, as one version, the state reached on
