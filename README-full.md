@@ -111,6 +111,9 @@ factor/journal/             definition journal, continuous verification, replay,
 factor/journal/TODO.md      journal known limits and their disposition
 factor/clp/                  finite-domain constraint solver, CLP(FD) core (IN: factor.clp)
 factor/logic-demo/           extra/logic prototype: parallels, vocab dependents (IN: factor.logic-demo)
+factor/caps/                 needs/fails annotations and checker (IN: factor.caps)
+factor/caps/leaves/          standard-library leaf annotations (IN: factor.caps.leaves)
+factor/caps/project/         generated declarations for all main vocabularies (IN: factor.caps.project)
 docs/proof-companion/       book: Factor mechanical proof companion (Japanese)
 docs/intro-book/            book: Factor introductory book (Japanese)
 examples/demo.factor        a minimal end-to-end demo (phrase model)
@@ -1631,6 +1634,36 @@ The user manual (Japanese, `docs/manual/`) covers these in
 section 3.10. The whole suite is 1,901 tests (CI run #57
 green, commit f200f01).
 
+## Capability and failure annotations (factor.caps)
+
+`factor.caps` (2026-12-31 prototype, leaves and project
+coverage 2027-01-02) declares what a word needs from the
+world and how it can fail, beside its stack effect:
+
+    CAPS: load-score needs file fails not-found io-error ;
+    VOCAB-CAPS: needs mutation ;
+
+The checker walks the call graph (nested quotations
+included, through unannotated intermediates) and reports
+under-declared contracts and ceiling breaches by name.
+`factor.caps.leaves` annotates 38 standard-library leaves
+(io, files, clock, threads, processes, environment,
+randomness, in-place mutation, division/indexing failures);
+no project word calls a network or FFI leaf, so none is
+annotated. `factor.caps.project` holds generated static
+declarations for all 1,847 public words of the 51 main
+vocabularies with a needs ceiling each; six vocabularies
+(music, music.forms, music.notation.microtonal,
+music.notation.percussion, music.notation.pitches,
+music.notation.sounding) have an empty ceiling. The
+declarations are the contract: reaching a new leaf later
+is reported until reviewed and regenerated
+(`factor/caps/project/generate.factor`). Limits: unannotated
+leaves and tuple-setter mutation are invisible, generic
+method targets and dynamic calls are not followed. This is
+a declared-contract checker, not effect inference; its
+soundness is the honesty of the leaf annotations.
+
 
 ## The event model (Turkish March example)
 
@@ -1698,6 +1731,8 @@ USING: tools.test vocabs.loader ;
 "factor.logic-demo" test
 "factor.clp" test
 "music.clp-voice" test
+"factor.caps" test
+"factor.caps.project" test
 
 # examples are standalone scripts
 factor examples/demo.factor

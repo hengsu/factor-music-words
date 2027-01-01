@@ -51,7 +51,7 @@ triadic / fifth-chain / septimal / meantone / equal（12平均律）の5種で�
 Factor 0.102 が必要です（0.100でも動作確認済み）。リポジトリ直下が語彙ルートです。
 
 ```sh
-./run-tests.sh        # 全テスト（1901件）と同期・生成物チェック
+./run-tests.sh        # 全テスト（1936件）と同期・生成物チェック
 ```
 
 作曲エディタを Muse の外で動かす場合:
@@ -78,6 +78,7 @@ bun install && bun run build && bun run start   # http://localhost:3000
   積む前に隔離検証するゲート（`factor.journal.gate`）と、語の現行定義・参照元・
   直近変更・検証状態を1画面に出す `word-status.`（`factor.journal.status`）を含む。既知の限界は
   [factor/journal/TODO.md](factor/journal/TODO.md)（残る限界は同ファイルに記録）
+- 能力と失敗の注釈（[factor/caps/](factor/caps/)）: `CAPS:` 宣言で語が世界から必要とするものと失敗の仕方をスタック効果の隣に書き、呼び出しグラフ越しに検査します。標準ライブラリの葉38件と主要51語彙の公開語1847語に宣言と天井があり、`music` など6語彙は天井が空です。未注釈の葉とセッター経由の破壊的変更は見えません
 - 制約論理（[factor/clp/](factor/clp/)、[factor/logic-demo/](factor/logic-demo/)）: 有限領域制約ソルバ `factor.clp`（一般化アーク整合による伝播、reification によるソフト制約、解けない理由の説明）と、Factor の `extra/logic` で平行五度・八度の検出と語彙依存の推移閉包を規則として書いた試作 `factor.logic-demo`（タブリングがないため循環依存では停止しません）
 - 調律分析: [TUNING-ANALYSIS.md](TUNING-ANALYSIS.md)
 

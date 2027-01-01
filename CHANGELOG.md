@@ -23,6 +23,15 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   leading from a chord progression under the same conventions,
   verified with `harmony-check`; inversions, non-chord tones,
   soft constraints and failure explanation included.
+- Capability/failure annotations (`factor.caps`): `CAPS:`
+  declarations beside the stack effect, checked through the
+  call graph against per-vocabulary ceilings. Standard-library
+  leaves are annotated in `factor.caps.leaves` (38 leaves);
+  generated declarations cover all 1,847 public words of the
+  51 main vocabularies in `factor.caps.project`, six of them
+  with an empty ceiling. Unannotated leaves and setter
+  mutation remain invisible: a declared-contract checker, not
+  effect inference.
 - Test suite grows to 1901 tests (CI run #57 green, commit
   f200f01).
 

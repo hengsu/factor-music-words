@@ -123,7 +123,8 @@ equal は各度数 2^(k/12) を分母2000以下の最良の有理近似で
   `.metrical` `.reharmonize` `.orchestrate` `.ratio-distribution`
 - 制約と論理（`music.notation.*` の外）：`music.clp-voice`
   （声部進行生成）、`factor.clp`（有限領域制約ソルバ）、
-  `factor.logic-demo`（`extra/logic` の試作）（3.10節）
+  `factor.logic-demo`（`extra/logic` の試作）、
+  `factor.caps`（needs/fails 注釈と検査）（3.10節）
 
 音高語と打楽器語は、短い名前が他と衝突しやすいので、
 使う側で明示的に `USING:` します。
