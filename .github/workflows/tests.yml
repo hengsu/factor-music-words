@@ -25,11 +25,11 @@ jobs:
     # deliberate, separately verified step.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Cache Factor ${{ env.FACTOR_VERSION }}
         id: cache-factor
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/factor
           key: factor-${{ env.FACTOR_VERSION }}-linux-x86-64
@@ -45,7 +45,7 @@ jobs:
 
       - name: Cache Lean ${{ env.LEAN_VERSION }}
         id: cache-lean
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.elan
           key: lean-${{ env.LEAN_VERSION }}-linux-x86-64
