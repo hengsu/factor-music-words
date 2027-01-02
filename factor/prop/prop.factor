@@ -153,7 +153,7 @@ PRIVATE>
 PRIVATE>
 
 ! --- the Lean laws, as random properties ---
-! music: 6 laws.  music.forms: 15 laws.  The names
+! music: 7 laws.  music.forms: 15 laws.  The names
 ! are the LAWS: names in music.factor and
 ! forms.factor, so a failure here names the theorem
 ! whose Factor-side reading broke.
@@ -165,6 +165,10 @@ PRIVATE>
       { "law_transposeNote_one"
         [ gen-note 1array ]
         [ first dup 1 transpose-note = ] }
+      { "law_freqOf_rest"
+        [ gen-dur gen-ratio 2array ]
+        [ first2 [| d b | d rest-note b freq-of f = ]
+          call ] }
       { "law_stretchNote_one"
         [ gen-note 1array ]
         [ first dup 1 stretch-note = ] }
@@ -245,9 +249,10 @@ PRIVATE>
 : extra-properties ( -- properties )
     {
       { "freqs_values"
-        [ gen-sounding-phrase gen-ratio 2array ]
+        [ gen-phrase gen-ratio 2array ]
         [ first2 [| p b | p b freqs
-            p [ pitch b * >float ] map = ] call ] }
+            p [ pitch dup [ b * >float ] when ] map
+            = ] call ] }
       { "canon_voice_totals"
         [ gen-phrase gen-dur gen-ratio gen-nat 4array ]
         [ first4 [| p d i n | p d i n canon

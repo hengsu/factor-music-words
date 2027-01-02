@@ -1668,15 +1668,17 @@ soundness is the honesty of the leaf annotations.
 
 ## Property and mutation testing (factor.prop)
 
-`factor.prop` (2027-01-02 prototype) runs the 21 Lean
-bridge laws of music (6) and music.forms (15) as seeded
+`factor.prop` (2027-01-02 prototype) runs the 22 Lean
+bridge laws of music (7) and music.forms (15) as seeded
 random properties against the real Factor words, with
 rest-bearing generated phrases and greedy shrinking of
 counterexamples. On its first run six laws failed
 whenever a phrase contained a rest: transpose-note
 multiplied f by the ratio and raised, while the Lean
 model (pitch as Option Rat) defines a rest transposing
-to itself; transpose-note now matches the model.
+to itself; transpose-note now matches the model; freq-of likewise
+returns f on a rest (law_freqOf_rest), and freqs maps
+rests to f.
 `factor.prop.mutate` applies 39 single-token mutants
 (operator swaps, constant changes, dropped words) to
 shadow copies of music.factor and forms.factor and runs

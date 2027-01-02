@@ -19,7 +19,7 @@ HELP: check-property
 
 HELP: law-properties
 { $values { "properties" "an array of { name gen prop }" } }
-{ $description "The 21 Lean bridge laws of music (6) and music.forms (15), restated as random properties against the real Factor words, under their LAWS: names. On 2027-01-02 six of them failed whenever a generated phrase contained a rest: transpose-note multiplied f by the ratio and raised, while the Lean model (pitch as Option Rat) defines a rest transposing to itself. transpose-note now matches the model." } ;
+{ $description "The 22 Lean bridge laws of music (7) and music.forms (15), restated as random properties against the real Factor words, under their LAWS: names. On 2027-01-02 six of them failed whenever a generated phrase contained a rest: transpose-note multiplied f by the ratio and raised, while the Lean model (pitch as Option Rat) defines a rest transposing to itself. transpose-note now matches the model; freq-of likewise returns f on a rest (law_freqOf_rest, 2027-01-02)." } ;
 
 HELP: extra-properties
 { $values { "properties" "an array of { name gen prop }" } }
@@ -28,7 +28,7 @@ HELP: extra-properties
 HELP: run-properties
 { $values { "trials" "an integer" } { "seed" "an integer" }
   { "reports" "an array of report assocs" } }
-{ $description "Runs every property in all-properties (25) for the given trials each, under one seed for the whole run." } ;
+{ $description "Runs every property in all-properties (26) for the given trials each, under one seed for the whole run." } ;
 
 HELP: properties.
 { $values { "trials" "an integer" } { "seed" "an integer" } }

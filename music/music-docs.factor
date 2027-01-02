@@ -53,8 +53,8 @@ HELP: retro
 
 HELP: freq-of
 { $values { "note" "a note" } { "base" "the frequency of ratio 1, in Hz" }
-    { "freq" "the note's absolute frequency, in Hz" } }
-{ $description "Converts a note's ratio to an absolute frequency for the given base frequency (for example 440 for A4)." } ;
+    { "freq" "the note's absolute frequency in Hz, or f for a rest" } }
+{ $description "Converts a note's ratio to an absolute frequency for the given base frequency (for example 440 for A4). A rest has no frequency and gives f, matching the Lean model where pitch and freq are Option Rat." } ;
 
 HELP: total-dur
 { $values { "phrase" "a phrase" } { "dur" "the total duration in beats" } }
@@ -64,8 +64,8 @@ HELP: total-dur
 
 HELP: freqs
 { $values { "phrase" "a phrase" } { "base" "the frequency of ratio 1, in Hz" }
-    { "freqs" "an array of absolute frequencies, in Hz" } }
-{ $description "The absolute frequencies of every note in a phrase, for the given base frequency. Ready to feed to a synthesizer." } ;
+    { "freqs" "an array of absolute frequencies in Hz, f where the phrase rests" } }
+{ $description "The absolute frequencies of every note in a phrase, for the given base frequency; rests map to f. Ready to feed to a synthesizer that skips f." } ;
 
 { note pitch dur } related-words
 { seq par } related-words

@@ -6,8 +6,9 @@ math.parser music random sequences ;
 IN: factor.caps.demo
 
 ! Real words from music, annotated from outside:
-! transpose-note is pure; freq-of fails on a rest
-! (pitch is f); freqs inherits that failure.
+! transpose-note is pure; freq-of returns f on a
+! rest (since 2027-01-02) and can still type-error
+! on a malformed note; freqs inherits that.
 CAPS: music:transpose-note needs fails ;
 CAPS: music:freq-of needs fails type-error ;
 CAPS: music:freqs needs fails type-error ;

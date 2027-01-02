@@ -493,14 +493,17 @@ VOCAB-CAPS: needs mutation ;
 
 **性質テストと変異テスト**（`factor.prop` と
 `factor.prop.mutate`）：Lean 橋の法則は翻訳された定義に
-ついての定理です。`factor.prop` は同じ法則21件
-（`music` 6件、`music.forms` 15件）を、種つき決定的生成器で
+ついての定理です。`factor.prop` は同じ法則22件
+（`music` 7件、`music.forms` 15件）を、種つき決定的生成器で
 作った休符入りのフレーズに対して実物の Factor の語で
 回します。失敗したら反例を縮小して（要素の除去、数を
 0と1へ）最小形を報告します。導入初日にこれが本物の
 食い違いを見つけました。休符の移調が Lean 側では
 「休符のまま」なのに、Factor 側では `f` に比を掛けて
 例外になっていたのです（`transpose-note` を修正済み）。
+同じ形の宿題だった `freq-of` も、休符では例外でなく
+`f`（周波数なし）を返すよう揃え、法則
+`law_freqOf_rest` と差分ケースを足しました。
 `factor.prop.mutate` は逆向きで、`music` と
 `music.forms` の定義部へ1トークンの変異（演算子の
 入れ替え、定数の変更、語の脱落など39件）を影のコピーに

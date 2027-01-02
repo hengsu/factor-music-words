@@ -28,7 +28,8 @@ IN: music-combinators
 : augment ( phrase factor -- phrase' ) [ stretch-note ] curry map ;
 : retro ( phrase -- phrase' ) reverse ;
 
-:: freq-of ( note base -- freq ) note pitch base * >float ;
+:: freq-of ( note base -- freq )
+    note pitch dup [ base * >float ] when ;
 
 : total-dur ( phrase -- dur ) 0 [ dur + ] reduce ;
 : freqs ( phrase base -- freqs ) [ freq-of ] curry map ;

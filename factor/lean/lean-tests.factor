@@ -37,7 +37,7 @@ unit-test
 
 ! The whole music vocabulary, translated in file order so that later
 ! words can use the ones already translated.
-[ "def note (ratio : Rat) (dur : Rat) : Note := ⟨ some ratio, dur ⟩\n\ndef pitch (note : Note) : Option Rat := Note.pitch note\n\ndef dur (note : Note) : Rat := Note.dur note\n\ndef transposeNote (note : Note) (ratio : Rat) : Note := ⟨ (match pitch note with | some _ => Option.map (fun x => (x * ratio)) (pitch note) | none => pitch note), dur note ⟩\n\ndef stretchNote (note : Note) (factor : Rat) : Note := ⟨ pitch note, (dur note * factor) ⟩\n\ndef seq (phrase1 : Phrase) (phrase2 : Phrase) : Phrase := (phrase1 ++ phrase2)\n\ndef par (phrase1 : Phrase) (phrase2 : Phrase) : List Phrase := [ phrase1, phrase2 ]\n\ndef up (phrase : Phrase) (ratio : Rat) : Phrase := List.map (fun n => transposeNote n ratio) phrase\n\ndef augment (phrase : Phrase) (factor : Rat) : Phrase := List.map (fun n => stretchNote n factor) phrase\n\ndef retro (phrase : Phrase) : Phrase := List.reverse phrase\n\ndef freqOf (note : Note) (base : Rat) : Option Rat := Option.map (fun x => (x * base)) (pitch note)\n\ndef totalDur (phrase : Phrase) : Rat := List.foldl (fun acc n => (acc + dur n)) 0 phrase\n\ndef freqs (phrase : Phrase) (base : Rat) : List (Option Rat) := List.map (fun n => freqOf n base) phrase" ]
+[ "def note (ratio : Rat) (dur : Rat) : Note := ⟨ some ratio, dur ⟩\n\ndef pitch (note : Note) : Option Rat := Note.pitch note\n\ndef dur (note : Note) : Rat := Note.dur note\n\ndef transposeNote (note : Note) (ratio : Rat) : Note := ⟨ (match pitch note with | some _ => Option.map (fun x => (x * ratio)) (pitch note) | none => pitch note), dur note ⟩\n\ndef stretchNote (note : Note) (factor : Rat) : Note := ⟨ pitch note, (dur note * factor) ⟩\n\ndef seq (phrase1 : Phrase) (phrase2 : Phrase) : Phrase := (phrase1 ++ phrase2)\n\ndef par (phrase1 : Phrase) (phrase2 : Phrase) : List Phrase := [ phrase1, phrase2 ]\n\ndef up (phrase : Phrase) (ratio : Rat) : Phrase := List.map (fun n => transposeNote n ratio) phrase\n\ndef augment (phrase : Phrase) (factor : Rat) : Phrase := List.map (fun n => stretchNote n factor) phrase\n\ndef retro (phrase : Phrase) : Phrase := List.reverse phrase\n\ndef freqOf (note : Note) (base : Rat) : Option Rat := (match pitch note with | some _ => Option.map (fun x => (x * base)) (pitch note) | none => pitch note)\n\ndef totalDur (phrase : Phrase) : Rat := List.foldl (fun acc n => (acc + dur n)) 0 phrase\n\ndef freqs (phrase : Phrase) (base : Rat) : List (Option Rat) := List.map (fun n => freqOf n base) phrase" ]
 [ "music/music.factor" music-types factor-file>lean-defs ]
 unit-test
 
@@ -1529,11 +1529,11 @@ unit-test
   [ { 2 0 { "head-pt-case" } { } } ] if ]
 unit-test
 
-! Music with declarations: all six laws proved
-! (law_totalDur_up carries its induction tactic), 8/8 cases,
+! Music with declarations: all seven laws proved
+! (law_totalDur_up carries its induction tactic), 9/9 cases,
 ! no errors.
-[ { 6 0 8 0 0 } ]
-[ "music" { 6 0 8 0 0 } (guarded-summary-or) ]
+[ { 7 0 9 0 0 } ]
+[ "music" { 7 0 9 0 0 } (guarded-summary-or) ]
 unit-test
 
 ! An out-of-subset word is reported by name, not mistranslated
@@ -1641,8 +1641,8 @@ unit-test
 ! rest-note? on rest/sounding, delay-by zero and total,
 ! transposing a rest, canon length/zero) and 14 cases
 ! (including the canon voices with a leading rest).
-[ { 21 0 22 0 0 } ]
-[ "music.forms" { 21 0 22 0 0 } (guarded-summary-or) ]
+[ { 22 0 23 0 0 } ]
+[ "music.forms" { 22 0 23 0 0 } (guarded-summary-or) ]
 unit-test
 
 ! A type-environment conflict across the closure is

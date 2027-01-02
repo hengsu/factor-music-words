@@ -32,7 +32,12 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   with an empty ceiling. Unannotated leaves and setter
   mutation remain invisible: a declared-contract checker, not
   effect inference.
-- Property testing (`factor.prop`): the 21 Lean laws of
+- freq-of returns f on a rest, matching the Lean Option
+  Rat model (law_freqOf_rest plus a differential case;
+  music 7 proved / 9 cases, music.forms 22 / 23 with
+  dependencies). CI actions bumped to checkout v7 /
+  cache v6 (Node 24), clearing the Node 20 deprecation.
+- Property testing (`factor.prop`): the 22 Lean laws of
   music and music.forms as seeded random properties with
   shrinking. First run found transpose-note raising on
   rests where the Lean model defines rest-transposition
@@ -41,7 +46,7 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   mutants of music/music.forms on shadow copies. First
   run 33 killed, 6 survived; four extra value properties
   killed all 39 (compile 2, unit tests 8, properties 29).
-- Test suite grows to 1953 tests.
+- Test suite grows to 1955 tests.
 
 ## [0.1.0] - 2026-12-16
 

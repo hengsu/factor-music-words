@@ -391,7 +391,8 @@ Factor 側では要素数が
 音高比を掛けて実周波数を求めるワードである。
 
 ```factor
-:: freq-of ( note base -- freq ) note pitch base * >float ;
+:: freq-of ( note base -- freq )
+    note pitch dup [ base * >float ] when ;
 ```
 
 Factor では最後に `>float` で浮動小数点に落とすが、翻訳では

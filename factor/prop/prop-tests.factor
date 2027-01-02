@@ -12,8 +12,8 @@ IN: factor.prop.tests
 [ t ] [ 7 prop-seed! gen-note length 2 = ] unit-test
 
 ! Every law and extra property holds on 200 trials
-! each from seed 42 (25 properties, 5000 inputs).
-[ 25 ] [ all-properties length ] unit-test
+! each from seed 42 (26 properties, 5200 inputs).
+[ 26 ] [ all-properties length ] unit-test
 [ 0 ] [ 200 42 run-properties properties-failures ]
 unit-test
 

@@ -59,7 +59,12 @@ LEAN-TYPES: { { "ratio" "Rat" } { "ratio/f" "Option Rat" }
 : retro ( phrase -- phrase' ) reverse ;
 
 ! --- measuring and rendering helpers ---
-:: freq-of ( note base -- freq ) note pitch base * >float ;
+! A rest has no frequency: freq is f, as in the
+! Lean model (Option Rat, none for a rest).  Same
+! gap factor.prop found in transpose-note
+! (2027-01-02); freqs therefore maps rests to f.
+:: freq-of ( note base -- freq )
+    note pitch dup [ base * >float ] when ;
 
 : total-dur ( phrase -- dur ) 0 [ dur + ] reduce ;
 : freqs ( phrase base -- freqs ) [ freq-of ] curry map ;
@@ -73,6 +78,8 @@ LAWS: {
   H{ { "name" "law_transposeNote_one" }
      { "statement" "∀ (n : Note), transposeNote n 1 = n" }
      { "tactic" "intro n\n  cases n with\n  | mk p d => cases p <;> simp [transposeNote, pitch, dur]" } }
+  H{ { "name" "law_freqOf_rest" }
+     { "statement" "∀ (d b : Rat), freqOf ⟨none, d⟩ b = none" } }
   H{ { "name" "law_stretchNote_one" }
      { "statement" "∀ (n : Note), stretchNote n 1 = n" } }
   H{ { "name" "law_totalDur_singleton" }
@@ -96,6 +103,10 @@ CASES: {
   H{ { "name" "freqsUp" }
      { "lean" "freqs (up [⟨some 1, 1⟩, ⟨some (9/8), 1⟩, ⟨some (5/4), 1⟩, ⟨some 1, 1⟩] (3/2)) 1" }
      { "factor" [ { { 1 1 } { 9/8 1 } { 5/4 1 } { 1 1 } } 3/2 up 1 freqs ] } }
+  H{ { "name" "freqsRest" }
+     { "lean" "freqs [⟨none, 1⟩, ⟨some 1, 1⟩] 1" }
+     { "shape" "list" }
+     { "factor" [ { { f 1 } { 1 1 } } 1 freqs ] } }
   H{ { "name" "retroPitches" }
      { "lean" "(retro [⟨some 1, 1⟩, ⟨some (9/8), 1⟩, ⟨some (5/4), 1⟩, ⟨some 1, 1⟩]).map pitch" }
      { "factor" [ { { 1 1 } { 9/8 1 } { 5/4 1 } { 1 1 } } retro [ pitch ] map ] } }

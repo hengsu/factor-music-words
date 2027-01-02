@@ -51,7 +51,7 @@ triadic / fifth-chain / septimal / meantone / equal（12平均律）の5種で�
 Factor 0.102 が必要です（0.100でも動作確認済み）。リポジトリ直下が語彙ルートです。
 
 ```sh
-./run-tests.sh        # 全テスト（1953件）と同期・生成物チェック
+./run-tests.sh        # 全テスト（1955件）と同期・生成物チェック
 ```
 
 作曲エディタを Muse の外で動かす場合:

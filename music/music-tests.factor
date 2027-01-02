@@ -14,3 +14,7 @@ IN: music.tests
 ! f ratio * raising here, 2027-01-02).
 { { f 2 } } [ { f 2 } 3/2 transpose-note ] unit-test
 { { { f 1 } { 3/2 1 } } } [ { { f 1 } { 1 1 } } 3/2 up ] unit-test
+! A rest has no frequency (f), matching the Lean
+! Option Rat model (2027-01-02).
+{ f } [ { f 1 } 440 freq-of ] unit-test
+{ { f 660.0 } } [ { { f 1 } { 3/2 1 } } 440 freqs ] unit-test
