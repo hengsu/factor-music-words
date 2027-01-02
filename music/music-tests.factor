@@ -10,3 +10,7 @@ IN: music.tests
 { { 660.0 } } [ { { 3/2 1 } } 440 freqs ] unit-test
 { 5/4 } [ 5/4 1 note pitch ] unit-test
 { 2 } [ 5/4 2 note dur ] unit-test
+! A rest transposes to itself (factor.prop found
+! f ratio * raising here, 2027-01-02).
+{ { f 2 } } [ { f 2 } 3/2 transpose-note ] unit-test
+{ { { f 1 } { 3/2 1 } } } [ { { f 1 } { 1 1 } } 3/2 up ] unit-test

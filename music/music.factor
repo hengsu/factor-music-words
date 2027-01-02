@@ -31,8 +31,13 @@ LEAN-TYPES: { { "ratio" "Rat" } { "ratio/f" "Option Rat" }
 : pitch ( note -- ratio/f ) first ;
 : dur ( note -- dur ) second ;
 
+! A rest (pitch f) transposes to itself, as in the
+! Lean model where pitch is Option Rat.  Found by
+! factor.prop (2027-01-02): f ratio * raised, so
+! six laws failed on the Factor side whenever a
+! generated phrase contained a rest.
 :: transpose-note ( note ratio -- note' )
-    note pitch ratio * note dur 2array ;
+    note pitch dup [ ratio * ] when note dur 2array ;
 
 :: stretch-note ( note factor -- note' )
     note pitch note dur factor * 2array ;
@@ -66,7 +71,8 @@ LAWS: {
   H{ { "name" "law_retro_retro" }
      { "statement" "∀ (p : Phrase), retro (retro p) = p" } }
   H{ { "name" "law_transposeNote_one" }
-     { "statement" "∀ (n : Note), transposeNote n 1 = n" } }
+     { "statement" "∀ (n : Note), transposeNote n 1 = n" }
+     { "tactic" "intro n\n  cases n with\n  | mk p d => cases p <;> simp [transposeNote, pitch, dur]" } }
   H{ { "name" "law_stretchNote_one" }
      { "statement" "∀ (n : Note), stretchNote n 1 = n" } }
   H{ { "name" "law_totalDur_singleton" }

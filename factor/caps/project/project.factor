@@ -24,7 +24,8 @@ factor.clp factor.journal factor.journal.ffi
 factor.journal.gate factor.journal.replay
 factor.journal.slice factor.journal.status
 factor.journal.trace factor.journal.verify
-factor.lean factor.lean.decl music music.abc
+factor.lean factor.lean.decl factor.prop
+factor.prop.mutate music music.abc
 music.clp-voice music.forms music.midi
 music.musicxml music.notation
 music.notation.abc
@@ -353,6 +354,34 @@ CAPS: factor.lean.decl:lean-auto-verify needs  fails  ;
 CAPS: factor.lean.decl:lean-declaration-record needs  fails division-by-zero ;
 CAPS: factor.lean.decl:lean-declarations needs  fails  ;
 CAPS: factor.lean.decl:lean-verify-hook needs  fails  ;
+VOCAB-CAPS-FOR: factor.prop needs io mutation ;
+CAPS: factor.prop:all-properties needs  fails division-by-zero ;
+CAPS: factor.prop:check-property needs mutation fails division-by-zero index-error ;
+CAPS: factor.prop:extra-properties needs  fails  ;
+CAPS: factor.prop:gen-dur needs mutation fails division-by-zero index-error ;
+CAPS: factor.prop:gen-episodes needs mutation fails division-by-zero index-error ;
+CAPS: factor.prop:gen-nat needs mutation fails division-by-zero ;
+CAPS: factor.prop:gen-nonempty-phrase needs mutation fails division-by-zero index-error ;
+CAPS: factor.prop:gen-note needs mutation fails division-by-zero index-error ;
+CAPS: factor.prop:gen-phrase needs mutation fails division-by-zero index-error ;
+CAPS: factor.prop:gen-quots needs mutation fails division-by-zero index-error ;
+CAPS: factor.prop:gen-ratio needs mutation fails division-by-zero index-error ;
+CAPS: factor.prop:gen-sounding-note needs mutation fails division-by-zero index-error ;
+CAPS: factor.prop:gen-sounding-phrase needs mutation fails division-by-zero index-error ;
+CAPS: factor.prop:law-properties needs  fails  ;
+CAPS: factor.prop:prop-seed! needs mutation fails division-by-zero ;
+CAPS: factor.prop:properties-failures needs  fails division-by-zero ;
+CAPS: factor.prop:properties. needs io mutation fails division-by-zero index-error io-error ;
+CAPS: factor.prop:rand-below needs mutation fails division-by-zero ;
+CAPS: factor.prop:rand-choice needs mutation fails division-by-zero index-error ;
+CAPS: factor.prop:run-properties needs mutation fails division-by-zero index-error ;
+CAPS: factor.prop:shrink-candidates-of needs mutation fails division-by-zero index-error ;
+VOCAB-CAPS-FOR: factor.prop.mutate needs clock file io mutation process ;
+CAPS: factor.prop.mutate:mutants needs mutation fails division-by-zero index-error ;
+CAPS: factor.prop.mutate:mutate-files needs  fails  ;
+CAPS: factor.prop.mutate:mutation-summary needs mutation fails division-by-zero ;
+CAPS: factor.prop.mutate:mutation. needs clock file io mutation process fails division-by-zero index-error io-error not-found ;
+CAPS: factor.prop.mutate:run-mutation needs clock file io mutation process fails division-by-zero index-error io-error not-found ;
 VOCAB-CAPS-FOR: music needs  ;
 CAPS: music:augment needs  fails division-by-zero index-error ;
 CAPS: music:dur needs  fails index-error ;

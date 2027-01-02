@@ -114,6 +114,8 @@ factor/logic-demo/           extra/logic prototype: parallels, vocab dependents 
 factor/caps/                 needs/fails annotations and checker (IN: factor.caps)
 factor/caps/leaves/          standard-library leaf annotations (IN: factor.caps.leaves)
 factor/caps/project/         generated declarations for all main vocabularies (IN: factor.caps.project)
+factor/prop/                 property testing with shrinking (IN: factor.prop)
+factor/prop/mutate/          mutation testing on shadow copies (IN: factor.prop.mutate)
 docs/proof-companion/       book: Factor mechanical proof companion (Japanese)
 docs/intro-book/            book: Factor introductory book (Japanese)
 examples/demo.factor        a minimal end-to-end demo (phrase model)
@@ -1651,7 +1653,7 @@ under-declared contracts and ceiling breaches by name.
 randomness, in-place mutation, division/indexing failures);
 no project word calls a network or FFI leaf, so none is
 annotated. `factor.caps.project` holds generated static
-declarations for all 1,847 public words of the 51 main
+declarations for all 1,873 public words of the 53 main
 vocabularies with a needs ceiling each; six vocabularies
 (music, music.forms, music.notation.microtonal,
 music.notation.percussion, music.notation.pitches,
@@ -1663,6 +1665,31 @@ leaves and tuple-setter mutation are invisible, generic
 method targets and dynamic calls are not followed. This is
 a declared-contract checker, not effect inference; its
 soundness is the honesty of the leaf annotations.
+
+## Property and mutation testing (factor.prop)
+
+`factor.prop` (2027-01-02 prototype) runs the 21 Lean
+bridge laws of music (6) and music.forms (15) as seeded
+random properties against the real Factor words, with
+rest-bearing generated phrases and greedy shrinking of
+counterexamples. On its first run six laws failed
+whenever a phrase contained a rest: transpose-note
+multiplied f by the ratio and raised, while the Lean
+model (pitch as Option Rat) defines a rest transposing
+to itself; transpose-note now matches the model.
+`factor.prop.mutate` applies 39 single-token mutants
+(operator swaps, constant changes, dropped words) to
+shadow copies of music.factor and forms.factor and runs
+the unit tests plus the properties against each. The
+first run left 6 survivors (freq-of, freqs, the
+transposition ratio, the canon delay, ostinato ceiling:
+the length-only laws could not see wrong values); four
+extra value properties killed all 39 (2 by compile
+error, 8 by unit tests, 29 by properties alone). A full
+mutation run takes about 30 seconds and is not part of
+the unit suite. Limits: two vocabularies, single-token
+mutants, equivalent mutants appear as survivors needing
+reading, and shrinking is schema-free.
 
 
 ## The event model (Turkish March example)

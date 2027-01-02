@@ -27,13 +27,21 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   declarations beside the stack effect, checked through the
   call graph against per-vocabulary ceilings. Standard-library
   leaves are annotated in `factor.caps.leaves` (38 leaves);
-  generated declarations cover all 1,847 public words of the
-  51 main vocabularies in `factor.caps.project`, six of them
+  generated declarations cover all 1,873 public words of the
+  53 main vocabularies in `factor.caps.project`, six of them
   with an empty ceiling. Unannotated leaves and setter
   mutation remain invisible: a declared-contract checker, not
   effect inference.
-- Test suite grows to 1901 tests (CI run #57 green, commit
-  f200f01).
+- Property testing (`factor.prop`): the 21 Lean laws of
+  music and music.forms as seeded random properties with
+  shrinking. First run found transpose-note raising on
+  rests where the Lean model defines rest-transposition
+  as identity; fixed, with regression tests.
+- Mutation testing (`factor.prop.mutate`): 39 single-token
+  mutants of music/music.forms on shadow copies. First
+  run 33 killed, 6 survived; four extra value properties
+  killed all 39 (compile 2, unit tests 8, properties 29).
+- Test suite grows to 1953 tests.
 
 ## [0.1.0] - 2026-12-16
 
