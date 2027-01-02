@@ -16,7 +16,8 @@ music/notation/<機能>/<機能>-tests.factor  テスト
 
 例外として、記譜の外の語彙は `factor/<機能>/`
 （`factor.clp`、`factor.logic-demo`）や `music/clp-voice/`
-（`music.clp-voice`）に置きます。3ファイル構成は同じです。
+（`music.clp-voice`）、`music/clp-orchestra/`
+（`music.clp-orchestra`）に置きます。3ファイル構成は同じです。
 
 依存は一方向です。model ← tuning ← pitches ← notation、
 射影は model に依存します。循環させないでください。

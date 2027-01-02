@@ -435,6 +435,48 @@ vl-soft-demo.        ! 硬い最適とソフト制約の比較
 vl-unsat-demo.       ! 解けない指定3例の説明
 ```
 
+**編成割り当て**（`music.clp-orchestra`）：声部進行生成の
+編成版です。和音進行（形式は声部進行と同じ）と、高音から
+低音への楽器編成を渡すと、各楽器へ構成音を割り当てます。
+
+```factor
+USING: music.clp-orchestra ;
+orch-demo.
+! => flute: G5 G5 G5 A5 / violin-1: E5 F5 E5 F5 /
+!    clarinet: G4 G4 G4 F4 (written: A4 A4 A4 G4) /
+!    violin-2: C4 B3 C4 C4 / viola: G3 G3 G3 F3 /
+!    cello: C3 G2 C3 F3
+!    movement 26、soft penalty -12、objective 14
+!    （I V7 I IV、フルート＋B♭クラリネット＋弦楽四重奏）
+```
+
+`orchestrate ( progression ensemble options -- result/f )`
+が本体です。楽器は音域表の名前（`"flute"` `"clarinet"`
+`"horn"` `"violin"` 等。実用音域は実音で、クラリネット・
+トランペットはB♭、ホルンはF、コントラバスは八度移調）
+か、`{ 名前 下限 上限 [移調 [快適音域]] }` の指定
+（上下限は実音の半音番号、C4=0。移調は記譜音−実音の
+`{ step差 semi差 }`）で書きます。同名の重複は可です。
+結果は `parts>>`（実音）`written>>`（記譜音）`cost>>`
+`movement>>` `penalty>>` `findings>>` で読めます。
+
+硬い規則は、音域内の構成音、最低楽器のバス音、根音・
+三度・七度の充足（五度は省略可）、重複禁止、音級ごとの
+人数上限（バランス、任意）、隣接楽器の交差禁止
+（同音重複は可、切ることもできます）、傾向音解決です。
+ソフト制約は、根音重複への報酬、三度重複・快適音域外・
+八度超の隣接間隔への罰則で、重みは半音移動量の単位、
+既定は3/5/2/2です。解けないときは
+`orchestrate/explain` が競合する制約を説明します
+（`orch-unsat-demo.`）。和声チェックの所見は隠さず返り、
+デモでは重複声部間の平行八度が1件出ます。四声部の
+慣習で読む検査側の所見として判断してください。
+
+限界は探索の重さです。下界は楽器ごとの最安の旋律線で、
+構成音の充足の結び付きを見ないため、音域が広い・進行が
+長いと急に重くなります（デモ編成で6和音にすると
+数万ノード）。各パートの音域は役割の幅に絞ってください。
+
 **土台**（`factor.clp`）：CLP(FD) の核の試作です。
 制約は値配列への述語引用で、伝播は一般化アーク整合、
 ラベリングは first-fail、最適化は呼び出し側の下界による
@@ -481,8 +523,8 @@ VOCAB-CAPS: needs mutation ;
 すべての和を覆うか、語彙の天井を超えていないかを見ます。
 標準ライブラリの葉（入出力・ファイル・時計・プロセス・
 環境・乱数・破壊的変更、除算と添字の失敗）は
-`factor.caps.leaves` に38件注釈してあり、主要53語彙の
-公開語1873語すべてに宣言と天井を
+`factor.caps.leaves` に38件注釈してあり、主要54語彙の
+公開語1884語すべてに宣言と天井を
 `factor.caps.project` に置きました（生成物で、再生成は
 同ディレクトリの `generate.factor`）。`music` や
 `music.forms` など6語彙は天井が空、つまり世界から
@@ -585,8 +627,9 @@ Factor側で行います。
 4. `turkish-march` 系・`bach-invention1-notation.factor`：
    実曲の記譜と検証
 5. `*.md` ノート群：生成してHTMLで読む作曲ノート形式
-6. `vl-demo.` 等のデモ語（`music.clp-voice`、3.10節）：
-   声部進行生成・転回・非和声音・ソフト制約・失敗説明
+6. `vl-demo.` `orch-demo.` 等のデモ語（`music.clp-voice`
+   `music.clp-orchestra`、3.10節）：声部進行生成・転回・
+   非和声音・ソフト制約・編成割り当て・失敗説明
 
 設計の理由を知りたいときは `NOTATION-DESIGN.md`、
 射影の損失は `CORRESPONDENCE.md`、調律の実測は

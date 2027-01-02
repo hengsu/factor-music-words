@@ -122,7 +122,7 @@ equal は各度数 2^(k/12) を分母2000以下の最良の有理近似で
   `.form-plan` `.roman` `.nonchord` `.schema` `.modulation`
   `.metrical` `.reharmonize` `.orchestrate` `.ratio-distribution`
 - 制約と論理（`music.notation.*` の外）：`music.clp-voice`
-  （声部進行生成）、`factor.clp`（有限領域制約ソルバ）、
+  （声部進行生成）、`music.clp-orchestra`（編成割り当て）、`factor.clp`（有限領域制約ソルバ）、
   `factor.logic-demo`（`extra/logic` の試作）、
   `factor.caps`（needs/fails 注釈と検査）、
   `factor.prop`（性質テストと縮小）、

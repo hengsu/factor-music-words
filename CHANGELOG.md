@@ -27,8 +27,8 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   declarations beside the stack effect, checked through the
   call graph against per-vocabulary ceilings. Standard-library
   leaves are annotated in `factor.caps.leaves` (38 leaves);
-  generated declarations cover all 1,873 public words of the
-  53 main vocabularies in `factor.caps.project`, six of them
+  generated declarations cover all 1,884 public words of the
+  54 main vocabularies in `factor.caps.project`, six of them
   with an empty ceiling. Unannotated leaves and setter
   mutation remain invisible: a declared-contract checker, not
   effect inference.
@@ -46,7 +46,18 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   mutants of music/music.forms on shadow copies. First
   run 33 killed, 6 survived; four extra value properties
   killed all 39 (compile 2, unit tests 8, properties 29).
-- Test suite grows to 1955 tests.
+- Orchestration assignment (`music.clp-orchestra`): assign a
+  chord progression to an ensemble (sounding ranges, transposing
+  instruments, coverage, doubling rules, balance cap, no
+  crossing, tendency resolutions) minimizing movement plus
+  reified soft preferences (root doubling rewarded; third
+  doubling, uncomfortable range and wide spacing penalized),
+  with written pitches, harmony-check findings and failure
+  explanation. Demo: flute, Bb clarinet and string quartet
+  over I V7 I IV, objective 14 (movement 26, penalty -12).
+  The bound does not see coverage coupling, so wide ranges
+  and long progressions search hard.
+- Test suite grows to 1964 tests.
 
 ## [0.1.0] - 2026-12-16
 

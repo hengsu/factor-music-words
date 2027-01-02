@@ -97,6 +97,7 @@ music/notation/roman/       Roman-numeral analysis (IN: music.notation.roman)
 music/notation/schema/      galant schemata (IN: music.notation.schema)
 music/notation/modulation/  enharmonic modulation cost (IN: music.notation.modulation)
 music/clp-voice/             CLP voice-leading generation (IN: music.clp-voice)
+music/clp-orchestra/         CLP orchestration assignment (IN: music.clp-orchestra)
 TUNING-ANALYSIS.md       tuning tables and comma analysis of the four pieces
 NOTATION-DESIGN.md       design notes for the notation DSL
 CORRESPONDENCE.md        projection correspondence/loss table (generated)
@@ -1623,6 +1624,29 @@ were borrowed, the system was not installed.
   respect to the stated rules and objective; choosing the
   rules and weights remains the user's. `vl-score` bridges to
   the notation model with the tonic fixed at C.
+- `music.clp-orchestra` is the ensemble counterpart: assign a
+  chord progression to instruments ordered high to low (table
+  names from `music.notation.orchestrate` with practical
+  sounding ranges and the usual transpositions, or custom
+  specs with range, transposition and a comfortable band),
+  under coverage (root/third/seventh somewhere, fifth
+  omissible), no-double pitch classes, an optional per-pc
+  balance cap, adjacent no-crossing, bass tone in the lowest
+  instrument and tendency resolutions, minimizing movement
+  plus reified soft preferences (root doubling rewarded;
+  third doubling, outside the comfortable range and spacing
+  over an octave penalized; weights in semitones of movement).
+  The result carries sounding and written parts and
+  harmony-check findings on the sounding score; failure
+  explanation reuses the deletion core. Demo: flute, Bb
+  clarinet and string quartet over I V7 I IV, objective 14
+  (movement 26, penalty -12, one parallel octave between
+  doublings reported). The bound (per-instrument cheapest
+  line plus soft bound) is admissible, so the optimum is
+  exact, but it does not see coverage coupling: wide ranges
+  and longer progressions search hard (six chords for the
+  demo ensemble took tens of thousands of nodes), so narrow
+  each part's band to its role.
 - `factor.logic-demo` tries Factor's own `extra/logic`
   (unification and backtracking) on parallel fifths/octaves
   over note facts and transitive vocabulary dependents over
@@ -1633,8 +1657,7 @@ were borrowed, the system was not installed.
   generation with domains, propagation and search.
 
 The user manual (Japanese, `docs/manual/`) covers these in
-section 3.10. The whole suite is 1,901 tests (CI run #57
-green, commit f200f01).
+section 3.10. The whole suite is 1,964 tests.
 
 ## Capability and failure annotations (factor.caps)
 
@@ -1653,7 +1676,7 @@ under-declared contracts and ceiling breaches by name.
 randomness, in-place mutation, division/indexing failures);
 no project word calls a network or FFI leaf, so none is
 annotated. `factor.caps.project` holds generated static
-declarations for all 1,873 public words of the 53 main
+declarations for all 1,884 public words of the 54 main
 vocabularies with a needs ceiling each; six vocabularies
 (music, music.forms, music.notation.microtonal,
 music.notation.percussion, music.notation.pitches,

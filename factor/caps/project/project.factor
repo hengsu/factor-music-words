@@ -26,7 +26,8 @@ factor.journal.slice factor.journal.status
 factor.journal.trace factor.journal.verify
 factor.lean factor.lean.decl factor.prop
 factor.prop.mutate music music.abc
-music.clp-voice music.forms music.midi
+music.clp-orchestra music.clp-voice
+music.forms music.midi
 music.musicxml music.notation
 music.notation.abc
 music.notation.accompaniment
@@ -439,6 +440,18 @@ CAPS: music.abc:(tuplet-token) needs mutation fails division-by-zero index-error
 CAPS: music.abc:abc-file>score needs file io mutation fails division-by-zero index-error io-error not-found ;
 CAPS: music.abc:abc>score needs mutation fails division-by-zero index-error ;
 CAPS: music.abc:tuplet-q needs  fails  ;
+VOCAB-CAPS-FOR: music.clp-orchestra needs io mutation ;
+CAPS: music.clp-orchestra:orch-demo-progression needs  fails  ;
+CAPS: music.clp-orchestra:orch-demo. needs io mutation fails division-by-zero index-error io-error ;
+CAPS: music.clp-orchestra:orch-explanation-lines needs mutation fails division-by-zero index-error ;
+CAPS: music.clp-orchestra:orch-explanation. needs io mutation fails division-by-zero index-error io-error ;
+CAPS: music.clp-orchestra:orch-instrument needs  fails division-by-zero index-error ;
+CAPS: music.clp-orchestra:orch-problem needs mutation fails division-by-zero index-error ;
+CAPS: music.clp-orchestra:orch-result needs  fails  ;
+CAPS: music.clp-orchestra:orch-result? needs  fails  ;
+CAPS: music.clp-orchestra:orch-unsat-demo. needs io mutation fails division-by-zero index-error io-error ;
+CAPS: music.clp-orchestra:orchestrate needs mutation fails division-by-zero index-error ;
+CAPS: music.clp-orchestra:orchestrate/explain needs mutation fails division-by-zero index-error ;
 VOCAB-CAPS-FOR: music.clp-voice needs io mutation ;
 CAPS: music.clp-voice:vl-demo-progression needs  fails  ;
 CAPS: music.clp-voice:vl-demo. needs io mutation fails division-by-zero index-error io-error ;

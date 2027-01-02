@@ -43,6 +43,7 @@ triadic / fifth-chain / septimal / meantone / equal（12平均律）の5種で�
 - 打楽器: ドラムキット＋管弦楽打楽器の楽器表、DrumStaff組版、MusicXML unpitched、MIDI 10ch（GM）
 - 作曲支援: 動機展開候補、和声・純正律チェック、ローマ数字分析、伴奏・テクスチャ生成、形式の骨格生成
 - 声部進行の生成: 和音進行から移動最小の4声部進行を制約ソルバで生成（`music.clp-voice`）。転回・非和声音・ソフト制約（跳躍の罰則、共通音・反行の報酬）に対応し、解けない場合は競合する制約の組を説明します。生成結果は和声チェックで検証します
+- 編成割り当て: 和音進行を楽器編成へ割り当て（`music.clp-orchestra`）。音域・移調楽器・構成音の充足・重複規則・交差禁止・バランス上限と、根音重複の報酬／三度重複・快適音域外・広い間隔の罰則を目的関数に入れ、実音と記譜音の両方を返します
 - Markdown埋め込み: DSLブロックから楽譜画像・音声・分析表つきHTMLを生成（FluidSynth任意）
 - 作曲エディタ: [composition-editor/](composition-editor/)（Space版と、Muse外で動くstandalone版）
 
@@ -51,7 +52,7 @@ triadic / fifth-chain / septimal / meantone / equal（12平均律）の5種で�
 Factor 0.102 が必要です（0.100でも動作確認済み）。リポジトリ直下が語彙ルートです。
 
 ```sh
-./run-tests.sh        # 全テスト（1955件）と同期・生成物チェック
+./run-tests.sh        # 全テスト（1964件）と同期・生成物チェック
 ```
 
 作曲エディタを Muse の外で動かす場合:
@@ -78,7 +79,7 @@ bun install && bun run build && bun run start   # http://localhost:3000
   積む前に隔離検証するゲート（`factor.journal.gate`）と、語の現行定義・参照元・
   直近変更・検証状態を1画面に出す `word-status.`（`factor.journal.status`）を含む。既知の限界は
   [factor/journal/TODO.md](factor/journal/TODO.md)（残る限界は同ファイルに記録）
-- 能力と失敗の注釈（[factor/caps/](factor/caps/)）: `CAPS:` 宣言で語が世界から必要とするものと失敗の仕方をスタック効果の隣に書き、呼び出しグラフ越しに検査します。標準ライブラリの葉38件と主要53語彙の公開語1873語に宣言と天井があり、`music` など6語彙は天井が空です。未注釈の葉とセッター経由の破壊的変更は見えません
+- 能力と失敗の注釈（[factor/caps/](factor/caps/)）: `CAPS:` 宣言で語が世界から必要とするものと失敗の仕方をスタック効果の隣に書き、呼び出しグラフ越しに検査します。標準ライブラリの葉38件と主要54語彙の公開語1884語に宣言と天井があり、`music` など6語彙は天井が空です。未注釈の葉とセッター経由の破壊的変更は見えません
 - 制約論理（[factor/clp/](factor/clp/)、[factor/logic-demo/](factor/logic-demo/)）: 有限領域制約ソルバ `factor.clp`（一般化アーク整合による伝播、reification によるソフト制約、解けない理由の説明）と、Factor の `extra/logic` で平行五度・八度の検出と語彙依存の推移閉包を規則として書いた試作 `factor.logic-demo`（タブリングがないため循環依存では停止しません）
 - 性質テストと変異テスト（[factor/prop/](factor/prop/)）: Lean 橋の法則21件を種つき生成の休符入りフレーズで実物の語に回し、失敗は縮小して報告します。導入初日に休符移調のモデルとの食い違いを見つけて `transpose-note` を直しました。変異テストは `music` と `music.forms` へ1トークン変異39件を影のコピーで入れ、初回生存6件を値の性質4件追加で全滅させました
 - 調律分析: [TUNING-ANALYSIS.md](TUNING-ANALYSIS.md)
