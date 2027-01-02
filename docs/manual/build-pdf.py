@@ -7,6 +7,7 @@ Run with the maintained venv:
   ~/workspace/tools/pdf-env/bin/python build-pdf.py
 """
 import io
+import os
 import re
 import subprocess
 import sys
@@ -28,11 +29,23 @@ SECTIONS = [
     ("part3.md", "第3部 使い方", "3.1 最小の例"),
     ("part4.md", "第4部 補足：新しいwordを追加する手順", "4.1 語彙の置き場所"),
 ]
+# Japanese-only fonts (IPA Font License v1.0, from moji.or.jp):
+# body IPAex明朝, headings/strong IPAexゴシック (IPAex has no bold;
+# bold serif fell back to NotoSerifCJKsc-Bold, i.e. Simplified-Chinese
+# glyphs), code IPAゴシック (fixed width).
+# Font files live outside the repo:
+#   ~/workspace/tools/fonts-ipaex/IPAexfont00401/{ipaexm,ipaexg}.ttf
+#   ~/workspace/tools/fonts-ipa/ipag00303/ipag.ttf
+FONT_DIRS = [
+    Path.home() / "workspace/tools/fonts-ipaex/IPAexfont00401",
+    Path.home() / "workspace/tools/fonts-ipa/ipag00303",
+]
 CSS = """
 @page { size: A4; margin: 2cm 1.8cm; }
-body { font-family: "Noto Serif CJK JP", serif; font-size: 10.5pt; line-height: 1.7; }
+body { font-family: "IPAex明朝", serif; font-size: 10.5pt; line-height: 1.7; }
+h1, h2, h3, h4, strong, b { font-family: "IPAexゴシック", sans-serif; }
 h1 { font-size: 17pt; } h2 { font-size: 13.5pt; } h3 { font-size: 11.5pt; }
-code, pre { font-family: "Noto Sans Mono CJK JP", monospace; font-size: 8.5pt; }
+code, pre { font-family: "IPAゴシック", monospace; font-size: 8.5pt; }
 pre { white-space: pre-wrap; word-wrap: break-word; background: #f4f4f4; padding: 6pt; }
 table { border-collapse: collapse; font-size: 9pt; }
 th, td { border: 0.5pt solid #999; padding: 2pt 5pt; }
@@ -66,10 +79,23 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
         (td / "book.html").write_text(build_html(), encoding="utf-8")
+        # Register the IPA font dirs with fontconfig for this run only.
+        # (A fresh LibreOffice profile changed HTML import layout --
+        # 27 -> 21 pages -- so keep the default profile.)
+        missing = [str(d) for d in FONT_DIRS if not d.is_dir()]
+        if missing:
+            print(f"WARNING: font dirs missing: {missing}", file=sys.stderr)
+        dirs = "".join(f"<dir>{d}</dir>" for d in FONT_DIRS if d.is_dir())
+        (td / "fonts.conf").write_text(
+            '<?xml version="1.0"?><fontconfig>'
+            '<include ignore_missing="yes">/etc/fonts/fonts.conf</include>'
+            f"{dirs}<cachedir>{td}/fc-cache</cachedir></fontconfig>",
+            encoding="utf-8")
+        env = {**os.environ, "FONTCONFIG_FILE": str(td / "fonts.conf")}
         subprocess.run(
             ["libreoffice", "--headless", "--convert-to", "pdf",
              "--outdir", str(td), str(td / "book.html")],
-            check=True, capture_output=True, text=True, timeout=600,
+            check=True, capture_output=True, text=True, timeout=600, env=env,
         )
         reader = PdfReader(str(td / "book.pdf"))
         writer = PdfWriter()
