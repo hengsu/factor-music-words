@@ -9,14 +9,22 @@ MIDI・ABC・Markdownノートなどへ投影します。
 
 ## まず読む
 
-- 概要書・入門書（グラフブック）: [book/](book/) — 背骨15ページと証拠グラフ
-- 『Factor の機械証明：Lean への橋のコンパニオン』:
-  [docs/proof-companion/preface.md](docs/proof-companion/preface.md) —
-  Factor→Lean 橋で法則を証明し差分テストで確かめる方法と、その境界
-- 『スタックで考える：Factor による計算の構造』:
-  [docs/intro-book/preface.md](docs/intro-book/preface.md) —
+本とマニュアルのPDFは、GitHubリリースからダウンロードできます
+（[リリース一覧](https://github.com/hengsu/factor-music-words/releases)）。
+
+- 使い手マニュアル『Factor Music Words 使い手の手引き』:
+  [manual-v1.8（manual.pdf）](https://github.com/hengsu/factor-music-words/releases/tag/manual-v1.8) —
+  Markdown正本は [docs/manual/contents.md](docs/manual/contents.md)
+- 入門書『スタックで考える：Factor による計算の構造』:
+  [intro-book-v1.2（intro-book.pdf）](https://github.com/hengsu/factor-music-words/releases/tag/intro-book-v1.2) —
   音楽を通し例に、効果宣言・抽象の壁・状態・言語・機械・法則と
-  証明を積む Factor 入門書（全7章、演習112件）
+  証明を積む Factor 入門書（全7章、演習112件）。
+  Markdown正本は [docs/intro-book/preface.md](docs/intro-book/preface.md)
+- 『Factor の機械証明：Lean への橋のコンパニオン』:
+  [proof-companion-v1.0（proof-companion.pdf）](https://github.com/hengsu/factor-music-words/releases/tag/proof-companion-v1.0) —
+  Factor→Lean 橋で法則を証明し差分テストで確かめる方法と、その境界。
+  Markdown正本は [docs/proof-companion/preface.md](docs/proof-companion/preface.md)
+- 概要書・入門書（グラフブック）: [book/](book/) — 背骨15ページと証拠グラフ
 - 設計書: [NOTATION-DESIGN.md](NOTATION-DESIGN.md)
 - 投影の対応・損失表: [CORRESPONDENCE.md](CORRESPONDENCE.md)
 - 詳細版README（従来の長い版）: [README-full.md](README-full.md)

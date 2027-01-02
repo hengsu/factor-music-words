@@ -1,5 +1,15 @@
 # Factor Music Words
 
+Book and manual PDFs are downloadable from the
+[GitHub releases](https://github.com/hengsu/factor-music-words/releases):
+[manual-v1.8](https://github.com/hengsu/factor-music-words/releases/tag/manual-v1.8)
+(`manual.pdf`, source [docs/manual/](docs/manual/contents.md)),
+[intro-book-v1.2](https://github.com/hengsu/factor-music-words/releases/tag/intro-book-v1.2)
+(`intro-book.pdf`, source [docs/intro-book/](docs/intro-book/preface.md)),
+[proof-companion-v1.0](https://github.com/hengsu/factor-music-words/releases/tag/proof-companion-v1.0)
+(`proof-companion.pdf`, source
+[docs/proof-companion/](docs/proof-companion/preface.md)).
+
 A small combinator library for composing music in [Factor](https://factorcode.org):
 a core phrase vocabulary, a library of formatters for fixed musical
 forms (canon, rondo, ternary, ...), and worked examples. It explores, in a concatenative language, the
