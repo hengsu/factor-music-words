@@ -1437,7 +1437,22 @@ DEFER: (exec-word)
 :: (bool-lit) ( tr flag -- tr )
     tr flag "true" "false" ? "Bool" lit-expr (push!) ;
 
+! Fail-closed: a non-literal quotation reaching a lambda
+! position is named, never an unnamed crash (measured
+! 2027-01-02: map with a variable quotation died with a
+! bounds-error).  Variable quotations translate only where
+! a declared function type determines the result: call,
+! map, filter and reduce handle them before this point.
+:: (require-literal-quot) ( quot -- quot )
+    quot (ekind) "quot" = [ quot ] [
+        "untranslatable: non-literal quotation in lambda "
+        "position; variable quotations translate only via "
+        append "call/map/filter/reduce with a declared "
+        append "function type" append throw
+    ] if ;
+
 :: (quot>lambda) ( tr quot inputs -- tr lam )
+    quot (require-literal-quot) drop
     tr exprs>> :> saved
     tr quot-depth>> :> saved-depth
     tr saved-depth 1 + >>quot-depth drop
@@ -1455,6 +1470,7 @@ DEFER: (exec-word)
 ! Like (quot>lambda), but the quotation leaves two values, which
 ! become a pair (for assoc-map, whose quotation leaves key' value').
 :: (quot>lambda2) ( tr quot inputs -- tr lam )
+    quot (require-literal-quot) drop
     tr exprs>> :> saved
     tr quot-depth>> :> saved-depth
     tr saved-depth 1 + >>quot-depth drop
@@ -1548,16 +1564,51 @@ DEFER: (exec-word)
             throw ] if
     ] if ] if ] if ;
 
+! Variable quotations (ISSUES 12, closed for the typed
+! cases 2027-01-02): a quotation variable whose declared
+! type is a function type translates in map/filter/reduce
+! as the Lean function itself.  A domain/codomain that does
+! not match the sequence element (or accumulator) type is
+! a named error, never a coercion.
+: (function-parts) ( type -- parts/f )
+    " → " split-subseq [ >string ] map dup length 1 > [ ] [ drop f ] if ;
+
+:: (var-quot-parts) ( q name -- parts )
+    q (ekind) "var" = q (etype) (function-parts) and [
+        q (etype) (function-parts)
+    ] [
+        "untranslatable: " name append
+        " with a non-literal quotation; only literal "
+        append "quotations are inlined, and a variable "
+        append "quotation needs a declared function type"
+        append throw
+    ] if ;
+
+:: (check-quot-domain) ( parts expected name -- )
+    parts first expected = [
+        "untranslatable: " name append
+        " variable quotation domain " append parts first append
+        " does not match element type " append expected append
+        throw
+    ] unless ;
+
 :: (exec-map) ( tr -- tr )
     tr (pop!) :> q (pop!) :> seq
     seq (etype) (elem-type) :> etype
-    etype "Note" = [ "n" ] [ "x" ] if (fresh-name) :> vname
-    q vname etype 2array 1array (quot>lambda) :> lam
-    ! map over a string with a code-point result is a string
-    ! in Factor (measured); any other result is a list.
-    seq (etype) "String" = lam (etype) "Nat" = and
-    [ "String" ] [ lam (etype) (list-type) ] if :> rtype
-    { lam seq } "List.map" rtype app-expr (push!) ;
+    q (ekind) "quot" = [
+        etype "Note" = [ "n" ] [ "x" ] if (fresh-name) :> vname
+        q vname etype 2array 1array (quot>lambda) :> lam
+        seq (etype) "String" = lam (etype) "Nat" = and
+        [ "String" ] [ lam (etype) (list-type) ] if :> rtype
+        { lam seq } "List.map" rtype app-expr (push!)
+    ] [
+        q "map" (var-quot-parts) :> parts
+        parts etype "map" (check-quot-domain)
+        parts rest " → " join :> codomain
+        seq (etype) "String" = codomain "Nat" = and
+        [ "String" ] [ codomain (list-type) ] if :> rtype2
+        { q seq } "List.map" rtype2 app-expr (push!)
+    ] if ;
 
 :: (exec-reduce) ( tr -- tr )
     tr (pop!) :> q (pop!) :> init (pop!) :> seq
@@ -1565,13 +1616,34 @@ DEFER: (exec-word)
     init (ekind) "nil" =
     [ "[]" "List " etype append (normalize-type) lit-expr ]
     [ init ] if :> init2
-    etype "Note" = [ "n" ] [ "x" ] if (fresh-name) :> vname
-    "acc" init2 (etype) 2array vname etype 2array 2array :> inputs
-    q inputs (quot>lambda) :> lam
-    { lam init2 seq } "List.foldl" init2 (etype) app-expr (push!) ;
+    q (ekind) "quot" = [
+        etype "Note" = [ "n" ] [ "x" ] if (fresh-name) :> vname
+        "acc" init2 (etype) 2array vname etype 2array 2array
+        :> inputs
+        q inputs (quot>lambda) :> lam
+        { lam init2 seq } "List.foldl" init2 (etype)
+        app-expr (push!)
+    ] [
+        q "reduce" (var-quot-parts) :> parts
+        parts length 3 = parts first init2 (etype) = and
+        parts third init2 (etype) = and [
+            "untranslatable: reduce variable quotation type "
+            q (etype) append
+            " is not Acc -> Elt -> Acc for accumulator type "
+            append init2 (etype) append throw
+        ] unless
+        parts rest etype "reduce" (check-quot-domain)
+        { q init2 seq } "List.foldl" init2 (etype)
+        app-expr (push!)
+    ] if ;
 
 :: (exec-curry) ( tr -- tr )
     tr (pop!) :> q (pop!) :> obj
+    q (ekind) "quot" = [
+        "untranslatable: curry with a non-literal quotation; "
+        "variable quotations are not translated through curry"
+        append throw
+    ] unless
     q 2 (epart) q 3 (epart) obj suffix quot-expr (push!) ;
 
 :: (exec-quot-inline) ( tr q -- tr )
@@ -2517,9 +2589,22 @@ DEFER: (exec-word)
 
 :: (exec-filter) ( tr -- tr )
     tr (pop!) :> q (pop!) :> seq
-    q seq (etype) (elem-type) (pred-lambda) :> lam
-    { lam seq } "List.filter"
-    seq (etype) (normalize-type) app-expr (push!) ;
+    q (ekind) "quot" = [
+        q seq (etype) (elem-type) (pred-lambda) :> lam
+        { lam seq } "List.filter"
+        seq (etype) (normalize-type) app-expr (push!)
+    ] [
+        q "filter" (var-quot-parts) :> parts
+        parts seq (etype) (elem-type) "filter"
+        (check-quot-domain)
+        parts rest " → " join "Bool" = [
+            "untranslatable: filter variable quotation type "
+            q (etype) append " does not return Bool" append
+            throw
+        ] unless
+        { q seq } "List.filter"
+        seq (etype) (normalize-type) app-expr (push!)
+    ] if ;
 
 :: (exec-length) ( tr -- tr )
     tr (pop!) :> seq
@@ -4202,8 +4287,35 @@ PRIVATE>
 
 TUPLE: def-splitter defs current ;
 
+! Fail-closed (LemmaSwift item 3, 2027-01-02): defining
+! forms outside the translated subset must not be silently
+! dropped by the splitter -- a GENERIC:/M: pair used to
+! vanish and translation succeeded without it.  Only
+! : :: V: V:: TUPLE: C: start a translated definition;
+! any other defining form at top level is an error naming
+! the form.  (Lines inside a definition body are not
+! checked: a body line starting with such a token is the
+! definition's own text, and the translator names what it
+! cannot translate there.)
+:: (unsupported-defining-form) ( line -- form/f )
+    line [ blank? ] trim :> t
+    { "GENERIC:" "M:" "MACRO:" "SYNTAX:" ":::"
+      "METHOD:" "PREDICATE:" "UNION:" "MIXIN:"
+      "SINGLETON:" "HOOK:" "INSTANCE:" "ALIAS:"
+      "DEFER:" "FORGET:" "INITIALIZED-SYMBOL:" }
+    [ [ dup " " append t swap head? nip ] [ t = ] bi or ] filter ?first ;
+
 :: (split-step) ( sp line -- sp )
     line [ blank? ] trim :> t
+    sp current>> not [
+        t (unsupported-defining-form) [
+            "unsupported definition form: " swap append
+            " (the bridge translates :, ::, V:, V::, TUPLE: "
+            append "and C: only; other defining forms are "
+            append "reported, never silently dropped) in: "
+            append t append throw
+        ] when*
+    ] when
     t ": " head? t ":: " head? or t "V: " head? or
     t "V:: " head? or t "TUPLE: " head? or t "C: " head? or [
         sp current>> [ sp defs>> push ] when*
@@ -4287,11 +4399,30 @@ TUPLE: def-splitter defs current ;
       (translate-definition) ] map :> texts
     tuples order texts (assemble-lean) ;
 
-:: factor-files>lean ( paths types -- lean-string )
+! Explicit exclusion (LEAN-EXCLUDE:, LemmaSwift item 3):
+! excludes is a sequence of { word reason } pairs.  Only
+! named words are skipped, the report lists them with
+! reasons, and an exclusion naming no defined word is a
+! stale-exclusion error -- scope is declared, never
+! silently narrowed.
+:: (def-word-name) ( def -- name/f )
+    def (parse-header-pair) [ first ] [ f ] if* ;
+
+:: (check-excludes) ( defs excludes -- )
+    defs (word-defs) [ (def-word-name) ] map harvest :> defined
+    excludes [ first defined member? not ] filter :> stale
+    stale empty? [
+        "stale LEAN-EXCLUDE: no such defined word: "
+        stale [ first ] map ", " join append throw
+    ] unless ;
+
+:: factor-files>lean/excluding ( paths types excludes -- lean-string )
     paths [ utf8 file-contents ] map :> texts
     texts [ (using-vocabs) ] map :> vocabs-list
     texts [ (split-definitions) ] map :> defs-list
     defs-list concat :> all-defs
+    all-defs excludes (check-excludes)
+    excludes [ first ] map :> excluded-names
     all-defs types (collect-tuples) :> order :> ctors :> tuples
     all-defs (mutual-graph-defs) :> mutual
     (seed-table) :> table
@@ -4299,10 +4430,30 @@ TUPLE: def-splitter defs current ;
         i paths nth i vocabs-list nth (load-source-vocab)
         i vocabs-list nth :> vocabs
         i defs-list nth (word-defs)
+        [ (def-word-name) excluded-names member? not ] filter
         [ types vocabs table mutual tuples ctors
           (translate-definition) ] map
     ] map concat :> lean-texts
     tuples order lean-texts (assemble-lean) ;
+
+:: factor-files>lean ( paths types -- lean-string )
+    paths types { } factor-files>lean/excluding ;
+
+! The translated scope, stated explicitly in every report:
+! which words were translated, which were excluded (with
+! reasons), and which tuples were declared.
+:: (translation-scope) ( paths excludes -- scope )
+    paths [ utf8 file-contents (split-definitions) ] map
+    concat :> defs
+    defs (word-defs) [ (def-word-name) ] map harvest :> defined
+    excludes [ first ] map :> excluded-names
+    H{ } clone :> scope
+    defined [ excluded-names member? not ] filter
+    "words" scope set-at
+    excludes "excluded" scope set-at
+    defs [ (decl-kind) "tuple" = ] filter
+    [ split-words second ] map "tuples" scope set-at
+    scope ;
 
 :: factor-file>lean ( path types -- lean-string )
     path 1array types factor-files>lean ;
@@ -4399,6 +4550,9 @@ TUPLE: def-splitter defs current ;
 
 :: (record-cases) ( record -- cases )
     record [ record "cases" of ] [ { } ] if ;
+
+:: (record-exclude) ( record -- excludes )
+    record [ record "exclude" of { } or ] [ { } ] if ;
 
 ! Cross-vocabulary pull-in: verify-factor-vocab and
 ! verify-word follow USING:/USE: from the target
@@ -4530,6 +4684,10 @@ TUPLE: closure-walk visited order ;
     ] each
     merged >array origins ;
 
+:: (merge-excludes) ( names -- excludes )
+    names [ lean-declaration-record (record-exclude) ] map
+    concat members ;
+
 :: (merge-preludes) ( names -- prelude )
     names [ lean-declaration-record (declared-prelude-path) ] map
     harvest members [ utf8 file-contents ] map "\n" join ;
@@ -4601,7 +4759,7 @@ TUPLE: closure-walk visited order ;
 ! from the target's own.  Existing keys are unchanged.
 :: (vocab-report) ( vocab-name dependencies paths types
                     prelude laws cases law-vocabs case-vocabs
-                    translation -- report )
+                    translation scope -- report )
     translation prelude laws (verify-source-or-error) :> l1
     translation prelude cases (diff-report-or-error) :> l2
     l1 "errors" of l2 "errors" of append members :> errors
@@ -4624,6 +4782,7 @@ TUPLE: closure-walk visited order ;
         { "law-vocabs" law-vocabs }
         { "case-vocabs" case-vocabs }
         { "translation" translation }
+        { "scope" scope }
         { "source" source }
         { "proved" proved }
         { "unproved" unproved }
@@ -4638,7 +4797,7 @@ TUPLE: closure-walk visited order ;
 
 :: (vocab-error-report) ( vocab-name dependencies paths types
                           laws cases law-vocabs case-vocabs
-                          message -- report )
+                          message scope -- report )
     laws [ "name" of ] map :> unproved
     cases [ "name" of ] map :> failed
     message 1array :> errors
@@ -4654,6 +4813,7 @@ TUPLE: closure-walk visited order ;
         { "law-vocabs" law-vocabs }
         { "case-vocabs" case-vocabs }
         { "translation" f }
+        { "scope" scope }
         { "source" "" }
         { "proved" { } }
         { "unproved" unproved }
@@ -4705,6 +4865,7 @@ SYMBOL: (verify-in-progress)
         { "law-vocabs" H{ } }
         { "case-vocabs" H{ } }
         { "translation" f }
+        { "scope" H{ } }
         { "source" "" }
         { "proved" { } }
         { "unproved" { } }
@@ -4752,16 +4913,21 @@ SYMBOL: (verify-in-progress)
         names "laws" (merge-named-decls) :> law-vocabs :> laws
         names "cases" (merge-named-decls) :> case-vocabs :> cases
         names (merge-preludes) :> prelude
-        paths types factor-files>lean :> translation
+        names (merge-excludes) :> excludes
+        paths types excludes factor-files>lean/excluding
+        :> translation
         vocab-name dependencies paths types prelude laws cases
-        law-vocabs case-vocabs translation (vocab-report)
+        law-vocabs case-vocabs translation
+        paths excludes (translation-scope) (vocab-report)
     ] [
         (error>string) names (attribute-unsupported) :> message
         vocab-name dependencies paths own-types own-laws
         own-cases
         own-laws vocab-name (own-origins)
         own-cases vocab-name (own-origins)
-        message (vocab-error-report)
+        message
+        paths names (merge-excludes) (translation-scope)
+        (vocab-error-report)
     ] recover ;
 
 :: verify-factor-vocab ( vocab-name -- report )
@@ -6380,17 +6546,19 @@ DEFER: (inf-exec-word)
     [
         names (merge-types) :> types
         names (merge-preludes) :> prelude
+        names (merge-excludes) :> excludes
         paths empty? [
             word "lean-vocabs" word-prop
             vocab-name 1array or :> vocabs
             source types vocabs factor>lean
         ] [
-            paths types factor-files>lean
+            paths types excludes factor-files>lean/excluding
         ] if :> translation
         vocab-name dependencies paths types prelude laws cases
         laws vocab-name (own-origins)
         cases vocab-name (own-origins)
-        translation (vocab-report) :> report
+        translation paths excludes (translation-scope)
+        (vocab-report) :> report
         word name>> "word" report set-at
         report
     ] [
@@ -6398,7 +6566,8 @@ DEFER: (inf-exec-word)
         vocab-name dependencies paths own-types laws cases
         laws vocab-name (own-origins)
         cases vocab-name (own-origins)
-        message (vocab-error-report) :> report
+        message paths names (merge-excludes)
+        (translation-scope) (vocab-error-report) :> report
         word name>> "word" report set-at
         report
     ] recover ;

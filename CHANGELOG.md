@@ -8,6 +8,20 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Fail-closed Lean bridge (LemmaSwift item 3): defining
+  forms outside the translated subset (`GENERIC:`, `M:`,
+  `MACRO:`, …) are named errors instead of being silently
+  dropped by the definition splitter; variable quotations
+  with a declared function type translate in
+  `call`/`map`/`filter`/`reduce` (domain mismatch and
+  `curry` through a variable quotation are named errors,
+  previously unnamed crashes); `LEAN-EXCLUDE:` declares
+  explicit scope with reasons (stale exclusions error),
+  and every verification report carries a `scope` key
+  (translated words, excluded words with reasons, tuples).
+  `music.optimize` now verifies `segments` (1 law, 1 case)
+  with its other 14 words explicitly excluded.
+
 - Constraint logic prototype (`factor.logic-demo`): Factor's
   `extra/logic` tried on parallel fifths/octaves plus clean
   voices over note facts, and transitive vocabulary dependents
@@ -27,7 +41,7 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   declarations beside the stack effect, checked through the
   call graph against per-vocabulary ceilings. Standard-library
   leaves are annotated in `factor.caps.leaves` (38 leaves);
-  generated declarations cover all 1,884 public words of the
+  generated declarations cover all 1,886 public words of the
   54 main vocabularies in `factor.caps.project`, six of them
   with an empty ceiling. Unannotated leaves and setter
   mutation remain invisible: a declared-contract checker, not
@@ -57,7 +71,15 @@ and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   over I V7 I IV, objective 14 (movement 26, penalty -12).
   The bound does not see coverage coupling, so wide ranges
   and long progressions search hard.
-- Test suite grows to 1964 tests.
+- Differential conformance coverage: cases name the laws
+  they instantiate under a "laws" key, and
+  law-case-coverage / law-case-coverage. report the
+  law-to-case table (unknown tags reported, never
+  ignored). All 22 music/music.forms laws now have a
+  tagged case (40 cases total, rests and edge inputs
+  first; music 7 proved / 14 cases, music.forms 22 / 40
+  with dependencies). Coverage is instantiation, not proof.
+- Test suite grows to 1966 tests.
 
 ## [0.1.0] - 2026-12-16
 

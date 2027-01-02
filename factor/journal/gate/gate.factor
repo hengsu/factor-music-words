@@ -135,9 +135,12 @@ CONSTANT: replaceable-kinds
     names "laws" (merge-named-decls) :> law-vocabs :> laws
     names "cases" (merge-named-decls) :> case-vocabs :> cases
     names (merge-preludes) :> prelude
-    [ paths types factor-files>lean :> translation
+    names (merge-excludes) :> excludes
+    [ paths types excludes factor-files>lean/excluding
+      :> translation
       vocab names but-last paths types prelude laws cases
-      law-vocabs case-vocabs translation (vocab-report)
+      law-vocabs case-vocabs translation
+      paths excludes (translation-scope) (vocab-report)
       report-summary ]
     [ error>string :> message
       [ "proved" { } 2array , "passed" { } 2array ,

@@ -1530,10 +1530,10 @@ unit-test
 unit-test
 
 ! Music with declarations: all seven laws proved
-! (law_totalDur_up carries its induction tactic), 9/9 cases,
+! (law_totalDur_up carries its induction tactic), 14/14 cases,
 ! no errors.
-[ { 7 0 9 0 0 } ]
-[ "music" { 7 0 9 0 0 } (guarded-summary-or) ]
+[ { 7 0 14 0 0 } ]
+[ "music" { 7 0 14 0 0 } (guarded-summary-or) ]
 unit-test
 
 ! An out-of-subset word is reported by name, not mistranslated
@@ -1636,13 +1636,14 @@ unit-test
 
 ! Rests verify (ISSUES 15) and the rest-touching words are
 ! merged back into music.forms (2026-12-24): it pulls in
-! music, so the summary is music's 6 proved / 8 passed plus
+! music, so the summary is music's 7 proved / 14 passed plus
 ! forms' own 15 laws (8 formatter laws and 7 rest laws:
 ! rest-note? on rest/sounding, delay-by zero and total,
-! transposing a rest, canon length/zero) and 14 cases
-! (including the canon voices with a leading rest).
-[ { 22 0 23 0 0 } ]
-[ "music.forms" { 22 0 23 0 0 } (guarded-summary-or) ]
+! transposing a rest, canon length/zero) and 26 cases.
+! Since 2027-01-02 every law has a tagged differential
+! case (law-case-coverage: 22/22, 40 cases).
+[ { 22 0 40 0 0 } ]
+[ "music.forms" { 22 0 40 0 0 } (guarded-summary-or) ]
 unit-test
 
 ! A type-environment conflict across the closure is
@@ -1860,4 +1861,79 @@ unit-test
 [ { { "set-nth" } f } ]
 [ "factor.lean.demo-unsupported" verify-factor-vocab
   dup "unsupported" of swap "reentrant" of 2array ]
+unit-test
+
+! ---------- Fail-closed bridge (LemmaSwift item 3) ----------
+! Defining forms outside the subset are errors naming the
+! form, never silently dropped by the splitter (a
+! GENERIC:/M: pair used to vanish and translation
+! succeeded without it; measured 2027-01-02).
+[ ": ok ( x -- y ) 1 + ;\nGENERIC: area ( s -- a )"
+  { { "x" "Rat" } { "y" "Rat" } } { "math" }
+  factor>lean-defs ] must-fail
+
+[ "M: integer area ( s -- a ) ;"
+  H{ } { "math" } factor>lean-defs ] must-fail
+
+[ "MACRO: twice ( quot -- quot' ) dup append ;"
+  H{ } { "kernel" } factor>lean-defs ] must-fail
+
+! Variable quotations with a declared function type
+! translate in map/filter/reduce as the function itself.
+[ "def applyAll (xs : List Rat) (f : Rat → Rat) : List Rat := List.map f xs" ]
+[ ": apply-all ( xs f -- ys ) map ;"
+  { { "xs" "List Rat" } { "f" "Rat → Rat" }
+    { "ys" "List Rat" } } { "sequences" } factor>lean-defs ]
+unit-test
+
+[ "def keepPos (xs : List Rat) (p : Rat → Bool) : List Rat := List.filter p xs" ]
+[ ": keep-pos ( xs p -- ys ) filter ;"
+  { { "xs" "List Rat" } { "p" "Rat → Bool" }
+    { "ys" "List Rat" } } { "sequences" } factor>lean-defs ]
+unit-test
+
+[ "def fold (xs : List Rat) (init : Rat) (f : Rat → Rat → Rat) : Rat := List.foldl f init xs" ]
+[ ": fold ( xs init f -- acc ) reduce ;"
+  { { "xs" "List Rat" } { "init" "Rat" }
+    { "f" "Rat → Rat → Rat" } { "acc" "Rat" } }
+  { "sequences" } factor>lean-defs ]
+unit-test
+
+! A variable quotation whose domain does not match the
+! element type is a named error, not a coercion; curry
+! through a variable quotation is named too (it used to
+! crash unnamed, as did map before 2027-01-02).
+[ ": bad ( xs f -- ys ) map ;"
+  { { "xs" "List Rat" } { "f" "Nat → Rat" }
+    { "ys" "List Rat" } } { "sequences" }
+  factor>lean-defs ] must-fail
+
+[ ": c ( x f -- g ) curry ;"
+  { { "x" "Rat" } { "f" "Rat → Rat" }
+    { "g" "Rat → Rat" } } { "kernel" }
+  factor>lean-defs ] must-fail
+
+[ ": badp ( xs p -- ys ) filter ;"
+  { { "xs" "List Rat" } { "p" "Rat → Rat" }
+    { "ys" "List Rat" } } { "sequences" }
+  factor>lean-defs ] must-fail
+
+! Explicit exclusion: a stale LEAN-EXCLUDE (naming no
+! defined word) is an error, and music.optimize verifies
+! with its scope stated -- segments translated, the rest
+! excluded with reasons (1 law proved, 1 case passed).
+[ { "music/optimize/optimize.factor" }
+  { { "phrase" "Phrase" } { "n" "Nat" }
+    { "segs" "List Phrase" } }
+  { { "no-such-word" "stale" } }
+  factor-files>lean/excluding ] must-fail
+
+[ { 1 0 1 0 0 } ]
+[ "music.optimize" { 1 0 1 0 0 } (guarded-summary-or) ]
+unit-test
+
+[ t ]
+[ "music.optimize" verify-factor-vocab "scope" of
+  dup "words" of >array { "segments" } =
+  swap "excluded" of length 14 = and ]
 unit-test

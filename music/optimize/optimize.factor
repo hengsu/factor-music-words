@@ -16,7 +16,8 @@
 ! with narray, repeated phrases are shared, and the voices are
 ! assembled with seq. The generated program's event output is
 ! identical to the unfactored score's.
-USING: arrays grouping io kernel locals math math.parser sequences ;
+USING: arrays factor.lean.decl grouping io kernel locals math
+math.parser sequences ;
 IN: music.optimize
 
 ! --- phrase level ---
@@ -115,3 +116,42 @@ PRIVATE>
     ": main ( -- )" print
     "    score score-events [ first3 . . . ] each ;" print "" print
     "MAIN: main" print ;
+
+! --- Lean bridge declarations (2027-01-02, fail-closed
+! scope): only segments translates today.  Every other word
+! is excluded explicitly with its reason, so the verified
+! scope is declared in the report, never silently narrowed.
+! factor-phrase/expand-phrase wait on index: the bridge
+! models index as Option Nat (f on a miss), so the indices
+! list has no honest List Nat model yet; the emit-* words
+! are IO and zero-output, which the bridge does not model.
+LEAN-TYPES: { { "phrase" "Phrase" } { "n" "Nat" }
+              { "segs" "List Phrase" } } ;
+LEAN-PRELUDE-FILE: "../music-lean-prelude.lean" ;
+LEAN-EXCLUDE: {
+  { "(adjoin-distinct)" "helper of factor-phrase (index model)" }
+  { "(distinct)" "helper of factor-phrase (index model)" }
+  { "factor-phrase" "index is Option Nat in the bridge model" }
+  { "expand-phrase" "nth over Option Nat indices" }
+  { "(bar-table)" "helper of emit-optimized (IO)" }
+  { "(voice-indices)" "helper of emit-optimized (IO)" }
+  { "(chunk-nums)" "helper of emit-optimized (IO)" }
+  { "(phrase-table)" "helper of emit-optimized (IO)" }
+  { "emit-event" "IO, zero-output" }
+  { "emit-bar-word" "IO, zero-output" }
+  { "(emit-bar-indexed)" "IO, zero-output" }
+  { "emit-phrase-word" "IO, zero-output" }
+  { "emit-voice" "IO, zero-output" }
+  { "emit-optimized" "IO, zero-output" }
+} ;
+LAWS: {
+  H{ { "name" "law_segments_flatten" }
+     { "statement" "∀ (p : Phrase) (n : Nat), 0 < n → (segments p n).flatten = p" }
+     { "tactic" "intro p n hn\n  exact flatten_chunk n hn p" } }
+} ;
+CASES: {
+  H{ { "name" "segmentsRest" } { "laws" { "law_segments_flatten" } }
+     { "lean" "segments [⟨some 1, 1⟩, ⟨none, 2⟩, ⟨some (5/4), 1⟩] 2" }
+     { "shape" "list" }
+     { "factor" [ { { 1 1 } { f 2 } { 5/4 1 } } 2 segments ] } }
+} ;

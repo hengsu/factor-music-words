@@ -29,12 +29,14 @@ they are hit:
 2. **Lean bridge** (`factor/lean`, on `main`): translates a subset
    of Factor words to Lean 4 and verifies them — type checking (L0),
    stated laws proved when `#print axioms` shows no `sorryAx` (L1:
-   all 6 music laws proved, including the `totalDur`/`up`
+   all 7 music laws proved, including the `totalDur`/`up`
    invariance law via an attached tactic), and differential tests
-   against the Factor originals (L2). A rest's pitch `f` is typed
+   against the Factor originals (L2), with each case naming the
+   laws it instantiates (`law-case-coverage.` prints the
+   law-to-case table; all 22 laws covered, 40 cases). A rest's pitch `f` is typed
    as `pitch : Option Rat` (`none` for a rest) since 2026-12-24,
    so `music.forms` verifies as a whole with its `music`
-   dependency: 21 laws proved, none unproved, 22 differential
+   dependency: 22 laws proved, none unproved, 40 differential
    cases passed. Out of scope by design: generic words/methods,
    IO, FFI and continuations (structural recursion over lists and
    naturals is supported).
@@ -210,8 +212,8 @@ phrase model gains rests — a note whose pitch is `f` — so voices can
 enter late. All the formatters, including the words that touch
 rests (`canon`, `rest-note`, `rest-note?`, `delay-by`), live in
 `music.forms`, which carries Lean bridge declarations, laws and
-differential cases and verifies as a whole (21 laws proved and
-22 cases passed including its `music` dependency; see
+differential cases and verifies as a whole (22 laws proved and
+40 cases passed including its `music` dependency; see
 `docs/proof-companion/`, chapter 7). (The rest-touching words
 were split into `music.forms.rest` on 2026-12-20, when a rest's
 pitch `f` could not be typed in the Lean `Note` model, and
@@ -1542,7 +1544,7 @@ typed in the `Note` model; on 2026-12-24 the model gained
 `pitch : Option Rat` (none for a rest) and the 5 rest-touching
 words were merged back, so `music.forms` again holds all 13
 formatters and verifies as a whole (with its `music`
-dependency: 21 laws proved, none unproved, 22 differential
+dependency: 22 laws proved, none unproved, 40 differential
 cases passed).
 
 ## Definition journal and continuous verification (`factor/journal`)
@@ -1903,6 +1905,12 @@ factor-files>lean と diff-test-files を追加しました。forms は
 に無いため、いずれも対象外）、Lean 検査対象の部分集合は差分
 テスト6件＋optimize 2件が全件一致しました。これで設計書の
 Stage 1–5 は全工程完了です。
+証明の意味については、マニュアル3.10節「証明の意味」が正本です。
+要旨は、法則の証明は翻訳された Lean 模型の性質であって
+Factor 実行そのものの保証ではなく、生成や型検査の通過だけでは
+証明にならず、型宣言・模型・差分テストの入力選びは信頼して置く
+前提であって証明ではなく、差分テストは選んだ有限個の入力での
+一致だけを確かめる、ということです。
 `factor-js` ブランチ（2026-12-03〜04）では、Factor のサブセットを
 ブラウザ上の JavaScript で実行する実験を行いました。BigInt による
 厳密な有理数と `::` ローカルを備えた依存なしのインタプリタ

@@ -11,11 +11,12 @@ IN: factor.lean.decl.tests
     ": positives ( xs -- ys ) [ 0 > ] filter ;\n"
     "LAWS: { H{ { \"name\" \"law_double\" }\n"
     "           { \"statement\" \"∀ (x : Rat), double x = x + x\" } } } ;\n"
-    "CASES: { H{ { \"name\" \"pos\" } { \"lean\" \"positives [1, -2, 3, 0]\" }\n"
+    "CASES: { H{ { \"name\" \"pos\" } { \"laws\" { \"law_double\" \"law_missing\" } }\n"
+    "            { \"lean\" \"positives [1, -2, 3, 0]\" }\n"
     "            { \"shape\" \"list\" }\n"
     "            { \"factor\" [ { 1 -2 3 0 } positives ] } } } ;\n"
     "LEAN-PRELUDE-FILE: \"prelude.lean\" ;\n"
-    11 narray concat ;
+    12 narray concat ;
 
 : load-testcase ( -- )
     "factor.lean.decl.testcase" clear-lean-declarations
@@ -66,6 +67,23 @@ must-fail
 
 [ "USING: factor.lean.decl ; IN: factor.lean.decl.testcase\n"
   "LAWS: { H{ { \"name\" \"l\" } } } ;" append eval( -- ) ]
+must-fail
+
+
+! Coverage maps laws to the cases tagged for them and reports
+! unknown tags instead of ignoring them.
+[ { 1 1 { } { "law_missing" } 1 } ]
+[ load-testcase
+  [let { "factor.lean.decl.testcase" } law-case-coverage :> report
+    report "total" of report "covered" of
+    report "uncovered" of report "unknown" of
+    report "cases" of 5 narray ] ]
+unit-test
+
+[ "USING: factor.lean.decl ; IN: factor.lean.decl.testcase\n"
+  "CASES: { H{ { \"name\" \"c\" } { \"lean\" \"1\" }"
+  " { \"laws\" { 3 } } { \"factor\" [ 1 ] } } } ;"
+  3append eval( -- ) ]
 must-fail
 
 ! Clearing forgets the record.

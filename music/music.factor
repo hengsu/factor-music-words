@@ -103,7 +103,7 @@ CASES: {
   H{ { "name" "freqsUp" }
      { "lean" "freqs (up [⟨some 1, 1⟩, ⟨some (9/8), 1⟩, ⟨some (5/4), 1⟩, ⟨some 1, 1⟩] (3/2)) 1" }
      { "factor" [ { { 1 1 } { 9/8 1 } { 5/4 1 } { 1 1 } } 3/2 up 1 freqs ] } }
-  H{ { "name" "freqsRest" }
+  H{ { "name" "freqsRest" } { "laws" { "law_freqOf_rest" } }
      { "lean" "freqs [⟨none, 1⟩, ⟨some 1, 1⟩] 1" }
      { "shape" "list" }
      { "factor" [ { { f 1 } { 1 1 } } 1 freqs ] } }
@@ -113,7 +113,7 @@ CASES: {
   H{ { "name" "augmentTotal" }
      { "lean" "totalDur (augment [⟨some 1, 1⟩, ⟨some (9/8), 1⟩, ⟨some (5/4), 1⟩, ⟨some 1, 1⟩] (3/2))" }
      { "factor" [ { { 1 1 } { 9/8 1 } { 5/4 1 } { 1 1 } } 3/2 augment total-dur ] } }
-  H{ { "name" "seqTotal" }
+  H{ { "name" "seqTotal" } { "laws" { "law_totalDur_seq" } }
      { "lean" "totalDur (seq [⟨some 1, 1⟩, ⟨some (9/8), 1⟩, ⟨some (5/4), 1⟩, ⟨some 1, 1⟩] [⟨some 1, 1⟩, ⟨some (9/8), 1⟩, ⟨some (5/4), 1⟩, ⟨some 1, 1⟩])" }
      { "factor" [ { { 1 1 } { 9/8 1 } { 5/4 1 } { 1 1 } } dup seq total-dur ] } }
   H{ { "name" "parTotals" }
@@ -123,4 +123,26 @@ CASES: {
   H{ { "name" "retroHead" }
      { "lean" "(retro [⟨some 1, 1⟩, ⟨some (9/8), 1⟩, ⟨some (5/4), 1⟩, ⟨some 1, 1⟩]).head!" }
      { "factor" [ { { 1 1 } { 9/8 1 } { 5/4 1 } { 1 1 } } retro first ] } }
+  ! Law-instance cases (2027-01-02): each case names the law
+  ! it instantiates under "laws"; rests and edge inputs first,
+  ! since that is where model and implementation diverged.
+  H{ { "name" "retroRetroRest" } { "laws" { "law_retro_retro" } }
+     { "lean" "retro (retro [⟨some 1, 1⟩, ⟨none, 2⟩, ⟨some (5/4), 1⟩])" }
+     { "shape" "list" }
+     { "factor" [ { { 1 1 } { f 2 } { 5/4 1 } } retro retro ] } }
+  H{ { "name" "transposeOneRest" }
+     { "laws" { "law_transposeNote_one" } }
+     { "lean" "transposeNote ⟨none, 2⟩ 1" }
+     { "factor" [ { f 2 } 1 transpose-note ] } }
+  H{ { "name" "stretchOneRest" } { "laws" { "law_stretchNote_one" } }
+     { "lean" "augment [⟨none, 2⟩, ⟨some 1, 1⟩] 1" }
+     { "shape" "list" }
+     { "factor" [ { { f 2 } { 1 1 } } 1 augment ] } }
+  H{ { "name" "totalDurSingletonRest" }
+     { "laws" { "law_totalDur_singleton" } }
+     { "lean" "totalDur [⟨none, 3/2⟩]" }
+     { "factor" [ { { f 3/2 } } total-dur ] } }
+  H{ { "name" "totalDurUpRest" } { "laws" { "law_totalDur_up" } }
+     { "lean" "totalDur (up [⟨none, 2⟩, ⟨some 1, 1⟩] (3/2))" }
+     { "factor" [ { { f 2 } { 1 1 } } 3/2 up total-dur ] } }
 } ;

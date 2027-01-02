@@ -176,17 +176,17 @@ CASES: {
   H{ { "name" "rest-note-case" }
      { "lean" "restNote 3" }
      { "factor" [ 3 rest-note ] } }
-  H{ { "name" "rest-note?-case" }
+  H{ { "name" "rest-note?-case" } { "laws" { "law_restNoteP_rest" } }
      { "lean" "restNote? (restNote 2)" }
      { "factor" [ 2 rest-note rest-note? ] } }
-  H{ { "name" "sounding-case" }
+  H{ { "name" "sounding-case" } { "laws" { "law_restNoteP_note" } }
      { "lean" "restNote? (note 1 2)" }
      { "factor" [ 1 2 note rest-note? ] } }
   H{ { "name" "delay-by-case" }
      { "lean" "(delayBy [⟨some 1, 1⟩] 3).map pitch" }
      { "shape" "list" }
      { "factor" [ { { 1 1 } } 3 delay-by [ pitch ] map ] } }
-  H{ { "name" "delay-by-zero-case" }
+  H{ { "name" "delay-by-zero-case" } { "laws" { "law_delayBy_zero" } }
      { "lean" "delayBy [⟨some 1, 1⟩, ⟨some (5/4), 1⟩] 0" }
      { "shape" "list" }
      { "factor" [ { { 1 1 } { 5/4 1 } } 0 delay-by ] } }
@@ -198,4 +198,48 @@ CASES: {
      { "shape" "list" }
      { "factor"
        [ { { 1 1 } { 5/4 1 } } 2 1 2 canon [ total-dur ] map ] } }
+  ! Law-instance cases (2027-01-02), as in music.factor.
+  H{ { "name" "rondoEmptyRest" } { "laws" { "law_rondo_empty" } }
+     { "lean" "rondo [⟨none, 2⟩] []" }
+     { "shape" "list" }
+     { "factor" [ { { f 2 } } { } rondo ] } }
+  H{ { "name" "rondoLengthRest" } { "laws" { "law_rondo_length" } }
+     { "lean" "(rondo [⟨some 1, 2⟩] [[⟨none, 1⟩, ⟨some (9/8), 1⟩]]).length" }
+     { "factor" [ { { 1 2 } } { { { f 1 } { 9/8 1 } } } rondo length ] } }
+  H{ { "name" "ternaryTotalRest" }
+     { "laws" { "law_ternary_totalDur" } }
+     { "lean" "totalDur (ternary [⟨none, 2⟩] [⟨some 1, 1⟩])" }
+     { "factor" [ { { f 2 } } { { 1 1 } } ternary total-dur ] } }
+  H{ { "name" "binaryUnfoldRest" } { "laws" { "law_binary_unfold" } }
+     { "lean" "binary [⟨none, 2⟩] [⟨some 1, 1⟩]" }
+     { "shape" "list" }
+     { "factor" [ { { f 2 } } dup seq { { 1 1 } } dup seq seq ] } }
+  H{ { "name" "repLengthZero" } { "laws" { "law_rep_length" } }
+     { "lean" "(rep [⟨none, 2⟩, ⟨some 1, 1⟩] 0).length" }
+     { "factor" [ { { f 2 } { 1 1 } } 0 rep length ] } }
+  H{ { "name" "ostinatoVoicesRest" }
+     { "laws" { "law_ostinato_voices" } }
+     { "lean" "(ostinato [⟨none, 2⟩] [⟨some 1, 5⟩]).length" }
+     { "factor" [ { { f 2 } } { { 1 5 } } ostinato length ] } }
+  H{ { "name" "stepsLengthZero" } { "laws" { "law_steps_length" } }
+     { "lean" "(steps [⟨none, 2⟩] (3/2) 0).length" }
+     { "factor" [ { { f 2 } } 3/2 0 steps length ] } }
+  H{ { "name" "variationsLengthEmpty" }
+     { "laws" { "law_variations_length" } }
+     { "lean" "(variations [⟨none, 2⟩, ⟨some 1, 1⟩] []).length" }
+     { "factor" [ { { f 2 } { 1 1 } } { } variations length ] } }
+  H{ { "name" "delayByTotalRest" }
+     { "laws" { "law_delayBy_totalDur" } }
+     { "lean" "totalDur (delayBy [⟨none, 1⟩, ⟨some 1, 1⟩] 3)" }
+     { "factor" [ { { f 1 } { 1 1 } } 3 delay-by total-dur ] } }
+  H{ { "name" "transposeRestCase" } { "laws" { "law_transpose_rest" } }
+     { "lean" "transposeNote (restNote 2) (3/2)" }
+     { "factor" [ 2 rest-note 3/2 transpose-note ] } }
+  H{ { "name" "canonLengthRest" } { "laws" { "law_canon_length" } }
+     { "lean" "(canon [⟨none, 1⟩, ⟨some 1, 1⟩] 2 (3/2) 3).length" }
+     { "factor" [ { { f 1 } { 1 1 } } 2 3/2 3 canon length ] } }
+  H{ { "name" "canonZeroRest" } { "laws" { "law_canon_zero" } }
+     { "lean" "canon [⟨none, 1⟩] 2 (3/2) 0" }
+     { "shape" "list" }
+     { "factor" [ { { f 1 } } 2 3/2 0 canon ] } }
 } ;

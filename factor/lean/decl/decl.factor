@@ -28,7 +28,8 @@
 ! clears and reloads, so declarations removed from a file do
 ! not linger there.
 USING: accessors arrays assocs continuations effects.parser
-io.pathnames kernel lexer locals locals.parser math namespaces
+io io.pathnames kernel lexer locals locals.parser math math.parser
+namespaces
 parser quotations sequences sets splitting strings vectors
 vocabs.parser words ;
 IN: factor.lean.decl
@@ -54,6 +55,7 @@ lean-declarations [ H{ } clone ] initialize
     H{ } clone "types" record set-at
     V{ } clone "laws" record set-at
     V{ } clone "cases" record set-at
+    V{ } clone "exclude" record set-at
     f "prelude-file" record set-at
     f "prelude-dir" record set-at
     V{ } clone "source-files" record set-at
@@ -126,6 +128,14 @@ lean-declarations [ H{ } clone ] initialize
         case "shape" of [
             form case "shape" of "shape" (check-string) drop
         ] when
+        case "laws" of [
+            case "laws" of sequence? [
+                form "\"laws\" must be a sequence of law names"
+                (bad-declaration)
+            ] unless
+            case "laws" of
+            [ form swap "law name" (check-string) drop ] each
+        ] when
     ] each
     cases ;
 
@@ -155,6 +165,37 @@ lean-declarations [ H{ } clone ] initialize
     (current-lean-vocab) (record-for) (record-source) :> record
     record "cases" cases (merge-named) ;
 
+! LEAN-EXCLUDE: names words the bridge must not translate,
+! each with a reason.  Exclusion is explicit scope, never a
+! silent skip: the report lists excluded words with reasons,
+! and an exclusion naming no defined word is an error in the
+! bridge (stale exclusions fail closed).
+:: (check-exclude) ( form entries -- entries )
+    entries sequence? [
+        form "expected a sequence of { word reason } pairs"
+        (bad-declaration)
+    ] unless
+    entries [ :> pair
+        pair sequence? pair length 2 = and [
+            form "each entry must be a { word reason } pair"
+            (bad-declaration)
+        ] unless
+        form pair first "word name" (check-string) drop
+        form pair second "reason" (check-string) drop
+        pair second empty? [
+            form "exclusion reason must not be empty"
+            (bad-declaration)
+        ] when
+    ] each
+    entries ;
+
+:: (declare-exclude) ( -- )
+    scan-object ";" expect
+    "LEAN-EXCLUDE:" swap (check-exclude) :> entries
+    (current-lean-vocab) (record-for) (record-source) :> record
+    record "exclude" of entries append members >vector
+    "exclude" record set-at ;
+
 :: (declare-prelude-file) ( -- )
     scan-object ";" expect
     "LEAN-PRELUDE-FILE:" swap "prelude file" (check-string) :> path
@@ -179,10 +220,64 @@ PRIVATE>
 : clear-lean-declarations ( vocab-name -- )
     (normalize-vocab-name) lean-declarations get delete-at ;
 
+<PRIVATE
+
+:: (coverage-entries) ( vocab-names key -- entries )
+    vocab-names [ lean-declaration-record ] map
+    [ ] filter [ key of ] map concat ;
+
+: (entry-names) ( entries -- names )
+    [ "name" of ] map ;
+
+:: (case-law-pairs) ( cases -- pairs )
+    cases [ :> case
+        case "laws" of f or
+        [ case "name" of 2array ] map
+    ] map concat ;
+
+:: (cases-for-law) ( pairs law -- case-names )
+    pairs [ first law = ] filter [ second ] map ;
+
+PRIVATE>
+
+! Differential conformance coverage: which declared cases
+! instantiate which declared laws.  A case names the laws it
+! covers under its "laws" key; untagged cases still run as
+! general conformance checks but cover no law explicitly.
+! Unknown law names in tags are reported, never ignored.
+:: law-case-coverage ( vocab-names -- report )
+    vocab-names "laws" (coverage-entries) (entry-names) :> laws
+    vocab-names "cases" (coverage-entries) :> cases
+    cases (case-law-pairs) :> pairs
+    laws [ dup pairs swap (cases-for-law) 2array ] map :> mapping
+    mapping [ second empty? ] filter [ first ] map >array :> uncovered
+    pairs [ first ] map laws diff >array :> unknown
+    H{ } clone :> report
+    laws length "total" report set-at
+    laws length uncovered length - "covered" report set-at
+    uncovered "uncovered" report set-at
+    unknown "unknown" report set-at
+    mapping "mapping" report set-at
+    cases length "cases" report set-at
+    report ;
+
+:: law-case-coverage. ( vocab-names -- )
+    vocab-names law-case-coverage :> report
+    report "mapping" of [ first2
+        dup empty? [ drop " UNCOVERED" ]
+        [ " " join " " prepend ] if
+        append print
+    ] each
+    "covered " report "covered" of number>string append
+    "/" append report "total" of number>string append
+    ", cases " append report "cases" of number>string append
+    print ;
+
 SYNTAX: LEAN-TYPES: (declare-types) ;
 SYNTAX: LAWS: (declare-laws) ;
 SYNTAX: CASES: (declare-cases) ;
 SYNTAX: LEAN-PRELUDE-FILE: (declare-prelude-file) ;
+SYNTAX: LEAN-EXCLUDE: (declare-exclude) ;
 
 ! ---------- Route B: V: / V:: defining words (design §12.4) ----------
 ! V: has the syntax of : and V:: the syntax of ::; each
